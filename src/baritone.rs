@@ -1,8 +1,9 @@
 //! Baritone native-mod bridge over `horizon-ctl` (`Mors` `/b ...` and `luhnox`/`presto` `#...`).
 
+use crate::combat::{BLOCK_OFF_ITEMS, CombatAction, best_hotbar_weapon, count_hostiles_nearby, decide_combat_action, engage_crit_or_hunt, try_block_off};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::runlog::record_event;
-use crate::tools::{FOODS, PICKAXES, pick_best_tool_in_hotbar};
+use crate::tools::{FOODS, PICKAXES};
 use crate::types::{BlockPos, strip_mc_prefix};
 use std::time::{Duration, Instant};
 
@@ -22,24 +23,24 @@ pub const AUTO_FIGHT_HOSTILES: &[&str] = &[
     "pillager", "vindicator", "hoglin", "zoglin",
 ];
 
-/// Scan nearby entities and return `(entity_id, mob_type, distance)` for the closest reachable hostile mob.
+/// Scan nearby entities and return `(entity_id, mob_type, distance, pos)` for the closest reachable hostile mob.
 /// Filters out mobs separated vertically by `> 3.5` blocks (e.g. inside a sealed cave below/above).
 pub fn find_nearby_hostile(
     ctl: &dyn CtlClient,
     player_y: f64,
     max_dist: f64,
     skip_ids: &std::collections::HashMap<String, Instant>,
-) -> Option<(String, String, f64)> {
+) -> Option<(String, String, f64, (f64, f64, f64))> {
     let ents = ctl.entities(max_dist.ceil() as i32 + 2).ok()?;
     let arr = ents.get("entities").and_then(|x| x.as_array())?;
-    let mut best: Option<(String, String, f64)> = None;
+    let mut best: Option<(String, String, f64, (f64, f64, f64))> = None;
     for e in arr {
         if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
             continue;
         }
         let raw_type = e.get("type").and_then(|x| x.as_str()).unwrap_or("");
         let clean = strip_mc_prefix(raw_type);
-        if !AUTO_FIGHT_HOSTILES.contains(&clean) {
+        if !AUTO_FIGHT_HOSTILES.contains(&clean) && !crate::combat::AVOID_ONLY_MOBS.contains(&clean) {
             continue;
         }
         let id = e
@@ -50,16 +51,22 @@ pub fn find_nearby_hostile(
                 continue;
             }
         }
+        let mut mpos = (0.0, player_y, 0.0);
         if let Some(pos) = e.get("pos").and_then(|x| x.as_array()) {
-            if let Some(my) = pos.get(1).and_then(|x| x.as_f64()) {
-                if (my - player_y).abs() > 3.5 {
+            if pos.len() >= 3 {
+                mpos = (
+                    pos[0].as_f64().unwrap_or(0.0),
+                    pos[1].as_f64().unwrap_or(player_y),
+                    pos[2].as_f64().unwrap_or(0.0),
+                );
+                if (mpos.1 - player_y).abs() > 3.5 {
                     continue;
                 }
             }
         }
         let dist = e.get("distance").and_then(|x| x.as_f64()).unwrap_or(999.0);
-        if dist <= max_dist && best.as_ref().map_or(true, |(_, _, bd)| dist < *bd) {
-            best = Some((id, clean.to_string(), dist));
+        if dist <= max_dist && best.as_ref().map_or(true, |(_, _, bd, _)| dist < *bd) {
+            best = Some((id, clean.to_string(), dist, mpos));
         }
     }
     best
@@ -307,37 +314,49 @@ impl BaritoneClient {
                 return Err(CtlError("Player died while Baritone was active".into()));
             }
 
-            // Auto-fight nearby reachable hostile mobs ONLY when armed (sword/axe).
-            // Never waste 15s punching a 20 HP zombie bare-handed — flee briefly instead!
-            let weapon_name = ctl.inventory().ok().and_then(|(s, _, _)| {
-                pick_best_tool_in_hotbar(&s, "sword")
-                    .or_else(|| pick_best_tool_in_hotbar(&s, "axe"))
-                    .map(str::to_string)
-            });
-            if let Some(weapon) = weapon_name {
-                if let Some((mob_id, mob, dist)) = find_nearby_hostile(ctl, st.pos.1, 6.5, &skip_mobs) {
-                    println!("[Combat] Armed ({weapon}) vs '{mob}' (id={mob_id}, {dist:.1}m); pausing Baritone to fight...");
-                    record_event(ctl, "auto_fight", format!("Armed ({weapon}) engaging '{mob}' id={mob_id} at {dist:.1}m"));
-                    let _ = self.pause(ctl);
-                    let _ = ctl.select(&weapon);
-                    match ctl.hunt(&mob_id, 25) {
-                        Ok(_) => {
-                            record_event(ctl, "hunt_ok", format!("Killed/cleared '{mob}' id={mob_id}"));
-                            let _ = ctl.collect(6);
+            // Tactical Combat Engine: Decide CritFight vs BlockOff vs Avoid using weapon, HP, headroom & horde count.
+            if let Some((mob_id, mob, dist, mpos)) = find_nearby_hostile(ctl, st.pos.1, 6.5, &skip_mobs) {
+                let slots = ctl.inventory().ok().map(|(s, _, _)| s).unwrap_or_default();
+                let weapon_opt = best_hotbar_weapon(&slots);
+                let has_blocks = BLOCK_OFF_ITEMS
+                    .iter()
+                    .any(|&b| slots.iter().any(|s| (0..=8).contains(&s.slot) && s.item == b && s.count >= 2));
+                let horde = count_hostiles_nearby(ctl, st.pos.1, 7.0);
+                let decision = decide_combat_action(&mob, st.health, weapon_opt.is_some(), horde, has_blocks);
+
+                match decision {
+                    CombatAction::CritFight => {
+                        let weapon = weapon_opt.unwrap_or_else(|| "stone_sword".into());
+                        println!("[Combat] CritFight ({weapon}) vs '{mob}' (id={mob_id}, {dist:.1}m, horde={horde})");
+                        record_event(ctl, "auto_fight", format!("CritFight ({weapon}) vs '{mob}' id={mob_id} at {dist:.1}m"));
+                        let _ = self.pause(ctl);
+                        match engage_crit_or_hunt(ctl, &mob_id, &mob, mpos, dist, st.block_pos, &weapon) {
+                            Ok(()) => record_event(ctl, "hunt_ok", format!("Defeated '{mob}' id={mob_id}")),
+                            Err(e) => {
+                                record_event(ctl, "hunt_err", format!("Hunt '{mob}' id={mob_id} failed: {e}"));
+                                skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(15));
+                            }
                         }
-                        Err(e) => {
-                            record_event(ctl, "hunt_err", format!("Failed hunt '{mob}' id={mob_id}: {e}"));
-                            skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(15));
+                        let _ = self.resume(ctl);
+                        stall_polls = 0;
+                        continue;
+                    }
+                    CombatAction::BlockOff => {
+                        println!("[Combat] BlockOff vs '{mob}' (HP={:.1}, horde={horde}); placing barrier...", st.health);
+                        let _ = self.pause(ctl);
+                        let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
+                        record_event(ctl, "block_off", format!("Blocked off '{mob}' (placed={placed}, horde={horde})"));
+                        skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(12));
+                        let _ = self.resume(ctl);
+                        continue;
+                    }
+                    CombatAction::Avoid => {
+                        if dist <= 5.0 {
+                            record_event(ctl, "avoid_mob", format!("Avoiding '{mob}' id={mob_id} at {dist:.1}m (armed={}, hp={:.1})", weapon_opt.is_some(), st.health));
+                            skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(8));
                         }
                     }
-                    let _ = self.resume(ctl);
-                    stall_polls = 0;
-                    continue;
                 }
-            } else if let Some((mob_id, mob, dist)) = find_nearby_hostile(ctl, st.pos.1, 4.5, &skip_mobs) {
-                println!("[Combat] Unarmed near '{mob}' ({dist:.1}m); skipping bare-hand fight and repositioning...");
-                record_event(ctl, "flee_unarmed", format!("Unarmed near '{mob}' id={mob_id} at {dist:.1}m; avoiding melee"));
-                skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(8));
             }
 
             if st.food <= 12 || (st.health <= 14.0 && st.food < 20) {

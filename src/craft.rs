@@ -33,10 +33,13 @@ fn wait_for_screen_open(ctl: &dyn CtlClient) -> CtlResult<()> {
     Err(CtlError("Timed out waiting for container/crafting screen to open".into()))
 }
 
-fn find_slot_matching(ctl: &dyn CtlClient, candidates: &[&str]) -> CtlResult<Option<i32>> {
+fn find_slot_matching(ctl: &dyn CtlClient, candidates: &[&str], min_count: i32) -> CtlResult<Option<i32>> {
     let (slots, _, _) = ctl.inventory()?;
     for cand in candidates {
-        if let Some(hit) = slots.iter().find(|s| (0..=35).contains(&s.slot) && s.item == *cand && s.count > 0) {
+        if let Some(hit) = slots
+            .iter()
+            .find(|s| (0..=35).contains(&s.slot) && s.item == *cand && s.count >= min_count)
+        {
             return Ok(Some(hit.slot));
         }
     }
@@ -55,8 +58,20 @@ fn fill_grid(ctl: &dyn CtlClient, recipe: &[(i32, &[&str])], shift_take: bool) -
         }
     }
 
+    // Pre-check that we have enough of every ingredient before touching slots.
+    for (cands, gslots) in &groups {
+        if find_slot_matching(ctl, cands, gslots.len() as i32)?.is_none() {
+            let _ = ctl.close_screen();
+            return Err(CtlError(format!(
+                "Need >= {} of {:?} to craft",
+                gslots.len(),
+                cands
+            )));
+        }
+    }
+
     for (cands, gslots) in groups {
-        let Some(src) = find_slot_matching(ctl, cands)? else {
+        let Some(src) = find_slot_matching(ctl, cands, gslots.len() as i32)? else {
             let _ = ctl.close_screen();
             return Err(CtlError(format!("Missing ingredient from {:?}", cands)));
         };
@@ -286,10 +301,10 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
 /// Load `input_item` into furnace slot `300`, fuel into `301`, wait `wait_s` seconds, and shift-collect output `302`.
 pub fn smelt_items(ctl: &dyn CtlClient, input_item: &str, wait_s: u64) -> CtlResult<String> {
     let (fpos, _) = ensure_station(ctl, "furnace")?;
-    let Some(in_slot) = find_slot_matching(ctl, &[input_item])? else {
+    let Some(in_slot) = find_slot_matching(ctl, &[input_item], 1)? else {
         return Err(CtlError(format!("No {input_item} in inventory to smelt")));
     };
-    let Some(fuel_slot) = find_slot_matching(ctl, FUELS)? else {
+    let Some(fuel_slot) = find_slot_matching(ctl, FUELS, 1)? else {
         return Err(CtlError("No coal/charcoal/planks in inventory for furnace fuel".into()));
     };
 

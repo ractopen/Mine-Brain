@@ -1,6 +1,7 @@
 //! `horizon-mine-rs`: Modular Rust automation core for Horizon (Minecraft 26.3).
 
 pub mod baritone;
+pub mod combat;
 pub mod craft;
 pub mod ctl;
 pub mod dragon_run;
@@ -14,6 +15,7 @@ pub mod types;
 #[cfg(test)]
 mod tests {
     use crate::baritone::{BaritonePrefix, parse_locate_coords};
+    use crate::combat::{CombatAction, decide_combat_action};
     use crate::dragon_run::{DragonPhase, detect_phase};
     use crate::memory::WorldMemory;
     use crate::tools::{estimate_task_seconds, format_eta, pick_best_tool_in_hotbar, should_craft_tool, should_sprint, should_sprint_jump, should_upgrade_to_iron, tool_type_for_block, tool_will_break_soon};
@@ -61,6 +63,21 @@ mod tests {
             Some((-944, Some(34), 1120))
         );
         assert_eq!(parse_locate_coords("Could not find structure"), None);
+    }
+
+    #[test]
+    fn tactical_combat_decision_crit_vs_block_vs_avoid() {
+        // Armed + healthy 1v1 against zombie -> CritFight
+        assert_eq!(decide_combat_action("zombie", 20.0, true, 1, true), CombatAction::CritFight);
+        // Unarmed + healthy -> Avoid (never bare-hand a 20 HP zombie)
+        assert_eq!(decide_combat_action("zombie", 20.0, false, 1, false), CombatAction::Avoid);
+        // Outnumbered (3+ hostiles) with blocks -> BlockOff
+        assert_eq!(decide_combat_action("zombie", 18.0, true, 3, true), CombatAction::BlockOff);
+        // Low HP with blocks -> BlockOff; without blocks -> Avoid
+        assert_eq!(decide_combat_action("skeleton", 9.0, true, 1, true), CombatAction::BlockOff);
+        assert_eq!(decide_combat_action("skeleton", 9.0, true, 1, false), CombatAction::Avoid);
+        // Creeper / Warden -> Avoid
+        assert_eq!(decide_combat_action("creeper", 20.0, true, 1, true), CombatAction::Avoid);
     }
 
     #[test]

@@ -19,7 +19,8 @@ horizon-baritone ctl close
 # 2. Chop 6 logs of any nearby tree type (soft-block bare-hand allowed, combat-protected)
 horizon-mine-rs bmine 6 oak_log,birch_log,spruce_log,dark_oak_log,acacia_log,poplar_log oak_log birch_log spruce_log
 
-# 3. Craft 8 planks + 4 sticks + 1 crafting_table + 1 wooden_pickaxe
+# 3. Craft 12 planks (3 logs) + 4 sticks + 1 crafting_table + 1 wooden_pickaxe
+horizon-mine-rs craft planks
 horizon-mine-rs craft planks
 horizon-mine-rs craft planks
 horizon-mine-rs craft sticks
