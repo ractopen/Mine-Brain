@@ -46,9 +46,20 @@ fn find_slot_matching(ctl: &dyn CtlClient, candidates: &[&str], min_count: i32) 
     Ok(None)
 }
 
+/// Count total items across inventory (`0..35`) matching any candidate name.
+fn total_matching(ctl: &dyn CtlClient, candidates: &[&str]) -> CtlResult<i32> {
+    let (slots, _, _) = ctl.inventory()?;
+    Ok(slots
+        .iter()
+        .filter(|s| (0..=35).contains(&s.slot) && candidates.iter().any(|c| *c == s.item))
+        .map(|s| s.count)
+        .sum())
+}
+
 /// Place one item from inventory into each specified grid slot using `click_slot` right-click placement.
+/// Supports mixed stacks (e.g. `4 birch_planks + 2 oak_planks` for a 6-plank `shield`).
 fn fill_grid(ctl: &dyn CtlClient, recipe: &[(i32, &[&str])], shift_take: bool) -> CtlResult<()> {
-    // Group grid slots by ingredient slice pointer/first item so we only pick up each stack once.
+    // Group grid slots by ingredient slice pointer/first item so we only pick up each stack once when possible.
     let mut groups: Vec<(&[&str], Vec<i32>)> = Vec::new();
     for &(gslot, cands) in recipe {
         if let Some(existing) = groups.iter_mut().find(|(c, _)| *c == cands) {
@@ -58,9 +69,9 @@ fn fill_grid(ctl: &dyn CtlClient, recipe: &[(i32, &[&str])], shift_take: bool) -
         }
     }
 
-    // Pre-check that we have enough of every ingredient before touching slots.
+    // Pre-check total count across all matching slots before touching the grid.
     for (cands, gslots) in &groups {
-        if find_slot_matching(ctl, cands, gslots.len() as i32)?.is_none() {
+        if total_matching(ctl, cands)? < gslots.len() as i32 {
             let _ = ctl.close_screen();
             return Err(CtlError(format!(
                 "Need >= {} of {:?} to craft",
@@ -71,16 +82,24 @@ fn fill_grid(ctl: &dyn CtlClient, recipe: &[(i32, &[&str])], shift_take: bool) -
     }
 
     for (cands, gslots) in groups {
-        let Some(src) = find_slot_matching(ctl, cands, gslots.len() as i32)? else {
-            let _ = ctl.close_screen();
-            return Err(CtlError(format!("Missing ingredient from {:?}", cands)));
-        };
-        ctl.click_slot(src, false, false)?;
-        for g in gslots {
-            ctl.click_slot(g, true, false)?;
+        if let Some(src) = find_slot_matching(ctl, cands, gslots.len() as i32)? {
+            ctl.click_slot(src, false, false)?;
+            for g in gslots {
+                ctl.click_slot(g, true, false)?;
+            }
+            ctl.click_slot(src, false, false)?;
+        } else {
+            // Pull across multiple matching stacks (e.g. mixed plank types).
+            for g in gslots {
+                let Some(src) = find_slot_matching(ctl, cands, 1)? else {
+                    let _ = ctl.close_screen();
+                    return Err(CtlError(format!("Missing ingredient from {:?}", cands)));
+                };
+                ctl.click_slot(src, false, false)?;
+                ctl.click_slot(g, true, false)?;
+                ctl.click_slot(src, false, false)?;
+            }
         }
-        // Return remaining carried stack to its source slot.
-        ctl.click_slot(src, false, false)?;
     }
 
     std::thread::sleep(Duration::from_millis(120));

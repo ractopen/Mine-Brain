@@ -336,7 +336,11 @@ impl TaskEngine {
                     std::thread::sleep(Duration::from_millis(200));
                 }
                 let blk_refs: Vec<&str> = blocks.iter().map(String::as_str).collect();
-                let sent = self.baritone.mine(ctl, Some(*target_count + 4), &blk_refs)?;
+                // For probabilistic drops (e.g., flint from gravel), don't cap Baritone's block count at target+4;
+                // let wait_while stop Baritone the instant inventory reaches target_count.
+                let probabilistic = count_items.iter().any(|it| it == "flint");
+                let baritone_qty = if probabilistic { None } else { Some(*target_count + 4) };
+                let sent = self.baritone.mine(ctl, baritone_qty, &blk_refs)?;
                 println!("[TaskEngine] {sent} (target {:?} >= {target_count})", count_items);
                 record_event(ctl, "bmine_start", format!("{sent} (target {count_items:?} >= {target_count})"));
                 let res = self.baritone.wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
