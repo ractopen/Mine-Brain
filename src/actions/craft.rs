@@ -245,8 +245,13 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
             }
         }
     }
+    // Prefer dry, well-supported air spots (never place a station submerged or with water above our head).
     for pos in &candidates {
         let blk = ctl.block(*pos).unwrap_or_default();
+        let above = ctl.block(BlockPos { x: pos.x, y: pos.y + 1, z: pos.z }).unwrap_or_default();
+        if above == "water" || above == "flowing_water" {
+            continue;
+        }
         if matches!(
             blk.as_str(),
             "air" | "cave_air" | "short_grass" | "tall_grass" | "fern" | "leaf_litter" | "snow" | "dead_bush"
@@ -257,16 +262,33 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
             }
         }
     }
-    // Fallback: clear one adjacent block (soft block, or stone/deepslate when holding a pickaxe) into a wall alcove.
+    // Fallback: clear one adjacent dry block (never break into water — mining underwater is 5x-25x slower and floods the pocket!).
     let slots = ctl.inventory().ok().map(|(s, _, _)| s).unwrap_or_default();
     let pick_opt = crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe").map(str::to_string);
+    let foot_blk = ctl.block(st.block_pos).unwrap_or_default();
+    let head_blk = ctl.block(BlockPos { x: st.block_pos.x, y: st.block_pos.y + 1, z: st.block_pos.z }).unwrap_or_default();
+    let submerged = foot_blk == "water" || foot_blk == "flowing_water" || head_blk == "water" || head_blk == "flowing_water";
     for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)] {
+        if submerged {
+            break;
+        }
         let pos = BlockPos {
             x: st.block_pos.x + dx,
             y: st.block_pos.y + dy,
             z: st.block_pos.z + dz,
         };
         let blk = ctl.block(pos).unwrap_or_default();
+        let adj_water = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)]
+            .iter()
+            .any(|(nx, ny, nz)| {
+                let nb = ctl
+                    .block(BlockPos { x: pos.x + nx, y: pos.y + ny, z: pos.z + nz })
+                    .unwrap_or_default();
+                nb == "water" || nb == "flowing_water"
+            });
+        if adj_water {
+            continue;
+        }
         let is_soft = blk.ends_with("_leaves")
             || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "netherrack");
         let is_stone = matches!(
