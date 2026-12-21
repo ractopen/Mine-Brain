@@ -139,6 +139,15 @@ python3 -m unittest discover -s tests -v
 
 ---
 
+## Contributing & Community
+
+**Any help is welcome!** Mine-Brain is built in the open to push autonomous Minecraft survival AI forward — whether you want to tune JSON rules (`rules/mc-26.3/`), share speedrun tactics (`tasks/`), report edge cases via `minebrain log`, test on Windows/macOS, or build new Rust AI modules:
+
+- Read **[CONTRIBUTING.md](CONTRIBUTING.md)** for a quick guide on opening Issues and Pull Requests.
+- Branch off `dev/mc-26.3` using `feat/<topic>` or `fix/<topic>`.
+
+---
+
 ## License
 
 Licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** — Copyright (c) 2026 **ractopen**. Free for personal, research, educational, and noncommercial use.
