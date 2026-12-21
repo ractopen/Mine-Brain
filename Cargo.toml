@@ -1,12 +1,17 @@
 [package]
-name = "horizon-mine-rs"
-version = "0.1.0"
+name = "minebrain"
+version = "0.3.0"
 edition = "2024"
-description = "Modular, future-proof Rust automation core for Horizon (Minecraft: Java Edition 26.3)"
+description = "4-layer autonomous Minecraft Game-AI engine (GOAP + HTN + Utility AI + Reflex Arbiter) for Horizon & Baritone"
 license-file = "LICENSE"
+repository = "https://github.com/ractopen/Mine-Brain"
+
+[lib]
+name = "horizon_mine_rs"
+path = "src/lib.rs"
 
 [[bin]]
-name = "horizon-mine-rs"
+name = "minebrain"
 path = "src/main.rs"
 
 [dependencies]

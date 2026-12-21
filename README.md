@@ -1,54 +1,134 @@
-# Horizon Auto-Miner (`horizon-mine`)
+<div align="center">
 
-An interactive GTK4/Libadwaita control panel, terminal TUI, and preset-driven auto-miner/farmer for **Horizon** (Minecraft: Java Edition 26.3 rewritten in Rust), powered by Horizon's built-in `horizon-ctl` automation socket.
+![Mine-Brain Banner](assets/banner.svg)
 
-> **Disclaimer:** `horizon-mine` is an external script using Horizon's official `horizon-ctl` interface. It contains no Mojang or Horizon source code/assets and should only be used on singleplayer worlds or private SMPs where automation is allowed.
+[![Minecraft](https://img.shields.io/badge/Minecraft-26.3-5cc94c?style=for-the-badge&logo=minecraft&logoColor=white)](https://github.com/ractopen/Mine-Brain)
+[![Rust](https://img.shields.io/badge/Rust-Core%20Engine-f97316?style=for-the-badge&logo=rust&logoColor=white)](Cargo.toml)
+[![Architecture](https://img.shields.io/badge/AI-GOAP%20%2B%20HTN%20%2B%20Utility%20%2B%20Reflex-4ef2e8?style=for-the-badge)](docs/ARCHITECTURE.md)
+[![Platforms](https://img.shields.io/badge/OS-Linux%20%7C%20macOS%20%7C%20Windows-3b82f6?style=for-the-badge)](README.md)
+[![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-a855f7?style=for-the-badge)](LICENSE)
 
-## Features
+**An autonomous, 4-layer Minecraft Survival Game-AI built in Rust.**
+*Baritone is the legs. Mine-Brain is the brain — from empty-handed spawn to killing the Ender Dragon.*
 
-- **Native GTK4 + Libadwaita GUI & Terminal TUI:** One-click `Scan`, `Start`, `Pause`, `Stop`, `Run BG`, and Hyprland overlay toggle (`--toggle`).
-- **Baritone-Style Mining Modes:**
-  - `Legit Mode (exposed_only)`: Only mines blocks touching air/caves.
-  - `X-Ray Tunnel (xray_tunnel)`: Tunnels toward buried ores while checking for lava hazards.
-- **Auto-Replant (Saplings & Mature Crops):** Harvests mature crops (`age=7` / `age=3`) and replants seeds on farmland or saplings on valid tree soil.
-- **Auto-Place & Auto-Parkour:** Bridges gaps, pillars up to high logs/ores, plugs adjacent lava, and sprint-jumps 1–3 block gaps.
-- **Auto-Inventory & Auto-Resupply:** Pulls tools, food, building blocks, or seeds from main inventory (`9–35`), scans nearby chests/barrels, smelts `raw_iron` in furnaces, and crafts missing tools on a `crafting_table`.
-- **Waypoints & Auto Back-to-Death:** Save named waypoints, walk to them, and automatically save a `Last Death` waypoint (with optional auto-respawn and `/back` or `goto` return).
-- **Resilient Rerouting & Clean Shutdown:** Opens blocking doors/trapdoors/fence gates, tries alternate standable offsets around stairs/ledges, and terminates child `horizon-ctl` processes cleanly on exit/stop.
+[Goal & Roadmap](docs/GOAL.md) • [4-Layer Architecture](docs/ARCHITECTURE.md) • [Dragon Runbook](docs/DRAGON_RUN_LOG.md) • [Changelog](CHANGELOG.md)
 
-## Install & Horizon Integration
+</div>
 
-### Linux / macOS
+---
+
+> **Fair-Play Notice:** Mine-Brain is an external automation brain designed for **singleplayer worlds and private SMPs where bots/automation are explicitly allowed**. It contains zero Mojang or Horizon source code or game assets.
+
+---
+
+## How Mine-Brain Thinks (4-Layer Hybrid AI)
+
+Instead of brittle scripts or massive `if/else` chains, Mine-Brain pairs **four game-AI algorithms** on top of **Horizon + Native Baritone**:
+
+```mermaid
+flowchart LR
+    L0["Layer 0<br/>Hardline MC Rules<br/>(rules/mc-26.3/rules.json)"]
+    L1["Layer 1<br/>Reflex Arbiter<br/>(Evade / Leave / Shield / Eat)"]
+    L2["Layer 2<br/>Utility AI + Learning<br/>(16m Threat / Tools / Recovery)"]
+    L3["Layer 3<br/>GOAP + HTN Planner<br/>(goap_actions.json + tasks/*.json)"]
+    L4["Layer 4<br/>Baritone + horizon-ctl<br/>(Motor Control + Telemetry)"]
+
+    L0 --> L1
+    L0 --> L2
+    L0 --> L3
+    L3 --> L4
+    L2 --> L1
+    L1 -->|Preempts on Danger| L4
+    L4 -->|JSONL Telemetry| L2
+```
+
+| Layer | Responsibility | Key Capabilities |
+| :--- | :--- | :--- |
+| **Layer 0 — Hardline Laws** | [`rules/mc-26.3/rules.json`](rules/mc-26.3/rules.json) | Immutable harvest-tier gates (never mine diamond with wood/stone or obsidian without diamond), mob sight ranges, threat weights, and Nether/Piglin rules. |
+| **Layer 1 — Reflex Arbiter** | [`src/ai/brain.rs`](src/ai/brain.rs) | Sub-second preemption: Creeper foot-block + backpedal (`ImmediateEvade`), outmatched retreat via `/b invert` (`LeaveImmediately`), corridor `BlockOff`, zero-DPS-loss directional offhand `shield` blocking, and auto-eat. |
+| **Layer 2 — Utility AI** | [`src/ai/combat.rs`](src/ai/combat.rs) / [`src/actions/tools.rs`](src/actions/tools.rs) | 16m aggro-sight Threat Score vs Player Combat Power (with adaptive win/loss memory), headroom-checked jump-crits, speed-vs-scarcity pickaxe economics, smart death-loot recovery (lava/void/TNT/300s despawn filtering), and stuck-vs-reset math. |
+| **Layer 3 — GOAP + HTN** | [`src/ai/goap.rs`](src/ai/goap.rs) / [`src/ai/task_engine.rs`](src/ai/task_engine.rs) | Backward-chaining **GOAP** planner (`rules/mc-26.3/goap_actions.json`) solves any crafting/resource chain from live inventory; modular **HTN** workflows (`tasks/00_get_wood.json` .. `tasks/09_end_crystals_and_dragon.json`, `recover_loot.json`) drive major milestones. |
+| **Layer 4 — Motor & Logs** | [`src/actions/`](src/actions/) / [`src/core/runlog.rs`](src/core/runlog.rs) | Native Baritone bridge (`/b` & `#`), auto log-to-plank & station-alcove crafting, automatic hotbar/armor/stack hygiene after every action, and structured JSONL telemetry (`run_events.jsonl`). |
+
+---
+
+## Quick Start (Linux, macOS & Windows CMD/PowerShell)
+
+### 1. Build the Rust Brain
 ```bash
-git clone <your-repo-url> ~/Apps/horizon-mine
-cd ~/Apps/horizon-mine
-./install.sh
+git clone https://github.com/ractopen/Mine-Brain.git
+cd Mine-Brain
+cargo build --release
+```
+- **Linux / macOS:** `./target/release/minebrain` (or symlink into `~/.local/bin/minebrain`)
+- **Windows (CMD / PowerShell):** `.\target\release\minebrain.exe` (automatically discovers `horizon-ctl.exe` in `%LOCALAPPDATA%` / `%APPDATA%` / `PATH`)
+
+### 2. Command Cheatsheet
+
+```bash
+# Inspect live player state & auto-detected Dragon Run phase (G0..G11)
+minebrain status
+minebrain dragon-plan
+
+# Dynamic GOAP lowest-cost planning from your current live inventory
+minebrain goap iron_armor
+minebrain goap diamond_pickaxe
+minebrain goap dragon_defeated
+
+# List & execute modular HTN JSON tasks (if/else + skip_if guards)
+minebrain tasks
+minebrain run-task 00_get_wood
+minebrain run-chain 00_get_wood            # Full chain with /locate compass
+minebrain run-chain 00_get_wood --no-cheat # Pure legit survival mode
+
+# Direct combat-protected Baritone, crafting, smelting & inventory hygiene
+minebrain bmine 24 diamond diamond_ore deepslate_diamond_ore
+minebrain bgoto 100 64 -200
+minebrain craft shield
+minebrain smelt raw_iron 60
+minebrain organize
+minebrain baritone help
+
+# Inspect live JSONL telemetry (pos, HP, food, nearby mobs/attackers, events)
+minebrain log 20
 ```
 
-### Windows (PowerShell)
-```powershell
-git clone <your-repo-url> $env:USERPROFILE\Apps\horizon-mine
-cd $env:USERPROFILE\Apps\horizon-mine
-.\install.ps1
+*(Optional GTK4 / Tkinter GUI wrappers remain available via `bin/horizon-mine` and `bin/horizon-mine-gui`.)*
+
+---
+
+## Repository Structure
+
+```text
+Mine-Brain/
+├── assets/                  # Custom SVG banner & branding assets
+├── docs/                    # GOAL.md, ARCHITECTURE.md, AUTOMATION_GUIDE.md, DRAGON_RUN_LOG.md
+├── rules/
+│   └── mc-26.3/             # Versioned Layer-0 hardline rules.json & GOAP goap_actions.json
+├── tasks/                   # Pure executable HTN JSON workflows (00_get_wood..09_dragon, recover_loot)
+├── src/
+│   ├── core/                # types.rs, ctl.rs, memory.rs, runlog.rs
+│   ├── ai/                  # brain.rs, combat.rs, goap.rs, task_engine.rs
+│   ├── actions/             # baritone.rs, craft.rs, inventory.rs, tools.rs, tasks.rs, dragon_run.rs
+│   ├── lib.rs               # Layered crate root, re-exports & unit test suite
+│   └── main.rs              # Thin cross-platform CLI entrypoint
+├── bin/ & tests/            # Optional GUI wrappers & Python integration tests
+├── AGENTS.md                # Engineering constitution for AI agents & contributors
+├── CHANGELOG.md             # Simple, tagged release history
+└── LICENSE                  # PolyForm Noncommercial License 1.0.0
 ```
 
-Both installers automatically enable `noAi:false`, `agentControl:true`, and `pauseOnLostFocus:false` in your Horizon config.
+---
 
-## Usage
+## Git Branching Strategy
 
-- **Launch Horizon with Native Baritone (Precompiled Mors + Baritone 0.3.3):** `horizon-baritone launch --world DragonRun --wait`
-- **Baritone & JSON Task Engine CLI (`horizon-mine-rs` — Linux, macOS & Windows CMD/PowerShell):**
-  - `horizon-mine-rs tasks` — list all executable JSON tasks (`tasks/00_get_wood.json` .. `tasks/09_end_crystals_and_dragon.json`)
-  - `horizon-mine-rs run-task 00_get_wood` — parse & execute a single JSON task with `if`/`else` branching and `skip_if` guards
-  - `horizon-mine-rs run-chain 00_get_wood` (`--no-cheat` for pure legit) — run the entire Survival -> Ender Dragon JSON chain
-  - `horizon-mine-rs log 20` — inspect live structured telemetry (pos, HP, food, nearby mobs/attackers, combat & craft events)
-  - `horizon-mine-rs baritone help` / `horizon-mine-rs bmine 30 raw_iron iron_ore deepslate_iron_ore` / `horizon-mine-rs craft <recipe>` / `horizon-mine-rs smelt <item> [seconds]`
-- **Launch GUI:** `horizon-mine` (uses native **GTK4 + Libadwaita** on Linux when available, and automatically falls back to **Tkinter** on Windows, macOS, or minimal Linux)
-- **In-Game Chat Control (Any OS):** Enable **Listen In-Game Chat** in the GUI (or run `horizon-mine --listen`) and type `!mine <preset>`, `!pause`, `!resume`, `!stop`, or `!wp <name>` in Minecraft chat
-- **Hyprland Overlay Toggle (Optional):** `horizon-mine --toggle`
-- **Terminal TUI:** `horizon-mine --tui`
-- **Background Mode:** `horizon-mine --bg iron-exposed` | `--status` | `--stop-bg`
-- **Dry-Run Scan:** `horizon-mine --dry-run iron-exposed`
+Scalable per Minecraft version:
+- **`main`** — Always stable trunk.
+- **`dev/mc-<version>`** (e.g. **`dev/mc-26.3`**, future `dev/mc-26.4`) — Active development for a Minecraft version.
+- **`release/mc-<version>`** (e.g. **`release/mc-26.3`**) — Verified release branch for a Minecraft version (tagged `vX.Y.Z-mc26.3`).
+- **`feat/<topic>`** / **`fix/<topic>`** — Short-lived branches off `dev/mc-<version>`.
+
+---
 
 ## Testing
 
@@ -57,25 +137,8 @@ cargo test
 python3 -m unittest discover -s tests -v
 ```
 
-## Project Vision, Architecture & Git Branch Naming Convention
+---
 
-- [docs/GOAL.md](docs/GOAL.md) — Project objective and Ender Dragon milestones.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Future-proof 4-layer Hybrid Game-AI architecture (**Hardline JSON Rules + Reflex Arbiter + Utility AI + GOAP & HTN Planners**).
-- [docs/DRAGON_RUN_LOG.md](docs/DRAGON_RUN_LOG.md) — Full Survival -> Ender Dragon runbook & verified live findings.
+## License
 
-### Repository Layout
-```text
-docs/          Design, architecture & runbook documentation
-rules/mc-26.3/ Versioned hardline MC rules & GOAP action DB (JSON)
-tasks/         Executable HTN JSON workflows (00_get_wood..09_dragon, recover_loot)
-src/core/      Types, horizon-ctl IPC client, world memory, JSONL telemetry
-src/ai/        Hardline rules loader, Reflex Arbiter, tactical combat, GOAP & HTN engine
-src/actions/   Baritone bridge, craft/smelt, inventory organizer, tool economics, Dragon Run
-bin/ & tests/  Optional GTK4/Tkinter GUI wrappers and Python test suite
-```
-
-### Git Branching Strategy (Scalable per Minecraft Version)
-- **`main`** — Always stable trunk.
-- **`dev/mc-<version>`** (e.g. **`dev/mc-26.3`**, future `dev/mc-26.4`) — Active development branch for a Minecraft version.
-- **`release/mc-<version>`** (e.g. **`release/mc-26.3`**) — Verified release branch for a Minecraft version (tagged `vX.Y.Z-mc26.3`).
-- **`feat/<topic>`** / **`fix/<topic>`** — Short-lived feature or bugfix branches off `dev/mc-<version>`.
+Licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** — Copyright (c) 2026 **ractopen**. Free for personal, research, educational, and noncommercial use.

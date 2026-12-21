@@ -3,13 +3,13 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "horizon-mine"
-version = "0.2.0"
-description = "Interactive GTK4/TUI auto-miner, farmer, and waypoint assistant for Horizon (Minecraft 26.3 in Rust) via horizon-ctl"
+name = "minebrain"
+version = "0.3.0"
+description = "4-layer autonomous Minecraft Game-AI engine (GOAP + HTN + Utility AI + Reflex Arbiter) for Horizon & Baritone"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/ractopen/horizon-mine"
+Homepage = "https://github.com/ractopen/Mine-Brain"

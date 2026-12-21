@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 240" width="960" height="240" role="img" aria-label="Mine-Brain — Autonomous Minecraft Game-AI Engine">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="50%" stop-color="#141b24"/>
+      <stop offset="100%" stop-color="#0b1519"/>
+    </linearGradient>
+    <linearGradient id="diamond" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ef2e8"/>
+      <stop offset="100%" stop-color="#1cb5b8"/>
+    </linearGradient>
+    <linearGradient id="grass" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5cc94c"/>
+      <stop offset="100%" stop-color="#3c8f32"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1f2a37" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Obsidian / Deepslate Backdrop -->
+  <rect width="960" height="240" rx="14" fill="url(#bg)"/>
+  <rect width="960" height="240" rx="14" fill="url(#grid)" opacity="0.55"/>
+  <rect x="2" y="2" width="956" height="236" rx="12" fill="none" stroke="#263547" stroke-width="2"/>
+
+  <!-- Left Pixel-Block Emblem (Diamond Ore + Circuit Core) -->
+  <g transform="translate(56, 52)">
+    <!-- Block Base (Deepslate) -->
+    <rect x="0" y="0" width="136" height="136" rx="8" fill="#1e242c" stroke="#374352" stroke-width="3"/>
+    <!-- Grass/Emerald Top Strip -->
+    <rect x="3" y="3" width="130" height="20" rx="5" fill="url(#grass)"/>
+    <!-- Pixel Diamond Ore Clusters -->
+    <rect x="20" y="38" width="18" height="18" fill="url(#diamond)"/>
+    <rect x="38" y="56" width="14" height="14" fill="#2dd4cf"/>
+    <rect x="92" y="36" width="20" height="16" fill="url(#diamond)"/>
+    <rect x="82" y="52" width="12" height="12" fill="#7bf7f0"/>
+    <rect x="24" y="96" width="16" height="16" fill="#2dd4cf"/>
+    <rect x="94" y="92" width="22" height="20" fill="url(#diamond)"/>
+    <!-- Neural / Redstone Circuit Core -->
+    <rect x="54" y="58" width="28" height="28" rx="4" fill="#111820" stroke="#4ef2e8" stroke-width="2.5"/>
+    <rect x="62" y="66" width="12" height="12" fill="#f97316"/>
+    <!-- Circuit Traces -->
+    <line x1="68" y1="58" x2="68" y2="38" stroke="#4ef2e8" stroke-width="2"/>
+    <line x1="68" y1="86" x2="68" y2="114" stroke="#4ef2e8" stroke-width="2"/>
+    <line x1="54" y1="72" x2="26" y2="72" stroke="#4ef2e8" stroke-width="2"/>
+    <line x1="82" y1="72" x2="112" y2="72" stroke="#4ef2e8" stroke-width="2"/>
+    <circle cx="68" cy="38" r="3" fill="#4ef2e8"/>
+    <circle cx="68" cy="114" r="3" fill="#4ef2e8"/>
+    <circle cx="26" cy="72" r="3" fill="#4ef2e8"/>
+    <circle cx="112" cy="72" r="3" fill="#4ef2e8"/>
+  </g>
+
+  <!-- Title & Subtitle -->
+  <text x="228" y="106" font-family="'JetBrains Mono', 'Fira Code', 'Courier New', monospace" font-size="56" font-weight="800" letter-spacing="4" fill="#f0f6fc">
+    MINE<tspan fill="#4ef2e8">-</tspan>BRAIN
+  </text>
+  <text x="230" y="142" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="18" font-weight="500" fill="#9fb0c3">
+    4-Layer Autonomous Minecraft Game-AI Engine  |  GOAP + HTN + Utility AI + Reflex Arbiter
+  </text>
+
+  <!-- Pixel Feature Pills -->
+  <g transform="translate(230, 162)" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="700">
+    <rect x="0" y="0" width="112" height="28" rx="5" fill="#172b2e" stroke="#2dd4cf" stroke-width="1.2"/>
+    <text x="56" y="18" text-anchor="middle" fill="#4ef2e8">MC 26.3 RUST</text>
+
+    <rect x="124" y="0" width="136" height="28" rx="5" fill="#1c271c" stroke="#5cc94c" stroke-width="1.2"/>
+    <text x="192" y="18" text-anchor="middle" fill="#7ee787">NATIVE BARITONE</text>
+
+    <rect x="272" y="0" width="142" height="28" rx="5" fill="#2b2016" stroke="#f97316" stroke-width="1.2"/>
+    <text x="343" y="18" text-anchor="middle" fill="#fb923c">JSON GOAP + HTN</text>
+
+    <rect x="426" y="0" width="178" height="28" rx="5" fill="#231c2e" stroke="#a855f7" stroke-width="1.2"/>
+    <text x="515" y="18" text-anchor="middle" fill="#c084fc">SPAWN -&gt; ENDER DRAGON</text>
+  </g>
+
+  <!-- Decorative Pixel Accent Corners -->
+  <rect x="912" y="20" width="10" height="10" fill="#4ef2e8" opacity="0.6"/>
+  <rect x="926" y="20" width="10" height="10" fill="#5cc94c" opacity="0.6"/>
+  <rect x="926" y="34" width="10" height="10" fill="#a855f7" opacity="0.6"/>
+</svg>

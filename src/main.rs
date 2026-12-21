@@ -13,26 +13,26 @@ use horizon_mine_rs::types::{BlockPos, Preset};
 
 fn print_usage() {
     eprintln!(
-        "horizon-mine-rs: Modular Rust automation for Horizon (MC 26.3)\n\
+        "minebrain (horizon-mine-rs): 4-Layer Autonomous Minecraft Game-AI (MC 26.3)\n\
          Usage:\n\
-         \thorizon-mine-rs status\n\
-         \thorizon-mine-rs organize\n\
-         \thorizon-mine-rs watch [seconds]\n\
-         \thorizon-mine-rs dry-run <preset>\n\
-         \thorizon-mine-rs mine <preset> [max_blocks]\n\
-         \thorizon-mine-rs baritone [--prefix /b|#] <baritone args...>\n\
-         \thorizon-mine-rs bmine <target_count> <inv_item> <block1> [block2...]\n\
-         \thorizon-mine-rs bgoto <x> <y> <z>\n\
-         \thorizon-mine-rs craft <recipe>\n\
-         \thorizon-mine-rs smelt <item> [wait_seconds]\n\
-         \thorizon-mine-rs tasks\n\
-         \thorizon-mine-rs task <name>\n\
-         \thorizon-mine-rs run-task <id> [--no-cheat]\n\
-         \thorizon-mine-rs run-chain [start_id] [--no-cheat]\n\
-         \thorizon-mine-rs goap <goal> [count]\n\
-         \thorizon-mine-rs log [count]\n\
-         \thorizon-mine-rs dragon-plan\n\
-         \thorizon-mine-rs dragon-run [--prefix /b|#] [--no-cheat] [--dry-run]\n\
+         \tminebrain status\n\
+         \tminebrain organize\n\
+         \tminebrain watch [seconds]\n\
+         \tminebrain dry-run <preset>\n\
+         \tminebrain mine <preset> [max_blocks]\n\
+         \tminebrain baritone [--prefix /b|#] <baritone args...>\n\
+         \tminebrain bmine <target_count> <inv_item1,item2,...> <block1> [block2...]\n\
+         \tminebrain bgoto <x> <y> <z>\n\
+         \tminebrain craft <recipe>\n\
+         \tminebrain smelt <item> [wait_seconds]\n\
+         \tminebrain tasks\n\
+         \tminebrain task <name>\n\
+         \tminebrain run-task <id> [--no-cheat]\n\
+         \tminebrain run-chain [start_id] [--no-cheat]\n\
+         \tminebrain goap <goal> [count]\n\
+         \tminebrain log [count]\n\
+         \tminebrain dragon-plan\n\
+         \tminebrain dragon-run [--prefix /b|#] [--no-cheat] [--dry-run]\n\
          Presets: iron-exposed, iron-xray, coal-exposed, diamond-xray"
     );
 }
