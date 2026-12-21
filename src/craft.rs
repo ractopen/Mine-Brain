@@ -1,0 +1,285 @@
+//! Verified Horizon crafting (2x2 inventory `100..103` + 3x3 table `100..108` -> `200`) and furnace smelting (`300`/`301`/`302`).
+
+use crate::ctl::{CtlClient, CtlError, CtlResult};
+use crate::types::BlockPos;
+use std::time::Duration;
+
+const PLANKS: &[&str] = &[
+    "oak_planks", "birch_planks", "spruce_planks", "jungle_planks",
+    "acacia_planks", "dark_oak_planks", "cherry_planks", "mangrove_planks",
+    "pale_oak_planks", "poplar_planks",
+];
+
+const LOGS: &[&str] = &[
+    "oak_log", "birch_log", "spruce_log", "jungle_log",
+    "acacia_log", "dark_oak_log", "cherry_log", "mangrove_log",
+    "pale_oak_log", "poplar_log",
+];
+
+const STONE_MATS: &[&str] = &["cobblestone", "cobbled_deepslate", "blackstone"];
+const WOOLS: &[&str] = &[
+    "white_wool", "light_gray_wool", "gray_wool", "black_wool", "brown_wool", "pink_wool",
+];
+const FUELS: &[&str] = &["coal", "charcoal", "oak_planks", "birch_planks", "spruce_planks", "stick"];
+
+fn wait_for_screen_open(ctl: &dyn CtlClient) -> CtlResult<()> {
+    for _ in 0..20 {
+        let sc = ctl.screen().unwrap_or_else(|_| "playing".into());
+        if sc != "playing" {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(75));
+    }
+    Err(CtlError("Timed out waiting for container/crafting screen to open".into()))
+}
+
+fn find_slot_matching(ctl: &dyn CtlClient, candidates: &[&str]) -> CtlResult<Option<i32>> {
+    let (slots, _, _) = ctl.inventory()?;
+    for cand in candidates {
+        if let Some(hit) = slots.iter().find(|s| (0..=35).contains(&s.slot) && s.item == *cand && s.count > 0) {
+            return Ok(Some(hit.slot));
+        }
+    }
+    Ok(None)
+}
+
+/// Place one item from inventory into each specified grid slot using `click_slot` right-click placement.
+fn fill_grid(ctl: &dyn CtlClient, recipe: &[(i32, &[&str])], shift_take: bool) -> CtlResult<()> {
+    // Group grid slots by ingredient slice pointer/first item so we only pick up each stack once.
+    let mut groups: Vec<(&[&str], Vec<i32>)> = Vec::new();
+    for &(gslot, cands) in recipe {
+        if let Some(existing) = groups.iter_mut().find(|(c, _)| *c == cands) {
+            existing.1.push(gslot);
+        } else {
+            groups.push((cands, vec![gslot]));
+        }
+    }
+
+    for (cands, gslots) in groups {
+        let Some(src) = find_slot_matching(ctl, cands)? else {
+            let _ = ctl.close_screen();
+            return Err(CtlError(format!("Missing ingredient from {:?}", cands)));
+        };
+        ctl.click_slot(src, false, false)?;
+        for g in gslots {
+            ctl.click_slot(g, true, false)?;
+        }
+        // Return remaining carried stack to its source slot.
+        ctl.click_slot(src, false, false)?;
+    }
+
+    std::thread::sleep(Duration::from_millis(120));
+    ctl.click_slot(200, false, shift_take)?;
+    std::thread::sleep(Duration::from_millis(120));
+    Ok(())
+}
+
+fn ensure_playing(ctl: &dyn CtlClient) {
+    if let Ok(sc) = ctl.screen() {
+        if sc != "playing" {
+            let _ = ctl.close_screen();
+            std::thread::sleep(Duration::from_millis(120));
+        }
+    }
+}
+
+/// Craft a 2x2 inventory recipe (`planks`, `sticks`, `crafting_table`, `torch`, `flint_and_steel`, `blaze_powder`, `ender_eye`).
+pub fn craft_2x2(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
+    let recipe: Vec<(i32, &[&str])> = match recipe_name {
+        "planks" => vec![(100, LOGS)],
+        "sticks" | "stick" => vec![(100, PLANKS), (102, PLANKS)],
+        "crafting_table" => vec![(100, PLANKS), (101, PLANKS), (102, PLANKS), (103, PLANKS)],
+        "torch" => vec![(100, &["coal", "charcoal"]), (102, &["stick"])],
+        "flint_and_steel" => vec![(100, &["iron_ingot"]), (103, &["flint"])],
+        "blaze_powder" => vec![(100, &["blaze_rod"])],
+        "ender_eye" | "eye_of_ender" => vec![(100, &["ender_pearl"]), (101, &["blaze_powder"])],
+        _ => return Err(CtlError(format!("Unknown 2x2 recipe '{recipe_name}'"))),
+    };
+
+    ensure_playing(ctl);
+    ctl.open_inventory()?;
+    std::thread::sleep(Duration::from_millis(120));
+    let res = fill_grid(ctl, &recipe, true);
+    let _ = ctl.close_screen();
+    res?;
+    Ok(format!("Crafted {recipe_name} (2x2)"))
+}
+
+/// Move `item` from main inventory (`9..35`) into hotbar slot `8` if it is not already on the hotbar (`0..8`).
+fn ensure_in_hotbar(ctl: &dyn CtlClient, item: &str) -> CtlResult<()> {
+    let (slots, _, _) = ctl.inventory()?;
+    if slots.iter().any(|s| (0..=8).contains(&s.slot) && s.item == item) {
+        return Ok(());
+    }
+    let Some(hit) = slots.iter().find(|s| (9..=35).contains(&s.slot) && s.item == item) else {
+        return Err(CtlError(format!("No {item} in inventory")));
+    };
+    let src = hit.slot;
+    let dst = (0..=8)
+        .find(|&h| !slots.iter().any(|s| s.slot == h))
+        .unwrap_or(8);
+    let dst_occupied = slots.iter().any(|s| s.slot == dst);
+    ensure_playing(ctl);
+    ctl.open_inventory()?;
+    std::thread::sleep(Duration::from_millis(120));
+    ctl.click_slot(src, false, false)?;
+    ctl.click_slot(dst, false, false)?;
+    if dst_occupied {
+        ctl.click_slot(src, false, false)?;
+    }
+    std::thread::sleep(Duration::from_millis(120));
+    let _ = ctl.close_screen();
+    Ok(())
+}
+
+/// Count total plank-equivalents in inventory (`logs * 4 + planks`).
+pub fn wood_plank_equivalents(ctl: &dyn CtlClient) -> i32 {
+    let Ok((slots, _, _)) = ctl.inventory() else { return 0 };
+    let mut total = 0;
+    for s in &slots {
+        if LOGS.contains(&s.item.as_str()) {
+            total += s.count * 4;
+        } else if PLANKS.contains(&s.item.as_str()) {
+            total += s.count;
+        }
+    }
+    total
+}
+
+/// Break and collect a temporary `crafting_table` or `furnace` after use when supplies are low.
+pub fn pickup_station(ctl: &dyn CtlClient, pos: BlockPos, station: &str) {
+    let tool_type = if station == "furnace" { "pickaxe" } else { "axe" };
+    if let Ok((slots, _, _)) = ctl.inventory() {
+        if let Some(tool) = crate::tools::pick_best_tool_in_hotbar(&slots, tool_type) {
+            let _ = ctl.select(tool);
+        }
+    }
+    if ctl.break_block(pos).is_ok() {
+        let _ = ctl.collect(6);
+    }
+}
+
+/// Ensure a `crafting_table` or `furnace` is within reach (finds nearby or places one from inventory).
+/// Returns `(pos, placed_new)`. Only reuses a found station if `goto` brings us within reach (`<= 4.2` blocks).
+pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos, bool)> {
+    if let Ok(found) = ctl.find_block(station, 8) {
+        if let Some(&pos) = found.first() {
+            let _ = ctl.goto(pos, 2.5, false, 15);
+            if let Ok(st) = ctl.state() {
+                if st.block_pos.dist2(pos).sqrt() <= 4.2 {
+                    return Ok((pos, false));
+                }
+            }
+        }
+    }
+    let _ = ensure_in_hotbar(ctl, station);
+    let st = ctl.state()?;
+    let candidates = [
+        BlockPos { x: st.block_pos.x + 1, y: st.block_pos.y, z: st.block_pos.z },
+        BlockPos { x: st.block_pos.x - 1, y: st.block_pos.y, z: st.block_pos.z },
+        BlockPos { x: st.block_pos.x, y: st.block_pos.y, z: st.block_pos.z + 1 },
+        BlockPos { x: st.block_pos.x, y: st.block_pos.y, z: st.block_pos.z - 1 },
+        BlockPos { x: st.block_pos.x + 1, y: st.block_pos.y + 1, z: st.block_pos.z },
+    ];
+    for pos in candidates {
+        let blk = ctl.block(pos).unwrap_or_default();
+        if blk == "air" || blk == "short_grass" || blk == "tall_grass" {
+            if ctl.place(pos, Some(station), false).is_ok() {
+                std::thread::sleep(Duration::from_millis(150));
+                return Ok((pos, true));
+            }
+        }
+    }
+    Err(CtlError(format!("Could not find or place {station}")))
+}
+
+/// Craft a 3x3 `crafting_table` recipe.
+pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
+    let recipe: Vec<(i32, &[&str])> = match recipe_name {
+        "wooden_pickaxe" => vec![(100, PLANKS), (101, PLANKS), (102, PLANKS), (104, &["stick"]), (107, &["stick"])],
+        "stone_pickaxe" => vec![(100, STONE_MATS), (101, STONE_MATS), (102, STONE_MATS), (104, &["stick"]), (107, &["stick"])],
+        "stone_axe" => vec![(100, STONE_MATS), (101, STONE_MATS), (103, STONE_MATS), (104, &["stick"]), (107, &["stick"])],
+        "stone_sword" => vec![(101, STONE_MATS), (104, STONE_MATS), (107, &["stick"])],
+        "furnace" => vec![
+            (100, STONE_MATS), (101, STONE_MATS), (102, STONE_MATS),
+            (103, STONE_MATS), (105, STONE_MATS),
+            (106, STONE_MATS), (107, STONE_MATS), (108, STONE_MATS),
+        ],
+        "bed" | "white_bed" => vec![
+            (103, WOOLS), (104, WOOLS), (105, WOOLS),
+            (106, PLANKS), (107, PLANKS), (108, PLANKS),
+        ],
+        "iron_pickaxe" => vec![(100, &["iron_ingot"]), (101, &["iron_ingot"]), (102, &["iron_ingot"]), (104, &["stick"]), (107, &["stick"])],
+        "iron_axe" => vec![(100, &["iron_ingot"]), (101, &["iron_ingot"]), (103, &["iron_ingot"]), (104, &["stick"]), (107, &["stick"])],
+        "iron_sword" => vec![(101, &["iron_ingot"]), (104, &["iron_ingot"]), (107, &["stick"])],
+        "shield" => vec![
+            (100, PLANKS), (101, &["iron_ingot"]), (102, PLANKS),
+            (103, PLANKS), (104, PLANKS), (105, PLANKS),
+            (107, PLANKS),
+        ],
+        "bucket" => vec![(103, &["iron_ingot"]), (105, &["iron_ingot"]), (107, &["iron_ingot"])],
+        "iron_helmet" => vec![(100, &["iron_ingot"]), (101, &["iron_ingot"]), (102, &["iron_ingot"]), (103, &["iron_ingot"]), (105, &["iron_ingot"])],
+        "iron_chestplate" => vec![
+            (100, &["iron_ingot"]), (102, &["iron_ingot"]),
+            (103, &["iron_ingot"]), (104, &["iron_ingot"]), (105, &["iron_ingot"]),
+            (106, &["iron_ingot"]), (107, &["iron_ingot"]), (108, &["iron_ingot"]),
+        ],
+        "iron_leggings" => vec![
+            (100, &["iron_ingot"]), (101, &["iron_ingot"]), (102, &["iron_ingot"]),
+            (103, &["iron_ingot"]), (105, &["iron_ingot"]),
+            (106, &["iron_ingot"]), (108, &["iron_ingot"]),
+        ],
+        "iron_boots" => vec![(103, &["iron_ingot"]), (105, &["iron_ingot"]), (106, &["iron_ingot"]), (108, &["iron_ingot"])],
+        "golden_boots" => vec![(103, &["gold_ingot"]), (105, &["gold_ingot"]), (106, &["gold_ingot"]), (108, &["gold_ingot"])],
+        "diamond_pickaxe" => vec![(100, &["diamond"]), (101, &["diamond"]), (102, &["diamond"]), (104, &["stick"]), (107, &["stick"])],
+        "diamond_sword" => vec![(101, &["diamond"]), (104, &["diamond"]), (107, &["stick"])],
+        "bow" => vec![
+            (101, &["stick"]), (102, &["string"]),
+            (103, &["stick"]), (105, &["string"]),
+            (107, &["stick"]), (108, &["string"]),
+        ],
+        _ => return craft_2x2(ctl, recipe_name),
+    };
+
+    ensure_playing(ctl);
+    let (table, placed_new) = ensure_station(ctl, "crafting_table")?;
+    ctl.interact(table)?;
+    wait_for_screen_open(ctl)?;
+    let res = fill_grid(ctl, &recipe, true);
+    let _ = ctl.close_screen();
+    if placed_new && wood_plank_equivalents(ctl) < 16 {
+        pickup_station(ctl, table, "crafting_table");
+    }
+    res?;
+    Ok(format!("Crafted {recipe_name} at crafting_table ({},{},{})", table.x, table.y, table.z))
+}
+
+/// Load `input_item` into furnace slot `300`, fuel into `301`, wait `wait_s` seconds, and shift-collect output `302`.
+pub fn smelt_items(ctl: &dyn CtlClient, input_item: &str, wait_s: u64) -> CtlResult<String> {
+    let (fpos, _) = ensure_station(ctl, "furnace")?;
+    let Some(in_slot) = find_slot_matching(ctl, &[input_item])? else {
+        return Err(CtlError(format!("No {input_item} in inventory to smelt")));
+    };
+    let Some(fuel_slot) = find_slot_matching(ctl, FUELS)? else {
+        return Err(CtlError("No coal/charcoal/planks in inventory for furnace fuel".into()));
+    };
+
+    ctl.interact(fpos)?;
+    wait_for_screen_open(ctl)?;
+    ctl.click_slot(in_slot, false, false)?;
+    ctl.click_slot(300, false, false)?;
+    ctl.click_slot(fuel_slot, false, false)?;
+    ctl.click_slot(301, false, false)?;
+    std::thread::sleep(Duration::from_millis(120));
+    let _ = ctl.close_screen();
+
+    if wait_s > 0 {
+        std::thread::sleep(Duration::from_secs(wait_s));
+        ctl.interact(fpos)?;
+        wait_for_screen_open(ctl)?;
+        ctl.click_slot(302, false, true)?;
+        std::thread::sleep(Duration::from_millis(120));
+        let _ = ctl.close_screen();
+    }
+    Ok(format!("Smelted {input_item} in furnace ({},{},{})", fpos.x, fpos.y, fpos.z))
+}

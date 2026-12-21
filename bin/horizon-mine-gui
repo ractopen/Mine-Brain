@@ -1,0 +1,1209 @@
+#!/usr/bin/env python3
+"""horizon-mine-gui: Native GTK4 + Libadwaita control panel for horizon-mine."""
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+MINER_PATH = Path(__file__).with_name("horizon-mine")
+LOADER = importlib.machinery.SourceFileLoader("horizon_mine_core", str(MINER_PATH))
+SPEC = importlib.util.spec_from_loader("horizon_mine_core", LOADER)
+core = importlib.util.module_from_spec(SPEC)
+LOADER.exec_module(core)
+
+QUICK_BLOCKS = [
+    ("Custom / Keep Current", None),
+    ("Iron Ore (Normal + Deepslate)", ["iron_ore", "deepslate_iron_ore"]),
+    ("Coal Ore (Normal + Deepslate)", ["coal_ore", "deepslate_coal_ore"]),
+    ("Copper Ore (Normal + Deepslate)", ["copper_ore", "deepslate_copper_ore"]),
+    ("Gold Ore (Normal + Deepslate)", ["gold_ore", "deepslate_gold_ore"]),
+    ("Diamond Ore (Normal + Deepslate)", ["diamond_ore", "deepslate_diamond_ore"]),
+    ("Wood Logs + Replant (Oak/Birch/Spruce)", ["oak_log", "birch_log", "spruce_log"]),
+    ("Mature Crops + Replant (Wheat/Carrots/Potatoes/Beetroots)", ["wheat", "carrots", "potatoes", "beetroots"]),
+    ("Stone / Deepslate", ["stone", "deepslate"]),
+]
+
+TOOL_OPTIONS = ["pickaxe", "axe", "shovel", "any"]
+
+
+def make_tab_page(stack: Adw.ViewStack, name: str, title: str, icon_name: str) -> Gtk.Box:
+    """Create a scrollable, clamped page inside an Adw.ViewStack."""
+    scrolled = Gtk.ScrolledWindow()
+    scrolled.set_vexpand(True)
+
+    clamp = Adw.Clamp(maximum_size=640)
+    clamp.set_margin_start(16)
+    clamp.set_margin_end(16)
+    clamp.set_margin_top(12)
+    clamp.set_margin_bottom(16)
+    scrolled.set_child(clamp)
+
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+    clamp.set_child(box)
+
+    page = stack.add_titled(scrolled, name, title)
+    page.set_icon_name(icon_name)
+    return box
+
+
+class HorizonMineWindow(Adw.ApplicationWindow):
+    def __init__(self, app: Adw.Application, headless_test: bool = False) -> None:
+        super().__init__(application=app, title="Horizon Auto-Miner")
+        self.set_default_size(700, 740)
+        self.headless_test = headless_test
+
+        self.presets = core.load_presets()
+        self.current_preset_name = next(iter(self.presets))
+        self.waypoints = core.load_waypoints()
+        self.death_cfg = core.load_death_settings()
+        self.last_alive_pos: tuple[int, int, int, str] | None = None
+        self._death_handled = False
+        self._seen_chat: set[str] = set()
+        self._waypoint_rows: list[Gtk.Widget] = []
+        self.ctl = core.HorizonCtlClient() if not headless_test else None
+        self.active_miner: core.AutoMiner | None = None
+        self.worker_thread: threading.Thread | None = None
+        self._loading_form = False
+
+        self.toast_overlay = Adw.ToastOverlay()
+        self.set_content(self.toast_overlay)
+
+        root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.toast_overlay.set_child(root_box)
+
+        # Header bar (Preset + Menu | Scan / Start / Pause / Stop / Run BG)
+        header = Adw.HeaderBar()
+        root_box.append(header)
+
+        self.preset_dropdown = Gtk.DropDown.new_from_strings(list(self.presets.keys()))
+        self.preset_dropdown.connect("notify::selected", self.on_preset_selected)
+        header.pack_start(self.preset_dropdown)
+
+        save_btn = Gtk.Button(icon_name="document-save-symbolic")
+        save_btn.set_tooltip_text("Save current preset")
+        save_btn.connect("clicked", self.on_save_clicked)
+        header.pack_start(save_btn)
+
+        save_as_btn = Gtk.Button(icon_name="document-save-as-symbolic")
+        save_as_btn.set_tooltip_text("Save preset as...")
+        save_as_btn.connect("clicked", self.on_save_as_clicked)
+        header.pack_start(save_as_btn)
+
+        del_btn = Gtk.Button(icon_name="user-trash-symbolic")
+        del_btn.set_tooltip_text("Delete current preset")
+        del_btn.connect("clicked", self.on_delete_clicked)
+        header.pack_start(del_btn)
+
+        self.stop_btn = Gtk.Button(label="Stop")
+        self.stop_btn.add_css_class("destructive-action")
+        self.stop_btn.set_sensitive(False)
+        self.stop_btn.connect("clicked", self.on_stop_clicked)
+        header.pack_end(self.stop_btn)
+
+        self.pause_btn = Gtk.Button(label="Pause")
+        self.pause_btn.set_sensitive(False)
+        self.pause_btn.connect("clicked", self.on_pause_clicked)
+        header.pack_end(self.pause_btn)
+
+        self.start_btn = Gtk.Button(label="Start")
+        self.start_btn.add_css_class("suggested-action")
+        self.start_btn.connect("clicked", self.on_start_clicked)
+        header.pack_end(self.start_btn)
+
+        self.scan_btn = Gtk.Button(label="Scan")
+        self.scan_btn.set_tooltip_text("Dry-run scan for nearby matching blocks")
+        self.scan_btn.connect("clicked", self.on_scan_clicked)
+        header.pack_end(self.scan_btn)
+
+        self.bg_btn = Gtk.Button(label="BG")
+        self.bg_btn.set_tooltip_text("Run detached in the background (safe to close this window)")
+        self.bg_btn.connect("clicked", self.on_run_bg_clicked)
+        header.pack_end(self.bg_btn)
+
+        # Pinned Live Status Strip + Quick-Play Controls
+        status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        status_box.set_margin_start(16)
+        status_box.set_margin_end(16)
+        status_box.set_margin_top(10)
+        status_box.set_margin_bottom(8)
+        root_box.append(status_box)
+
+        self.status_label = Gtk.Label(
+            label="Waiting for Horizon... (Enable Agent Control & launch game)",
+            xalign=0.0,
+        )
+        self.status_label.add_css_class("heading")
+        status_box.append(self.status_label)
+
+        self.progress_bar = Gtk.ProgressBar()
+        self.progress_bar.set_show_text(True)
+        self.progress_bar.set_text("Idle (0 / 64)")
+        status_box.append(self.progress_bar)
+
+        quick_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        quick_bar.set_margin_top(2)
+        for label, tooltip, cb in [
+            ("Eat", "Eat best food from hotbar/bag", self.on_quick_eat),
+            ("Torch", "Place a torch at current position", self.on_quick_torch),
+            ("Collect", "Walk over and pick up nearby drops", self.on_quick_collect),
+            ("Fight", "Hunt nearest hostile mob", self.on_quick_fight),
+            ("Organize", "Sort hotbar, merge stacks, and equip best armor/shield", self.on_quick_organize),
+            ("Home", "Run emergency/home command", self.on_quick_home),
+            ("Respawn", "Click Respawn on death screen", self.on_quick_respawn),
+        ]:
+            btn = Gtk.Button(label=label)
+            btn.set_tooltip_text(tooltip)
+            btn.set_hexpand(True)
+            btn.connect("clicked", cb)
+            quick_bar.append(btn)
+        status_box.append(quick_bar)
+
+        # Tabbed ViewSwitcher + ViewStack
+        self.stack = Adw.ViewStack()
+        switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
+        switcher.set_margin_bottom(4)
+        root_box.append(switcher)
+        root_box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        root_box.append(self.stack)
+
+        tab_mine = make_tab_page(self.stack, "mine", "Mine / Farm", "applications-engineering-symbolic")
+        tab_combat = make_tab_page(self.stack, "combat", "Combat & Auto", "weather-clear-night-symbolic")
+        tab_safety = make_tab_page(self.stack, "safety", "Safety & Move", "security-high-symbolic")
+        tab_waypoints = make_tab_page(self.stack, "waypoints", "Waypoints", "mark-location-symbolic")
+        tab_post = make_tab_page(self.stack, "post", "After & Log", "utilities-terminal-symbolic")
+
+        # --- TAB 1: Mine / Farm ---
+        mine_group = Adw.PreferencesGroup(
+            title="Mining Target &amp; Mode",
+            description="Pick what blocks or crops to gather, how many, and Legit vs X-Ray tunneling",
+        )
+        tab_mine.append(mine_group)
+
+        self.quick_block_row = Adw.ComboRow(title="Quick Block Preset")
+        self.quick_block_row.set_model(Gtk.StringList.new([label for label, _ in QUICK_BLOCKS]))
+        self.quick_block_row.connect("notify::selected", self.on_quick_block_changed)
+        mine_group.add(self.quick_block_row)
+
+        self.blocks_row = Adw.EntryRow(title="Target Blocks (comma-separated)")
+        mine_group.add(self.blocks_row)
+
+        self.max_blocks_row = Adw.SpinRow.new_with_range(0, 10000, 1)
+        self.max_blocks_row.set_title("How Many to Gather (0 = unlimited)")
+        mine_group.add(self.max_blocks_row)
+
+        self.legit_mode_row = Adw.SwitchRow(
+            title="Legit Mode (Exposed Only)",
+            subtitle="ON: only targets blocks touching air/caves. OFF: tunnels through stone (X-Ray)",
+        )
+        mine_group.add(self.legit_mode_row)
+
+        self.tool_row = Adw.ComboRow(title="Preferred Tool")
+        self.tool_row.set_model(Gtk.StringList.new(TOOL_OPTIONS))
+        mine_group.add(self.tool_row)
+
+        self.radius_row = Adw.SpinRow.new_with_range(1, 64, 1)
+        self.radius_row.set_title("Search Radius (blocks, max 64)")
+        mine_group.add(self.radius_row)
+
+        self.ymin_row = Adw.SpinRow.new_with_range(-64, 320, 1)
+        self.ymin_row.set_title("Min Y-Level")
+        mine_group.add(self.ymin_row)
+
+        self.ymax_row = Adw.SpinRow.new_with_range(-64, 320, 1)
+        self.ymax_row.set_title("Max Y-Level")
+        mine_group.add(self.ymax_row)
+
+        farm_group = Adw.PreferencesGroup(
+            title="Farming &amp; Auto-Replant",
+            description="Safely replants saplings on soil and seeds on farmland after collecting drops",
+        )
+        tab_mine.append(farm_group)
+
+        self.replant_saplings_row = Adw.SwitchRow(
+            title="Auto-Replant Saplings",
+            subtitle="Plants matching sapling from hotbar only when soil is directly below the log",
+        )
+        farm_group.add(self.replant_saplings_row)
+
+        self.replant_crops_row = Adw.SwitchRow(
+            title="Auto-Replant Crops",
+            subtitle="Plants matching seeds/carrots/potatoes on farmland after harvesting",
+        )
+        farm_group.add(self.replant_crops_row)
+
+        self.mature_crops_row = Adw.SwitchRow(
+            title="Mature Crops Only",
+            subtitle="Skips half-grown wheat, carrots, potatoes, beetroots, and nether wart",
+        )
+        farm_group.add(self.mature_crops_row)
+
+        # --- TAB 2: Combat & Auto ---
+        combat_group = Adw.PreferencesGroup(
+            title="Auto-Fight &amp; Auto-Flee",
+            description="Automatically engage nearby hostile mobs or sprint away when low HP or near creepers",
+        )
+        tab_combat.append(combat_group)
+
+        self.auto_fight_row = Adw.SwitchRow(
+            title="Auto-Fight Hostile Mobs",
+            subtitle="Equips best sword/axe and hunts nearby zombies, skeletons, spiders, etc.",
+        )
+        combat_group.add(self.auto_fight_row)
+
+        self.fight_radius_row = Adw.SpinRow.new_with_range(4, 24, 1)
+        self.fight_radius_row.set_title("Combat Detection Radius (blocks)")
+        combat_group.add(self.fight_radius_row)
+
+        self.auto_flee_row = Adw.SwitchRow(
+            title="Auto-Flee on Low HP",
+            subtitle="Sprints away from threats when HP drops below threshold",
+        )
+        combat_group.add(self.auto_flee_row)
+
+        self.flee_hp_row = Adw.SpinRow.new_with_range(1, 20, 1)
+        self.flee_hp_row.set_title("Flee Below HP (1-20)")
+        combat_group.add(self.flee_hp_row)
+
+        self.flee_creeper_row = Adw.SwitchRow(
+            title="Flee From Creepers",
+            subtitle="Sprints away immediately when a creeper gets too close",
+        )
+        combat_group.add(self.flee_creeper_row)
+
+        self.creeper_radius_row = Adw.SpinRow.new_with_range(3, 12, 1)
+        self.creeper_radius_row.set_title("Creeper Flee Radius (blocks)")
+        combat_group.add(self.creeper_radius_row)
+
+        torch_group = Adw.PreferencesGroup(
+            title="Auto-Torch",
+            description="Places torches from bag/hotbar when cave light drops below threshold",
+        )
+        tab_combat.append(torch_group)
+
+        self.auto_torch_row = Adw.SwitchRow(
+            title="Auto-Place Torches",
+            subtitle="Checks block &amp; sky light and places a torch in dark caves/tunnels",
+        )
+        torch_group.add(self.auto_torch_row)
+
+        self.torch_light_row = Adw.SpinRow.new_with_range(0, 14, 1)
+        self.torch_light_row.set_title("Place Torch Below Light Level (0-14)")
+        torch_group.add(self.torch_light_row)
+
+        eat_group = Adw.PreferencesGroup(
+            title="Auto-Eat",
+            description="Automatically pulls food from bag and eats when hunger drops",
+        )
+        tab_combat.append(eat_group)
+
+        self.auto_eat_row = Adw.SwitchRow(
+            title="Auto-Eat",
+            subtitle="Automatically eat from hotbar or bag (and chests if enabled) when hungry",
+        )
+        eat_group.add(self.auto_eat_row)
+
+        self.eat_hunger_row = Adw.SpinRow.new_with_range(1, 20, 1)
+        self.eat_hunger_row.set_title("Eat Below Hunger (1-20)")
+        eat_group.add(self.eat_hunger_row)
+
+        self.foods_row = Adw.EntryRow(title="Food Priority (comma-separated)")
+        eat_group.add(self.foods_row)
+
+        # --- TAB 3: Safety & Movement ---
+        safety_group = Adw.PreferencesGroup(
+            title="Safety Guards &amp; Resupply",
+            description="Emergency low-HP command, hazard checks, and automatic tool resupply",
+        )
+        tab_safety.append(safety_group)
+
+        self.min_hp_row = Adw.SpinRow.new_with_range(0, 20, 1)
+        self.min_hp_row.set_title("Emergency Min HP (0-20)")
+        safety_group.add(self.min_hp_row)
+
+        self.emerg_cmd_row = Adw.EntryRow(title="Emergency Command (on Low HP)")
+        safety_group.add(self.emerg_cmd_row)
+
+        self.avoid_lava_row = Adw.SwitchRow(title="Avoid Lava Neighbors")
+        safety_group.add(self.avoid_lava_row)
+
+        self.stop_full_row = Adw.SwitchRow(title="Stop When Inventory Full")
+        safety_group.add(self.stop_full_row)
+
+        self.stop_tool_row = Adw.SwitchRow(title="Stop When Tool Missing")
+        safety_group.add(self.stop_tool_row)
+
+        self.auto_inv_row = Adw.SwitchRow(
+            title="Auto-Inventory (Pull from Bag)",
+            subtitle="Automatically moves tools, food, blocks, or seeds from main inventory to hotbar",
+        )
+        safety_group.add(self.auto_inv_row)
+
+        self.auto_resupply_row = Adw.SwitchRow(
+            title="Auto-Resupply Missing Tools",
+            subtitle="Scans chests, smelts ingots, and crafts tools if missing from bag",
+        )
+        safety_group.add(self.auto_resupply_row)
+
+        self.scan_chests_row = Adw.SwitchRow(title="Scan Nearby Chests / Barrels")
+        safety_group.add(self.scan_chests_row)
+
+        self.auto_craft_row = Adw.SwitchRow(title="Auto-Craft &amp; Smelt Tools")
+        safety_group.add(self.auto_craft_row)
+
+        self.auto_equip_row = Adw.SwitchRow(
+            title="Auto-Equip Best Armor &amp; Shield",
+            subtitle="Equips best helmet/chest/legs/boots (500-503) and shield (504)",
+        )
+        safety_group.add(self.auto_equip_row)
+
+        self.water_safety_row = Adw.SwitchRow(
+            title="Water Bucket Fire Safety",
+            subtitle="Places &amp; picks up water_bucket if standing in fire or lava",
+        )
+        safety_group.add(self.water_safety_row)
+
+        self.auto_vein_row = Adw.SwitchRow(
+            title="Auto-Vein Mine Neighbors",
+            subtitle="Continuously mines adjacent matching ores without re-scanning",
+        )
+        safety_group.add(self.auto_vein_row)
+
+        self.auto_org_row = Adw.SwitchRow(
+            title="Auto-Organize Hotbar &amp; Stacks",
+            subtitle="Sorts sword, tools, food, torches, blocks, water_bucket on start",
+        )
+        safety_group.add(self.auto_org_row)
+
+        self.stuck_timeout_row = Adw.SpinRow.new_with_range(0, 120, 5)
+        self.stuck_timeout_row.set_title("Anti-Stuck Wander Timeout (sec, 0=off)")
+        safety_group.add(self.stuck_timeout_row)
+
+        self.listen_chat_row = Adw.SwitchRow(
+            title="Listen In-Game Chat (!mine, !pause, !stop, !wp)",
+            subtitle="Control miner directly from Minecraft chat on any OS",
+        )
+        safety_group.add(self.listen_chat_row)
+
+        move_group = Adw.PreferencesGroup(
+            title="Movement, Auto-Place &amp; Parkour",
+            description="Bridge gaps, pillar up to high blocks, plug lava, and sprint-jump gaps",
+        )
+        tab_safety.append(move_group)
+
+        self.auto_place_row = Adw.SwitchRow(
+            title="Auto-Place (Building)",
+            subtitle="Allow placing building blocks from hotbar when navigating",
+        )
+        move_group.add(self.auto_place_row)
+
+        self.bridge_gaps_row = Adw.SwitchRow(title="Bridge Gaps")
+        move_group.add(self.bridge_gaps_row)
+
+        self.pillar_up_row = Adw.SwitchRow(title="Pillar Up to High Targets")
+        move_group.add(self.pillar_up_row)
+
+        self.plug_liquids_row = Adw.SwitchRow(title="Plug Lava / Liquids")
+        move_group.add(self.plug_liquids_row)
+
+        self.auto_parkour_row = Adw.SwitchRow(
+            title="Auto-Parkour",
+            subtitle="Sprint-jump across 1-3 block gaps when walking is blocked",
+        )
+        move_group.add(self.auto_parkour_row)
+
+        self.parkour_gap_row = Adw.SpinRow.new_with_range(1, 3, 1)
+        self.parkour_gap_row.set_title("Max Parkour Gap (1-3 blocks)")
+        move_group.add(self.parkour_gap_row)
+
+        self.auto_sprint_row = Adw.SwitchRow(
+            title="Auto-Sprint",
+            subtitle="Sprint while walking to targets and waypoints",
+        )
+        move_group.add(self.auto_sprint_row)
+
+        self.human_move_row = Adw.SwitchRow(
+            title="Smooth / Human Movement",
+            subtitle="Interpolates camera look smoothly and avoids robotic snapping",
+        )
+        move_group.add(self.human_move_row)
+
+        self.build_blocks_row = Adw.EntryRow(title="Building Blocks (hotbar, comma-separated)")
+        move_group.add(self.build_blocks_row)
+
+        # --- TAB 3: Waypoints & Death Recovery ---
+        wp_add_group = Adw.PreferencesGroup(
+            title="Add Waypoint",
+            description="Save your current coordinates or enter custom X Y Z",
+        )
+        tab_waypoints.append(wp_add_group)
+
+        self.wp_name_row = Adw.EntryRow(title="Waypoint Name (e.g. Home, Iron Cave)")
+        wp_add_group.add(self.wp_name_row)
+
+        self.wp_coords_row = Adw.EntryRow(title="Coords (X Y Z)")
+        wp_save_cur_btn = Gtk.Button(label="Save Current Pos")
+        wp_save_cur_btn.set_valign(Gtk.Align.CENTER)
+        wp_save_cur_btn.add_css_class("suggested-action")
+        wp_save_cur_btn.connect("clicked", self.on_save_current_waypoint)
+        self.wp_coords_row.add_suffix(wp_save_cur_btn)
+
+        wp_add_btn = Gtk.Button(label="Add Coords")
+        wp_add_btn.set_valign(Gtk.Align.CENTER)
+        wp_add_btn.connect("clicked", self.on_add_custom_waypoint)
+        self.wp_coords_row.add_suffix(wp_add_btn)
+        wp_add_group.add(self.wp_coords_row)
+
+        self.waypoints_group = Adw.PreferencesGroup(
+            title="Saved Waypoints",
+            description="Walk to any waypoint, set it as Post-Goto, or delete it",
+        )
+        tab_waypoints.append(self.waypoints_group)
+        self.rebuild_waypoints_list()
+
+        death_group = Adw.PreferencesGroup(
+            title="Auto Back-to-Death",
+            description="Automatically saves 'Last Death' waypoint when you die and optionally returns",
+        )
+        tab_waypoints.append(death_group)
+
+        self.death_enabled_row = Adw.SwitchRow(
+            title="Auto Return to Death",
+            subtitle="Runs /back command (if set) or walks back via goto + collect after respawn",
+        )
+        self.death_enabled_row.set_active(bool(self.death_cfg.get("enabled", False)))
+        self.death_enabled_row.connect("notify::active", self.on_death_setting_changed)
+        death_group.add(self.death_enabled_row)
+
+        self.death_respawn_row = Adw.SwitchRow(
+            title="Auto Click Respawn",
+            subtitle="Automatically clicks Respawn on the death screen",
+        )
+        self.death_respawn_row.set_active(bool(self.death_cfg.get("auto_respawn", False)))
+        self.death_respawn_row.connect("notify::active", self.on_death_setting_changed)
+        death_group.add(self.death_respawn_row)
+
+        self.death_cmd_row = Adw.EntryRow(title="Return Command (optional, e.g. /back)")
+        self.death_cmd_row.set_text(self.death_cfg.get("back_command", ""))
+        death_save_btn = Gtk.Button(label="Save")
+        death_save_btn.set_valign(Gtk.Align.CENTER)
+        death_save_btn.connect("clicked", self.on_death_setting_changed)
+        self.death_cmd_row.add_suffix(death_save_btn)
+        death_group.add(self.death_cmd_row)
+
+        # --- TAB 4: After Finish & Log ---
+        post_group = Adw.PreferencesGroup(
+            title="After Finishing",
+            description="Optional command, walk destination, or chest deposit when done",
+        )
+        tab_post.append(post_group)
+
+        self.post_cmd_row = Adw.EntryRow(title="Run Command (e.g. /home)")
+        post_group.add(self.post_cmd_row)
+
+        self.post_goto_row = Adw.EntryRow(title="Walk to Coords (X Y Z or blank)")
+        use_pos_btn = Gtk.Button(label="Use Pos")
+        use_pos_btn.set_valign(Gtk.Align.CENTER)
+        use_pos_btn.connect("clicked", self.on_use_current_pos)
+        self.post_goto_row.add_suffix(use_pos_btn)
+        post_group.add(self.post_goto_row)
+
+        self.post_chest_row = Adw.EntryRow(title="Store in Chest (X Y Z or blank)")
+        use_look_btn = Gtk.Button(label="Looking-At")
+        use_look_btn.set_valign(Gtk.Align.CENTER)
+        use_look_btn.connect("clicked", self.on_use_looking_at)
+        self.post_chest_row.add_suffix(use_look_btn)
+        post_group.add(self.post_chest_row)
+
+        log_group = Adw.PreferencesGroup(title="Activity Log")
+        tab_post.append(log_group)
+
+        log_scroll = Gtk.ScrolledWindow()
+        log_scroll.set_min_content_height(260)
+        self.log_view = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.log_view.set_monospace(True)
+        log_scroll.set_child(self.log_view)
+        log_group.add(log_scroll)
+
+        self.load_preset_into_form(self.current_preset_name)
+        self.connect("close-request", self.on_close_request)
+        if not headless_test:
+            GLib.timeout_add(1500, self.poll_idle_state)
+
+    def toast(self, text: str) -> None:
+        self.toast_overlay.add_toast(Adw.Toast.new(text))
+
+    def append_log(self, msg: str) -> None:
+        buf = self.log_view.get_buffer()
+        end_iter = buf.get_end_iter()
+        buf.insert(end_iter, msg + "\n")
+        mark = buf.create_mark(None, buf.get_end_iter(), False)
+        self.log_view.scroll_to_mark(mark, 0.0, False, 0.0, 0.0)
+
+    def load_preset_into_form(self, name: str) -> None:
+        self._loading_form = True
+        try:
+            cfg = core.normalize_preset(self.presets[name])
+            self.current_preset_name = name
+            self.quick_block_row.set_selected(0)
+            self.blocks_row.set_text(", ".join(cfg["blocks"]))
+            self.max_blocks_row.set_value(int(cfg["max_blocks"]))
+            self.legit_mode_row.set_active(cfg["mode"] == "exposed_only")
+            tool = cfg.get("tool_type", "pickaxe")
+            self.tool_row.set_selected(TOOL_OPTIONS.index(tool) if tool in TOOL_OPTIONS else 0)
+            self.radius_row.set_value(int(cfg["radius"]))
+            self.ymin_row.set_value(int(cfg["y_min"]))
+            self.ymax_row.set_value(int(cfg["y_max"]))
+
+            farm = cfg.get("farming", {})
+            self.replant_saplings_row.set_active(bool(farm.get("replant_saplings", True)))
+            self.replant_crops_row.set_active(bool(farm.get("replant_crops", True)))
+            self.mature_crops_row.set_active(bool(farm.get("mature_crops_only", True)))
+
+            self.auto_eat_row.set_active(bool(cfg["auto_eat"]["enabled"]))
+            self.eat_hunger_row.set_value(int(cfg["auto_eat"]["eat_below_hunger"]))
+            self.foods_row.set_text(", ".join(cfg["auto_eat"]["foods"]))
+
+            self.min_hp_row.set_value(float(cfg["safety"]["min_hp"]))
+            self.emerg_cmd_row.set_text(cfg["safety"].get("emergency_command", ""))
+            self.avoid_lava_row.set_active(bool(cfg["safety"]["avoid_lava"]))
+            self.stop_full_row.set_active(bool(cfg["safety"]["stop_on_full_inventory"]))
+            self.stop_tool_row.set_active(bool(cfg["safety"]["stop_on_missing_tool"]))
+            self.auto_inv_row.set_active(bool(cfg["safety"].get("auto_inventory", True)))
+            self.auto_resupply_row.set_active(bool(cfg["safety"].get("auto_resupply", True)))
+            self.scan_chests_row.set_active(bool(cfg["safety"].get("scan_chests", True)))
+            self.auto_craft_row.set_active(bool(cfg["safety"].get("auto_craft_tools", True)))
+            self.auto_equip_row.set_active(bool(cfg["safety"].get("auto_equip_armor", True)))
+            self.water_safety_row.set_active(bool(cfg["safety"].get("water_bucket_safety", True)))
+            self.auto_vein_row.set_active(bool(cfg["safety"].get("auto_vein_mine", True)))
+            self.auto_org_row.set_active(bool(cfg["safety"].get("auto_organize_inventory", True)))
+            self.stuck_timeout_row.set_value(int(cfg["safety"].get("stuck_timeout_s", 25)))
+
+            mov = cfg.get("movement", {})
+            self.auto_place_row.set_active(bool(mov.get("auto_place", True)))
+            self.bridge_gaps_row.set_active(bool(mov.get("bridge_gaps", True)))
+            self.pillar_up_row.set_active(bool(mov.get("pillar_up", True)))
+            self.plug_liquids_row.set_active(bool(mov.get("plug_liquids", True)))
+            self.auto_parkour_row.set_active(bool(mov.get("auto_parkour", True)))
+            self.parkour_gap_row.set_value(int(mov.get("max_parkour_gap", 3)))
+            self.auto_sprint_row.set_active(bool(mov.get("auto_sprint", True)))
+            self.human_move_row.set_active(bool(mov.get("human_movement", True)))
+            self.build_blocks_row.set_text(", ".join(mov.get("build_blocks", core.DEFAULT_BUILD_BLOCKS)))
+
+            combat = cfg.get("combat", {})
+            self.auto_fight_row.set_active(bool(combat.get("auto_fight", True)))
+            self.fight_radius_row.set_value(int(combat.get("fight_radius", 8)))
+            self.auto_flee_row.set_active(bool(combat.get("auto_flee", True)))
+            self.flee_hp_row.set_value(float(combat.get("flee_hp", 8.0)))
+            self.flee_creeper_row.set_active(bool(combat.get("flee_on_creeper", True)))
+            self.creeper_radius_row.set_value(float(combat.get("creeper_flee_radius", 6.0)))
+
+            lighting = cfg.get("lighting", {})
+            self.auto_torch_row.set_active(bool(lighting.get("auto_torch", True)))
+            self.torch_light_row.set_value(int(lighting.get("torch_below_light", 7)))
+
+            self.post_cmd_row.set_text(cfg["post_actions"].get("run_command", ""))
+            goto_c = cfg["post_actions"].get("goto_coords")
+            chest_c = cfg["post_actions"].get("chest_coords")
+            self.post_goto_row.set_text("" if not goto_c else core.format_coords(goto_c))
+            self.post_chest_row.set_text("" if not chest_c else core.format_coords(chest_c))
+        finally:
+            self._loading_form = False
+
+    def read_form_to_preset(self) -> dict[str, Any]:
+        blocks = [core.strip_mc_prefix(b.strip()) for b in self.blocks_row.get_text().split(",") if b.strip()]
+        foods = [core.strip_mc_prefix(f.strip()) for f in self.foods_row.get_text().split(",") if f.strip()]
+        goto_coords = core.parse_coords(self.post_goto_row.get_text())
+        chest_coords = core.parse_coords(self.post_chest_row.get_text())
+        return core.normalize_preset(
+            {
+                "blocks": blocks or ["iron_ore"],
+                "mode": "exposed_only" if self.legit_mode_row.get_active() else "xray_tunnel",
+                "radius": int(self.radius_row.get_value()),
+                "y_min": int(self.ymin_row.get_value()),
+                "y_max": int(self.ymax_row.get_value()),
+                "max_blocks": int(self.max_blocks_row.get_value()),
+                "tool_type": TOOL_OPTIONS[self.tool_row.get_selected()],
+                "auto_eat": {
+                    "enabled": self.auto_eat_row.get_active(),
+                    "eat_below_hunger": int(self.eat_hunger_row.get_value()),
+                    "foods": foods or list(core.DEFAULT_FOODS),
+                },
+                "safety": {
+                    "min_hp": float(self.min_hp_row.get_value()),
+                    "emergency_command": self.emerg_cmd_row.get_text().strip(),
+                    "avoid_lava": self.avoid_lava_row.get_active(),
+                    "stop_on_full_inventory": self.stop_full_row.get_active(),
+                    "stop_on_missing_tool": self.stop_tool_row.get_active(),
+                    "auto_inventory": self.auto_inv_row.get_active(),
+                    "auto_resupply": self.auto_resupply_row.get_active(),
+                    "scan_chests": self.scan_chests_row.get_active(),
+                    "auto_craft_tools": self.auto_craft_row.get_active(),
+                    "auto_equip_armor": self.auto_equip_row.get_active(),
+                    "water_bucket_safety": self.water_safety_row.get_active(),
+                    "auto_vein_mine": self.auto_vein_row.get_active(),
+                    "auto_organize_inventory": self.auto_org_row.get_active(),
+                    "stuck_timeout_s": int(self.stuck_timeout_row.get_value()),
+                },
+                "post_actions": {
+                    "run_command": self.post_cmd_row.get_text().strip(),
+                    "goto_coords": goto_coords,
+                    "chest_coords": chest_coords,
+                },
+                "movement": {
+                    "auto_place": self.auto_place_row.get_active(),
+                    "build_blocks": [
+                        core.strip_mc_prefix(b.strip())
+                        for b in self.build_blocks_row.get_text().split(",")
+                        if b.strip()
+                    ]
+                    or list(core.DEFAULT_BUILD_BLOCKS),
+                    "bridge_gaps": self.bridge_gaps_row.get_active(),
+                    "pillar_up": self.pillar_up_row.get_active(),
+                    "plug_liquids": self.plug_liquids_row.get_active(),
+                    "auto_parkour": self.auto_parkour_row.get_active(),
+                    "max_parkour_gap": int(self.parkour_gap_row.get_value()),
+                    "auto_sprint": self.auto_sprint_row.get_active(),
+                    "human_movement": self.human_move_row.get_active(),
+                },
+                "farming": {
+                    "replant_saplings": self.replant_saplings_row.get_active(),
+                    "replant_crops": self.replant_crops_row.get_active(),
+                    "mature_crops_only": self.mature_crops_row.get_active(),
+                },
+                "combat": {
+                    "auto_fight": self.auto_fight_row.get_active(),
+                    "fight_radius": int(self.fight_radius_row.get_value()),
+                    "auto_flee": self.auto_flee_row.get_active(),
+                    "flee_hp": float(self.flee_hp_row.get_value()),
+                    "flee_on_creeper": self.flee_creeper_row.get_active(),
+                    "creeper_flee_radius": float(self.creeper_radius_row.get_value()),
+                },
+                "lighting": {
+                    "auto_torch": self.auto_torch_row.get_active(),
+                    "torch_below_light": int(self.torch_light_row.get_value()),
+                },
+            }
+        )
+
+    def refresh_preset_dropdown(self, select_name: str) -> None:
+        names = list(self.presets.keys())
+        self.preset_dropdown.set_model(Gtk.StringList.new(names))
+        if select_name in names:
+            self.preset_dropdown.set_selected(names.index(select_name))
+
+    def on_preset_selected(self, dropdown: Gtk.DropDown, _pspec: Any) -> None:
+        names = list(self.presets.keys())
+        idx = dropdown.get_selected()
+        if 0 <= idx < len(names):
+            self.load_preset_into_form(names[idx])
+
+    def on_quick_block_changed(self, row: Adw.ComboRow, _pspec: Any) -> None:
+        if self._loading_form:
+            return
+        idx = row.get_selected()
+        if 0 <= idx < len(QUICK_BLOCKS):
+            blocks = QUICK_BLOCKS[idx][1]
+            if blocks is not None:
+                self.blocks_row.set_text(", ".join(blocks))
+
+    def on_save_clicked(self, _btn: Gtk.Button) -> None:
+        try:
+            self.presets[self.current_preset_name] = self.read_form_to_preset()
+            core.save_presets(self.presets)
+            self.toast(f"Saved preset '{self.current_preset_name}'")
+        except ValueError as err:
+            self.toast(f"Invalid input: {err}")
+
+    def on_save_as_clicked(self, _btn: Gtk.Button) -> None:
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading="Save Preset As",
+            body="Enter a name for the new preset:",
+        )
+        entry = Gtk.Entry(placeholder_text="e.g. diamond-xray")
+        dialog.set_extra_child(entry)
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("save", "Save")
+        dialog.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+
+        def on_resp(_dlg: Adw.MessageDialog, resp: str) -> None:
+            if resp == "save":
+                name = entry.get_text().strip()
+                if name:
+                    try:
+                        self.presets[name] = self.read_form_to_preset()
+                        core.save_presets(self.presets)
+                        self.refresh_preset_dropdown(name)
+                        self.toast(f"Saved preset '{name}'")
+                    except ValueError as err:
+                        self.toast(f"Invalid input: {err}")
+
+        dialog.connect("response", on_resp)
+        dialog.present()
+
+    def on_delete_clicked(self, _btn: Gtk.Button) -> None:
+        if len(self.presets) <= 1:
+            self.toast("Keep at least one preset")
+            return
+        del self.presets[self.current_preset_name]
+        core.save_presets(self.presets)
+        first = next(iter(self.presets))
+        self.refresh_preset_dropdown(first)
+        self.load_preset_into_form(first)
+        self.toast("Preset deleted")
+
+    def on_use_current_pos(self, _btn: Gtk.Button) -> None:
+        if not self.ctl:
+            return
+        try:
+            _, _, (x, y, z) = core.extract_player_stats(self.ctl.state())
+            self.post_goto_row.set_text(f"{int(x)} {int(y)} {int(z)}")
+        except Exception as err:
+            self.toast(f"Cannot read position: {err}")
+
+    def on_use_looking_at(self, _btn: Gtk.Button) -> None:
+        if not self.ctl:
+            return
+        try:
+            hit = self.ctl.looking_at()
+            if not hit:
+                self.toast("Not looking at a block")
+                return
+            x, y, z, bname = hit
+            self.post_chest_row.set_text(f"{x} {y} {z}")
+            self.toast(f"Set chest to {bname} at ({x}, {y}, {z})")
+        except Exception as err:
+            self.toast(f"Cannot read crosshair block: {err}")
+
+    def set_running_ui(self, running: bool) -> None:
+        self.start_btn.set_sensitive(not running)
+        self.scan_btn.set_sensitive(not running)
+        self.pause_btn.set_sensitive(running)
+        self.stop_btn.set_sensitive(running)
+        if not running:
+            self.pause_btn.set_label("Pause")
+
+    def on_scan_clicked(self, _btn: Gtk.Button) -> None:
+        self.start_miner(dry_run=True)
+
+    def on_start_clicked(self, _btn: Gtk.Button) -> None:
+        self.start_miner(dry_run=False)
+
+    def start_miner(self, dry_run: bool) -> None:
+        if self.worker_thread and self.worker_thread.is_alive():
+            return
+        try:
+            preset = self.read_form_to_preset()
+        except ValueError as err:
+            self.toast(f"Invalid coordinate: {err}")
+            return
+
+        if not self.ctl:
+            return
+
+        self.set_running_ui(True)
+        self.stack.set_visible_child_name("post")
+        self.append_log(f"--- {'Dry-Run Scan' if dry_run else 'Starting'}: {self.current_preset_name} ---")
+        miner = core.AutoMiner(
+            self.ctl,
+            self.current_preset_name,
+            preset,
+            log_cb=lambda msg: GLib.idle_add(self.append_log, msg),
+            status_cb=lambda st: GLib.idle_add(self.on_status_update, st),
+        )
+        self.active_miner = miner
+
+        def run_bg() -> None:
+            try:
+                miner.run(dry_run=dry_run)
+            except Exception as err:
+                GLib.idle_add(self.append_log, f"Error: {err}")
+            finally:
+                GLib.idle_add(self.on_run_finished)
+
+        self.worker_thread = threading.Thread(target=run_bg, daemon=True)
+        self.worker_thread.start()
+
+    def on_pause_clicked(self, _btn: Gtk.Button) -> None:
+        if not self.active_miner:
+            return
+        if self.active_miner.pause_event.is_set():
+            self.active_miner.pause_event.clear()
+            self.pause_btn.set_label("Pause")
+            self.append_log("Resumed.")
+        else:
+            self.active_miner.pause_event.set()
+            self.pause_btn.set_label("Resume")
+            self.append_log("Paused.")
+
+    def on_stop_clicked(self, _btn: Gtk.Button) -> None:
+        if self.active_miner:
+            self.active_miner.stop_event.set()
+        if core.get_bg_pid() is not None:
+            core.stop_background_run()
+            self.set_running_ui(False)
+        elif self.ctl:
+            self.ctl.stop()
+        self.append_log("Stopped by user.")
+
+    def on_run_bg_clicked(self, _btn: Gtk.Button) -> None:
+        if self.worker_thread and self.worker_thread.is_alive():
+            self.toast("Stop the foreground run first")
+            return
+        try:
+            self.presets[self.current_preset_name] = self.read_form_to_preset()
+            core.save_presets(self.presets)
+            pid = core.start_background_run(self.current_preset_name)
+            self.stop_btn.set_sensitive(True)
+            self.append_log(f"Started background miner '{self.current_preset_name}' (PID {pid}). Safe to close window.")
+            self.toast(f"Running in background (PID {pid})")
+        except Exception as err:
+            self.toast(f"Background start failed: {err}")
+
+    def on_status_update(self, st: dict[str, Any]) -> bool:
+        target = st.get("target")
+        target_str = f" | Target: {target}" if target else ""
+        self.status_label.set_text(
+            f"Phase: {st['phase']}  |  HP: {st['health']:.1f}/20  |  Food: {st['food']}/20{target_str}"
+        )
+        max_b = st.get("max_blocks") or 0
+        mined = st.get("mined") or 0
+        if max_b > 0:
+            self.progress_bar.set_fraction(min(1.0, mined / max_b))
+            self.progress_bar.set_text(f"Mined: {mined} / {max_b}")
+        else:
+            self.progress_bar.set_fraction(0.0)
+            self.progress_bar.set_text(f"Mined: {mined} (unlimited)")
+        return False
+
+    def on_run_finished(self) -> bool:
+        self.set_running_ui(False)
+        self.active_miner = None
+        return False
+
+    def rebuild_waypoints_list(self) -> None:
+        for row in self._waypoint_rows:
+            self.waypoints_group.remove(row)
+        self._waypoint_rows.clear()
+        self.waypoints = core.load_waypoints()
+
+        if not self.waypoints:
+            empty = Adw.ActionRow(title="No waypoints saved yet")
+            self.waypoints_group.add(empty)
+            self._waypoint_rows.append(empty)
+            return
+
+        for name, data in self.waypoints.items():
+            x, y, z = data["x"], data["y"], data["z"]
+            dim = data.get("dimension", "overworld")
+            row = Adw.ActionRow(title=name, subtitle=f"({x}, {y}, {z}) [{dim}]")
+
+            go_btn = Gtk.Button(label="Go")
+            go_btn.set_valign(Gtk.Align.CENTER)
+            go_btn.add_css_class("suggested-action")
+            go_btn.connect("clicked", lambda _b, n=name, wx=x, wy=y, wz=z: self.on_goto_waypoint(n, wx, wy, wz))
+            row.add_suffix(go_btn)
+
+            post_btn = Gtk.Button(label="Post-Goto")
+            post_btn.set_valign(Gtk.Align.CENTER)
+            post_btn.connect("clicked", lambda _b, wx=x, wy=y, wz=z: self.on_use_waypoint_post(wx, wy, wz))
+            row.add_suffix(post_btn)
+
+            del_btn = Gtk.Button(label="Delete")
+            del_btn.set_valign(Gtk.Align.CENTER)
+            del_btn.connect("clicked", lambda _b, n=name: self.on_delete_waypoint(n))
+            row.add_suffix(del_btn)
+
+            self.waypoints_group.add(row)
+            self._waypoint_rows.append(row)
+
+    def on_save_current_waypoint(self, _btn: Gtk.Button) -> None:
+        if not self.ctl:
+            return
+        name = self.wp_name_row.get_text().strip() or f"WP-{len(self.waypoints) + 1}"
+        try:
+            st = self.ctl.state()
+            _, _, (x, y, z) = core.extract_player_stats(st)
+            dim = str(st.get("dimension", "overworld"))
+            ix, iy, iz = core.floor_pos(x, y, z)
+            core.upsert_waypoint(name, ix, iy, iz, dim)
+            self.wp_coords_row.set_text(f"{ix} {iy} {iz}")
+            self.rebuild_waypoints_list()
+            self.toast(f"Saved waypoint '{name}' at ({ix}, {iy}, {iz})")
+        except Exception as err:
+            self.toast(f"Cannot read position: {err}")
+
+    def on_add_custom_waypoint(self, _btn: Gtk.Button) -> None:
+        name = self.wp_name_row.get_text().strip() or f"WP-{len(self.waypoints) + 1}"
+        try:
+            coords = core.parse_coords(self.wp_coords_row.get_text())
+            if not coords:
+                self.toast("Enter 3 numbers: X Y Z")
+                return
+            core.upsert_waypoint(name, coords[0], coords[1], coords[2])
+            self.rebuild_waypoints_list()
+            self.toast(f"Saved waypoint '{name}'")
+        except ValueError as err:
+            self.toast(f"Invalid coords: {err}")
+
+    def on_goto_waypoint(self, name: str, x: int, y: int, z: int) -> None:
+        if not self.ctl or (self.worker_thread and self.worker_thread.is_alive()):
+            return
+        self.set_running_ui(True)
+        self.append_log(f"Walking to waypoint '{name}' ({x}, {y}, {z})...")
+
+        def walk() -> None:
+            try:
+                self.ctl.goto(x, y, z, near=1.5, sprint=self.auto_sprint_row.get_active())
+                GLib.idle_add(self.append_log, f"Arrived at '{name}'.")
+            except Exception as err:
+                GLib.idle_add(self.append_log, f"Waypoint '{name}' failed: {err}")
+            finally:
+                GLib.idle_add(self.on_run_finished)
+
+        self.worker_thread = threading.Thread(target=walk, daemon=True)
+        self.worker_thread.start()
+
+    def on_use_waypoint_post(self, x: int, y: int, z: int) -> None:
+        self.post_goto_row.set_text(f"{x} {y} {z}")
+        self.toast(f"Set Post-Goto to ({x}, {y}, {z})")
+
+    def on_delete_waypoint(self, name: str) -> None:
+        wps = core.load_waypoints()
+        if name in wps:
+            del wps[name]
+            core.save_waypoints(wps)
+            self.rebuild_waypoints_list()
+            self.toast(f"Deleted waypoint '{name}'")
+
+    def on_death_setting_changed(self, *_args: Any) -> None:
+        self.death_cfg = {
+            "enabled": self.death_enabled_row.get_active(),
+            "auto_respawn": self.death_respawn_row.get_active(),
+            "back_command": self.death_cmd_row.get_text().strip(),
+        }
+        core.save_death_settings(self.death_cfg)
+
+    def poll_idle_state(self) -> bool:
+        if self.worker_thread and self.worker_thread.is_alive():
+            return True
+        bg = core.get_background_status()
+        if bg["running"]:
+            st = bg.get("status") or {}
+            self.stop_btn.set_sensitive(True)
+            self.start_btn.set_sensitive(False)
+            self.bg_btn.set_sensitive(False)
+            phase = st.get("phase", "Running")
+            mined = st.get("mined", 0)
+            max_b = st.get("max_blocks", 0)
+            self.status_label.set_text(
+                f"Background PID {bg['pid']} | Preset: {st.get('preset', '?')} | Phase: {phase}"
+            )
+            if max_b:
+                self.progress_bar.set_fraction(min(1.0, mined / max_b))
+                self.progress_bar.set_text(f"Mined (BG): {mined} / {max_b}")
+            else:
+                self.progress_bar.set_text(f"Mined (BG): {mined}")
+            return True
+        if not self.start_btn.get_sensitive():
+            self.start_btn.set_sensitive(True)
+            self.bg_btn.set_sensitive(True)
+            self.stop_btn.set_sensitive(False)
+        if not self.ctl:
+            return True
+
+        def check() -> None:
+            try:
+                st = self.ctl.state()
+                hp, food, (x, y, z) = core.extract_player_stats(st)
+                dim = str(st.get("dimension", "overworld"))
+                if core.is_player_dead(st):
+                    if not self._death_handled and self.last_alive_pos:
+                        self._death_handled = True
+                        dx, dy, dz, ddim = self.last_alive_pos
+                        core.upsert_waypoint("Last Death", dx, dy, dz, ddim)
+                        GLib.idle_add(self.rebuild_waypoints_list)
+                        GLib.idle_add(self.append_log, f"Death detected! Saved 'Last Death' at ({dx}, {dy}, {dz}).")
+                        if self.death_cfg.get("enabled"):
+                            core.run_death_recovery(
+                                self.ctl,
+                                self.death_cfg,
+                                self.last_alive_pos,
+                                log_cb=lambda m: GLib.idle_add(self.append_log, m),
+                            )
+                    msg = "Player Dead! ('Last Death' waypoint saved)"
+                else:
+                    self._death_handled = False
+                    ix, iy, iz = core.floor_pos(x, y, z)
+                    self.last_alive_pos = (ix, iy, iz, dim)
+                    msg = f"Connected | Pos: ({ix}, {iy}, {iz}) | HP: {hp:.1f}/20 | Food: {food}/20"
+                if self.listen_chat_row.get_active():
+                    for line in self.ctl.messages():
+                        if line in self._seen_chat:
+                            continue
+                        self._seen_chat.add(line)
+                        parsed = core.parse_chat_command(line)
+                        if parsed:
+                            GLib.idle_add(self.handle_chat_command, parsed[0], parsed[1])
+            except Exception as err:
+                msg = f"Waiting for Horizon ({err})"
+            GLib.idle_add(self.status_label.set_text, msg)
+
+        threading.Thread(target=check, daemon=True).start()
+        return True
+
+    def handle_chat_command(self, cmd: str, arg: str) -> bool:
+        if cmd == "stop":
+            self.on_stop_clicked(self.stop_btn)
+        elif cmd == "pause" and self.active_miner:
+            self.active_miner.pause_event.set()
+            self.pause_btn.set_label("Resume")
+        elif cmd == "resume" and self.active_miner:
+            self.active_miner.pause_event.clear()
+            self.pause_btn.set_label("Pause")
+        elif cmd == "wp":
+            self.wp_name_row.set_text(arg or "ChatWP")
+            self.on_save_current_waypoint(self.stop_btn)
+        elif cmd == "mine":
+            pname = arg or self.current_preset_name
+            if pname in self.presets:
+                self.refresh_preset_dropdown(pname)
+                self.load_preset_into_form(pname)
+                self.start_miner(dry_run=False)
+        return False
+
+    def _run_quick_action(self, label: str, fn: Any) -> None:
+        if not self.ctl:
+            return
+        if self.worker_thread and self.worker_thread.is_alive():
+            self.toast("Miner is currently running; pause or stop first.")
+            return
+
+        def task() -> None:
+            try:
+                msg = fn()
+                GLib.idle_add(self.append_log, msg)
+                GLib.idle_add(self.toast, msg)
+            except Exception as err:
+                GLib.idle_add(self.toast, f"{label} failed: {err}")
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def on_quick_eat(self, _btn: Gtk.Button) -> None:
+        def act() -> str:
+            miner = core.AutoMiner(self.ctl, self.current_preset_name, self.read_form_to_preset())
+            food = miner.pick_food_in_hotbar(self.ctl.inventory())
+            if not food:
+                return "No food found in hotbar or bag"
+            self.ctl.select(food)
+            self.ctl.use_item(hold=1.7)
+            return f"Ate {food}"
+
+        self._run_quick_action("Eat", act)
+
+    def on_quick_torch(self, _btn: Gtk.Button) -> None:
+        def act() -> str:
+            miner = core.AutoMiner(self.ctl, self.current_preset_name, self.read_form_to_preset())
+            torch = miner.ensure_item_in_hotbar(["torch"])
+            if not torch:
+                return "No torches in hotbar or bag"
+            _, _, (px, py, pz) = core.extract_player_stats(self.ctl.state())
+            bx, by, bz = core.floor_pos(px, py, pz)
+            self.ctl.place(bx, by, bz, item="torch")
+            return f"Placed torch at ({bx}, {by}, {bz})"
+
+        self._run_quick_action("Torch", act)
+
+    def on_quick_collect(self, _btn: Gtk.Button) -> None:
+        def act() -> str:
+            self.ctl.collect(8)
+            return "Collected nearby drops"
+
+        self._run_quick_action("Collect", act)
+
+    def on_quick_fight(self, _btn: Gtk.Button) -> None:
+        def act() -> str:
+            miner = core.AutoMiner(self.ctl, self.current_preset_name, self.read_form_to_preset())
+            st = self.ctl.state()
+            hp, fd, (px, py, pz) = core.extract_player_stats(st)
+            if miner.handle_combat_and_flee(hp, fd, px, py, pz):
+                return "Combat/flee action completed"
+            return "No hostile mobs nearby"
+
+        self._run_quick_action("Fight", act)
+
+    def on_quick_organize(self, _btn: Gtk.Button) -> None:
+        def act() -> str:
+            miner = core.AutoMiner(self.ctl, self.current_preset_name, self.read_form_to_preset())
+            moves = miner.organize_inventory()
+            return f"Organized inventory ({moves} move(s))" if moves else "Inventory already organized"
+
+        self._run_quick_action("Organize", act)
+
+    def on_quick_home(self, _btn: Gtk.Button) -> None:
+        def act() -> str:
+            cmd = self.emerg_cmd_row.get_text().strip() or "/home"
+            self.ctl.command(cmd)
+            return f"Ran {cmd}"
+
+        self._run_quick_action("Home", act)
+
+    def on_quick_respawn(self, _btn: Gtk.Button) -> None:
+        def act() -> str:
+            try:
+                self.ctl.respawn()
+            except core.CtlError:
+                self.ctl.click("respawn")
+            return "Sent Respawn"
+
+        self._run_quick_action("Respawn", act)
+
+    def cleanup_foreground(self) -> None:
+        """Cancel any foreground miner/waypoint walk and release Horizon controls."""
+        if self.active_miner:
+            self.active_miner.stop_event.set()
+        if self.worker_thread and self.worker_thread.is_alive():
+            if self.ctl:
+                self.ctl.stop()
+            self.worker_thread.join(timeout=1.0)
+
+    def on_close_request(self, *_args: Any) -> bool:
+        self.cleanup_foreground()
+        return False
+
+
+class HorizonMineApp(Adw.Application):
+    def __init__(self) -> None:
+        super().__init__(application_id="dev.ryme.HorizonMine")
+
+    def do_activate(self) -> None:
+        win = self.props.active_window
+        if not win:
+            win = HorizonMineWindow(self)
+        win.present()
+
+    def do_shutdown(self) -> None:
+        win = self.props.active_window
+        if isinstance(win, HorizonMineWindow):
+            win.cleanup_foreground()
+        Adw.Application.do_shutdown(self)
+
+
+def main() -> int:
+    app = HorizonMineApp()
+    return app.run(sys.argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

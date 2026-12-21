@@ -1,0 +1,205 @@
+//! `horizon-mine-rs`: Modular Rust automation core for Horizon (Minecraft 26.3).
+
+pub mod baritone;
+pub mod craft;
+pub mod ctl;
+pub mod dragon_run;
+pub mod inventory;
+pub mod memory;
+pub mod runlog;
+pub mod tasks;
+pub mod tools;
+pub mod types;
+
+#[cfg(test)]
+mod tests {
+    use crate::baritone::{BaritonePrefix, parse_locate_coords};
+    use crate::dragon_run::{DragonPhase, detect_phase};
+    use crate::memory::WorldMemory;
+    use crate::tools::{estimate_task_seconds, format_eta, pick_best_tool_in_hotbar, should_craft_tool, should_sprint, should_sprint_jump, should_upgrade_to_iron, tool_type_for_block, tool_will_break_soon};
+    use crate::types::{BlockPos, InventorySlot, PlayerState, Preset, effective_durability, remaining_durability};
+
+    fn make_slot(slot: i32, item: &str, count: i32) -> InventorySlot {
+        InventorySlot {
+            slot,
+            item: item.into(),
+            count,
+            damage: 0,
+            remaining_durability: None,
+            enchantments: vec![],
+        }
+    }
+
+    fn base_state(dim: &str) -> PlayerState {
+        PlayerState {
+            health: 20.0,
+            food: 20,
+            pos: (0.0, 64.0, 0.0),
+            block_pos: BlockPos { x: 0, y: 64, z: 0 },
+            yaw: 0.0,
+            pitch: 0.0,
+            dimension: dim.into(),
+            screen: "playing".into(),
+            held: None,
+            busy: None,
+        }
+    }
+
+    #[test]
+    fn baritone_prefix_and_locate_parser() {
+        assert_eq!(BaritonePrefix::parse("/b"), BaritonePrefix::SlashB);
+        assert_eq!(BaritonePrefix::parse("#"), BaritonePrefix::Hash);
+        assert_eq!(BaritonePrefix::SlashB.format_command("mine 16 diamond_ore"), "/b mine 16 diamond_ore");
+        assert_eq!(BaritonePrefix::Hash.format_command("goto 10 64 -20"), "#goto 10 64 -20");
+
+        assert_eq!(
+            parse_locate_coords("The nearest minecraft:fortress is at [128, ~, -352] (412 blocks away)"),
+            Some((128, None, -352))
+        );
+        assert_eq!(
+            parse_locate_coords("The nearest minecraft:stronghold is at [-944, 34, 1120]"),
+            Some((-944, Some(34), 1120))
+        );
+        assert_eq!(parse_locate_coords("Could not find structure"), None);
+    }
+
+    #[test]
+    fn dragon_run_phase_detection_from_scratch_to_end() {
+        let ow = base_state("overworld");
+        let nether = base_state("the_nether");
+        let end = base_state("the_end");
+
+        // Empty hands -> G0
+        assert_eq!(detect_phase(&ow, &[], &[], None), DragonPhase::G0WoodAndStone);
+
+        // Stone pickaxe, no food -> G1
+        assert_eq!(
+            detect_phase(&ow, &[make_slot(1, "stone_pickaxe", 1)], &[], None),
+            DragonPhase::G1FoodAndBed
+        );
+
+        // Stone pickaxe + food -> G2 Iron Age
+        assert_eq!(
+            detect_phase(&ow, &[make_slot(1, "stone_pickaxe", 1), make_slot(4, "cooked_beef", 16)], &[], None),
+            DragonPhase::G2IronAge
+        );
+
+        // Full iron armor + shield + bucket + flint & steel + iron pick -> G3 Diamond & Obsidian
+        let full_iron_armor = vec![
+            (500, Some("iron_helmet".into())),
+            (501, Some("iron_chestplate".into())),
+            (502, Some("iron_leggings".into())),
+            (503, Some("iron_boots".into())),
+        ];
+        let g2_bag = vec![
+            make_slot(1, "iron_pickaxe", 1),
+            make_slot(4, "cooked_beef", 16),
+            make_slot(7, "water_bucket", 1),
+            make_slot(8, "flint_and_steel", 1),
+        ];
+        assert_eq!(
+            detect_phase(&ow, &g2_bag, &full_iron_armor, Some("shield")),
+            DragonPhase::G3DiamondAndObsidian
+        );
+
+        // Diamond pickaxe + 10 obsidian -> G4 Build Nether Portal
+        let mut g3_bag = g2_bag.clone();
+        g3_bag.push(make_slot(9, "diamond_pickaxe", 1));
+        g3_bag.push(make_slot(10, "obsidian", 10));
+        assert_eq!(
+            detect_phase(&ow, &g3_bag, &full_iron_armor, Some("shield")),
+            DragonPhase::G4BuildNetherPortal
+        );
+
+        // In Nether -> G6 Blaze Rods -> G7 Pearls -> G8 Return & Craft Eyes
+        assert_eq!(detect_phase(&nether, &g3_bag, &full_iron_armor, Some("shield")), DragonPhase::G6FarmBlazeRods);
+        let mut g6_bag = g3_bag.clone();
+        g6_bag.push(make_slot(11, "blaze_rod", 7));
+        assert_eq!(detect_phase(&nether, &g6_bag, &full_iron_armor, Some("shield")), DragonPhase::G7GatherEnderPearls);
+        g6_bag.push(make_slot(12, "ender_pearl", 14));
+        assert_eq!(detect_phase(&nether, &g6_bag, &full_iron_armor, Some("shield")), DragonPhase::G8CraftEyesOfEnder);
+
+        // 12+ Eyes of Ender -> G9 Stronghold
+        let eyes_bag = vec![make_slot(0, "ender_eye", 14)];
+        assert_eq!(detect_phase(&ow, &eyes_bag, &full_iron_armor, Some("shield")), DragonPhase::G9FindAndOpenEndPortal);
+
+        // In The End -> G10 End Crystals / G11 Dragon
+        assert_eq!(detect_phase(&end, &eyes_bag, &full_iron_armor, Some("shield")), DragonPhase::G10DestroyEndCrystals);
+    }
+
+    #[test]
+    fn negative_coords_floor_and_durability_selection() {
+        assert_eq!(BlockPos::from_f64(-10.3, 64.9, -0.1), BlockPos { x: -11, y: 64, z: -1 });
+        assert_eq!(remaining_durability("iron_pickaxe", Some(248)), Some(2));
+        assert_eq!(remaining_durability("copper_pickaxe", Some(10)), Some(180));
+
+        let slots = vec![
+            InventorySlot {
+                slot: 0,
+                item: "iron_pickaxe".into(),
+                count: 1,
+                damage: 248,
+                remaining_durability: Some(2),
+                enchantments: vec![],
+            },
+            InventorySlot {
+                slot: 1,
+                item: "stone_pickaxe".into(),
+                count: 1,
+                damage: 10,
+                remaining_durability: Some(121),
+                enchantments: vec![],
+            },
+        ];
+        assert_eq!(pick_best_tool_in_hotbar(&slots, "pickaxe"), Some("stone_pickaxe"));
+
+        // Unbreaking III multiplies effective durability by 4x (2 * 4 = 8)
+        let unb_slot = InventorySlot {
+            slot: 2,
+            item: "iron_pickaxe".into(),
+            count: 1,
+            damage: 248,
+            remaining_durability: Some(2),
+            enchantments: vec![("unbreaking".into(), 3)],
+        };
+        assert_eq!(effective_durability(&unb_slot), Some(8));
+        assert!(tool_will_break_soon(&[unb_slot], "pickaxe", 8));
+    }
+
+    #[test]
+    fn toolset_and_world_memory_cost_benefit() {
+        assert_eq!(tool_type_for_block("dirt", "pickaxe"), "shovel");
+        assert_eq!(tool_type_for_block("poplar_log", "pickaxe"), "axe");
+        assert_eq!(tool_type_for_block("cobweb", "pickaxe"), "sword");
+
+        let preset = Preset::builtins().remove("iron-exposed").unwrap();
+        let mut mem = WorldMemory::default();
+        assert!(!should_craft_tool(&preset, &mem, "default", "shovel", 1));
+        assert!(should_craft_tool(&preset, &mem, "default", "shovel", 10));
+
+        mem.record_break("default", "iron_ore", "fist", 40.0, false);
+        assert!(should_craft_tool(&preset, &mem, "default", "shovel", 2));
+    }
+
+    #[test]
+    fn hunger_aware_sprint_and_jump_calculation() {
+        // Low food (9) and no spare food in bag -> conserve hunger, don't sprint or sprint-jump
+        assert!(!should_sprint(9, 20.0, false, 15.0, true));
+        assert!(!should_sprint_jump(9, 20.0, false, true));
+        // Tiny 1.5-block hop -> don't waste sprint
+        assert!(!should_sprint(20, 20.0, true, 1.5, true));
+        // Healthy food (16) or spare food in bag -> sprint & sprint-jump allowed
+        assert!(should_sprint(10, 20.0, true, 12.0, true));
+        assert!(should_sprint_jump(14, 20.0, false, true));
+
+        // ETA estimation scales with mode and tool tier
+        let eta_dia = estimate_task_seconds(10, 6.0, "exposed_only", Some("diamond_pickaxe"), true);
+        let eta_xray = estimate_task_seconds(10, 6.0, "xray_tunnel", Some("stone_pickaxe"), true);
+        assert!(eta_xray > eta_dia);
+        assert!(format_eta(135) == "~2m 15s");
+        // With 3 iron_ingots in bag and 30 blocks left, upgrading stone -> iron_pickaxe is faster
+        assert!(should_upgrade_to_iron(30, "exposed_only", Some("stone_pickaxe"), 3, 0, true));
+        // For only 3 blocks left, crafting iron_pickaxe is slower than finishing with stone_pickaxe
+        assert!(!should_upgrade_to_iron(3, "exposed_only", Some("stone_pickaxe"), 3, 0, true));
+    }
+}

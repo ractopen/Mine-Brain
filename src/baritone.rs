@@ -1,0 +1,397 @@
+//! Baritone native-mod bridge over `horizon-ctl` (`Mors` `/b ...` and `luhnox`/`presto` `#...`).
+
+use crate::ctl::{CtlClient, CtlError, CtlResult};
+use crate::runlog::record_event;
+use crate::tools::{FOODS, PICKAXES, pick_best_tool_in_hotbar};
+use crate::types::{BlockPos, strip_mc_prefix};
+use std::time::{Duration, Instant};
+
+/// Return true if any pickaxe exists in inventory (`0..35`).
+pub fn has_any_pickaxe(ctl: &dyn CtlClient) -> bool {
+    ctl.inventory()
+        .map(|(slots, _, _)| slots.iter().any(|s| PICKAXES.contains(&s.item.as_str())))
+        .unwrap_or(false)
+}
+
+/// Hostile mobs that trigger automatic pause -> sword equip -> `horizon-ctl hunt` -> resume when nearby.
+pub const AUTO_FIGHT_HOSTILES: &[&str] = &[
+    "zombie", "husk", "drowned", "zombie_villager",
+    "skeleton", "stray", "bogged", "wither_skeleton",
+    "spider", "cave_spider", "silverfish", "endermite",
+    "witch", "slime", "magma_cube", "blaze", "phantom",
+    "pillager", "vindicator", "hoglin", "zoglin",
+];
+
+/// Scan nearby entities and return the closest hostile mob type within `max_dist` blocks.
+pub fn find_nearby_hostile(ctl: &dyn CtlClient, max_dist: f64) -> Option<(String, f64)> {
+    let ents = ctl.entities(max_dist.ceil() as i32 + 2).ok()?;
+    let arr = ents.get("entities").and_then(|x| x.as_array())?;
+    let mut best: Option<(String, f64)> = None;
+    for e in arr {
+        if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
+            continue;
+        }
+        let raw_type = e.get("type").and_then(|x| x.as_str()).unwrap_or("");
+        let clean = strip_mc_prefix(raw_type);
+        if !AUTO_FIGHT_HOSTILES.contains(&clean) {
+            continue;
+        }
+        let dist = e.get("distance").and_then(|x| x.as_f64()).unwrap_or(999.0);
+        if dist <= max_dist && best.as_ref().map_or(true, |(_, bd)| dist < *bd) {
+            best = Some((clean.to_string(), dist));
+        }
+    }
+    best
+}
+
+/// Supported Baritone command invocation styles across Horizon native ports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaritonePrefix {
+    /// Mors (`fosoaq/baritone-mors`) and `awake-devel/baritone-rs`: `/b <args>` via `horizon-ctl command`.
+    SlashB,
+    /// `luhnox/horizon-baritone` and `presto`: `#<args>` via `horizon-ctl chat`.
+    Hash,
+}
+
+impl BaritonePrefix {
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_lowercase().as_str() {
+            "#" | "hash" | "luhnox" | "presto" => Self::Hash,
+            _ => Self::SlashB,
+        }
+    }
+
+    pub fn format_command(self, body: &str) -> String {
+        let trimmed = body.trim();
+        match self {
+            Self::SlashB => format!("/b {trimmed}"),
+            Self::Hash => format!("#{trimmed}"),
+        }
+    }
+}
+
+/// High-level client that drives an in-game Horizon Baritone native mod via `horizon-ctl`.
+#[derive(Debug, Clone, Copy)]
+pub struct BaritoneClient {
+    pub prefix: BaritonePrefix,
+}
+
+impl Default for BaritoneClient {
+    fn default() -> Self {
+        Self {
+            prefix: BaritonePrefix::SlashB,
+        }
+    }
+}
+
+impl BaritoneClient {
+    pub fn new(prefix: BaritonePrefix) -> Self {
+        Self { prefix }
+    }
+
+    /// Dispatch a raw Baritone subcommand (e.g. `"mine 16 diamond_ore"` or `"goto 100 64 -200"`).
+    pub fn exec(&self, ctl: &dyn CtlClient, body: &str) -> CtlResult<String> {
+        let trimmed = body.trim();
+        let formatted = self.prefix.format_command(trimmed);
+        match self.prefix {
+            BaritonePrefix::SlashB => {
+                // `horizon-ctl command "b ..."` invokes Horizon's native command hook (`Game::native_command`).
+                let cmd = format!("b {trimmed}");
+                if ctl.command(&cmd).is_err() {
+                    ctl.chat(&formatted)?;
+                }
+            }
+            BaritonePrefix::Hash => {
+                ctl.chat(&formatted)?;
+            }
+        }
+        Ok(formatted)
+    }
+
+    /// Apply safe survival defaults inside Baritone.
+    /// Sends only essential settings and sleeps 150ms (3 ticks) so Baritone commits them before any `/b mine` or `/b goto`.
+    pub fn configure_survival(&self, ctl: &dyn CtlClient, legit_mine: bool) -> CtlResult<()> {
+        let can_break = has_any_pickaxe(ctl);
+        let settings = [
+            ("allowSprint", "true"),
+            ("allowBreak", if can_break { "true" } else { "false" }),
+            ("allowPlace", "true"),
+            ("allowParkour", "true"),
+            ("allowWaterBucketFall", "true"),
+            ("avoidance", "true"),
+            ("autoTool", "true"),
+            ("enterPortal", "false"),
+            ("legitMine", if legit_mine { "true" } else { "false" }),
+        ];
+        for (k, v) in settings {
+            let _ = self.exec(ctl, &format!("set {k} {v}"));
+        }
+        std::thread::sleep(Duration::from_millis(150));
+        Ok(())
+    }
+
+    /// Apply stricter hazard avoidance for the Nether.
+    pub fn configure_nether(&self, ctl: &dyn CtlClient) -> CtlResult<()> {
+        let settings = [
+            ("avoidance", "true"),
+            ("mobAvoidanceCoefficient", "2.5"),
+            ("allowWaterBucketFall", "false"),
+            ("maxFallHeightNoWater", "3"),
+            ("allowParkour", "false"),
+        ];
+        for (k, v) in settings {
+            let _ = self.exec(ctl, &format!("set {k} {v}"));
+        }
+        Ok(())
+    }
+
+    pub fn goto_xyz(&self, ctl: &dyn CtlClient, pos: BlockPos) -> CtlResult<String> {
+        self.exec(ctl, &format!("goto {} {} {}", pos.x, pos.y, pos.z))
+    }
+
+    pub fn goto_xz(&self, ctl: &dyn CtlClient, x: i32, z: i32) -> CtlResult<String> {
+        self.exec(ctl, &format!("goto {x} {z}"))
+    }
+
+    pub fn goto_block(&self, ctl: &dyn CtlClient, block: &str) -> CtlResult<String> {
+        self.exec(ctl, &format!("goto {block}"))
+    }
+
+    pub fn mine(&self, ctl: &dyn CtlClient, count: Option<i32>, blocks: &[&str]) -> CtlResult<String> {
+        let list = blocks.join(" ");
+        match count {
+            Some(n) if n > 0 => self.exec(ctl, &format!("mine {n} {list}")),
+            _ => self.exec(ctl, &format!("mine {list}")),
+        }
+    }
+
+    pub fn explore(&self, ctl: &dyn CtlClient) -> CtlResult<String> {
+        self.exec(ctl, "explore")
+    }
+
+    pub fn surface(&self, ctl: &dyn CtlClient) -> CtlResult<String> {
+        self.exec(ctl, "surface")
+    }
+
+    pub fn farm(&self, ctl: &dyn CtlClient) -> CtlResult<String> {
+        self.exec(ctl, "farm")
+    }
+
+    pub fn follow_entity(&self, ctl: &dyn CtlClient, entity: &str) -> CtlResult<String> {
+        self.exec(ctl, &format!("follow entity {entity}"))
+    }
+
+    pub fn pause(&self, ctl: &dyn CtlClient) -> CtlResult<String> {
+        self.exec(ctl, "pause")
+    }
+
+    pub fn resume(&self, ctl: &dyn CtlClient) -> CtlResult<String> {
+        self.exec(ctl, "resume")
+    }
+
+    pub fn stop(&self, ctl: &dyn CtlClient) -> CtlResult<String> {
+        self.exec(ctl, "stop")
+    }
+
+    /// Auto-respawn and decide whether to sprint back to `death_pos` (`allowBreak false` so empty hands walk existing
+    /// tunnels instead of punching stone) or skip recovery if too far (>150 blocks) so we don't waste time past despawn.
+    pub fn recover_from_death(&self, ctl: &dyn CtlClient, death_pos: BlockPos) -> CtlResult<bool> {
+        let _ = self.stop(ctl);
+        ctl.respawn()?;
+        std::thread::sleep(Duration::from_millis(600));
+        let spawn = ctl.state()?.block_pos;
+        let dist = spawn.manhattan(death_pos);
+        if dist > 150 {
+            println!(
+                "[DeathRecovery] Death pos ({},{},{}) is {dist} blocks away (>150); skipping recovery to re-gear faster.",
+                death_pos.x, death_pos.y, death_pos.z
+            );
+            return Ok(false);
+        }
+        println!(
+            "[DeathRecovery] Respawned at ({},{},{}); walking back {dist} blocks to ({},{},{}) with allowBreak=false...",
+            spawn.x, spawn.y, spawn.z, death_pos.x, death_pos.y, death_pos.z
+        );
+        let _ = self.exec(ctl, "set allowBreak false");
+        let _ = self.exec(ctl, "set allowPlace true");
+        self.goto_xyz(ctl, death_pos)?;
+        let start = Instant::now();
+        let mut recovered = false;
+        while start.elapsed() < Duration::from_secs(90) {
+            let st = ctl.state()?;
+            if st.health <= 0.0 || st.screen.contains("death") {
+                break;
+            }
+            if st.block_pos.manhattan(death_pos) <= 4 {
+                recovered = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        let _ = self.stop(ctl);
+        let _ = ctl.collect(10);
+        let _ = self.exec(ctl, "set allowBreak true");
+        let _ = self.exec(ctl, "set allowPlace true");
+        Ok(recovered)
+    }
+
+    /// Monitor an active Baritone run until `done()` returns true or timeout expires.
+    /// Automatically pauses Baritone to eat when hunger or HP drops, then resumes.
+    pub fn wait_while<F>(
+        &self,
+        ctl: &dyn CtlClient,
+        timeout_s: u64,
+        poll_ms: u64,
+        min_hp: f64,
+        mut done: F,
+    ) -> CtlResult<()>
+    where
+        F: FnMut(&dyn CtlClient) -> CtlResult<bool>,
+    {
+        let start = Instant::now();
+        let timeout = Duration::from_secs(timeout_s.max(5));
+        let step = Duration::from_millis(poll_ms.max(250));
+        let mut last_pos: Option<BlockPos> = None;
+        let mut last_hp: Option<f64> = None;
+        let mut stall_polls: u32 = 0;
+
+        loop {
+            if done(ctl)? {
+                let _ = self.stop(ctl);
+                record_event(ctl, "goal_done", format!("Completed in {}s", start.elapsed().as_secs()));
+                return Ok(());
+            }
+            if start.elapsed() >= timeout {
+                let _ = self.stop(ctl);
+                record_event(ctl, "timeout", format!("Baritone goal timed out after {timeout_s}s"));
+                return Err(CtlError(format!("Baritone goal timed out after {timeout_s}s")));
+            }
+
+            let st = ctl.state()?;
+            if let Some(prev_hp) = last_hp {
+                if st.health < prev_hp - 0.1 {
+                    record_event(
+                        ctl,
+                        "player_hurt",
+                        format!("HP dropped {:.1} -> {:.1} (damage {:.1})", prev_hp, st.health, prev_hp - st.health),
+                    );
+                }
+            }
+            last_hp = Some(st.health);
+
+            if st.health <= 0.0 || st.screen.contains("death") {
+                let _ = self.stop(ctl);
+                record_event(ctl, "player_death", "Player died while Baritone was active");
+                return Err(CtlError("Player died while Baritone was active".into()));
+            }
+
+            // Auto-fight nearby hostile mobs (<= 6.5 blocks): pause Baritone -> equip sword -> hunt -> resume.
+            if let Some((mob, dist)) = find_nearby_hostile(ctl, 6.5) {
+                println!("[Combat] Hostile '{mob}' detected ({dist:.1}m away); pausing Baritone to fight...");
+                record_event(ctl, "auto_fight", format!("Engaging hostile '{mob}' at {dist:.1}m"));
+                let _ = self.pause(ctl);
+                if let Ok((slots, _, _)) = ctl.inventory() {
+                    if let Some(sword) = pick_best_tool_in_hotbar(&slots, "sword") {
+                        let _ = ctl.select(sword);
+                    }
+                }
+                let _ = ctl.hunt(&mob, 15);
+                let _ = ctl.collect(6);
+                let _ = self.resume(ctl);
+                stall_polls = 0;
+                continue;
+            }
+
+            if st.food <= 12 || (st.health <= 14.0 && st.food < 20) {
+                if let Ok((slots, _, _)) = ctl.inventory() {
+                    if let Some(food) = slots.iter().find(|s| FOODS.contains(&s.item.as_str())) {
+                        record_event(ctl, "auto_eat", format!("Eating {} (HP={:.1}, Food={})", food.item, st.health, st.food));
+                        let _ = self.pause(ctl);
+                        let _ = ctl.select(&food.item);
+                        let _ = ctl.use_item();
+                        std::thread::sleep(Duration::from_millis(1800));
+                        let _ = self.resume(ctl);
+                    }
+                }
+            }
+
+            if st.health <= min_hp {
+                let _ = self.stop(ctl);
+                record_event(ctl, "safety_stop", format!("HP {:.1} <= {:.1}", st.health, min_hp));
+                return Err(CtlError(format!(
+                    "Stopped Baritone for safety: HP {:.1} <= {:.1}",
+                    st.health, min_hp
+                )));
+            }
+
+            if last_pos == Some(st.block_pos) {
+                stall_polls += 1;
+                // Fail fast after 4s if Baritone immediately rejected the command in chat.
+                if stall_polls == 4 {
+                    if let Ok(msgs) = ctl.messages() {
+                        if let Some(err_line) = msgs.iter().take(4).find(|m| {
+                            m.contains("Unable to mine")
+                                || m.contains("No path to the goal")
+                                || m.contains("Unable to do it")
+                        }) {
+                            let _ = self.stop(ctl);
+                            record_event(ctl, "rejected", err_line.clone());
+                            return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
+                        }
+                    }
+                }
+                if stall_polls >= 20 {
+                    let _ = self.stop(ctl);
+                    record_event(ctl, "stalled", format!("Stalled 20s at ({},{},{})", st.block_pos.x, st.block_pos.y, st.block_pos.z));
+                    return Err(CtlError(format!(
+                        "Baritone stalled at ({}, {}, {})",
+                        st.block_pos.x, st.block_pos.y, st.block_pos.z
+                    )));
+                }
+            } else {
+                stall_polls = 0;
+                last_pos = Some(st.block_pos);
+            }
+
+            std::thread::sleep(step);
+        }
+    }
+}
+
+/// Parse coordinates from Minecraft `/locate structure ...` output such as:
+/// `The nearest minecraft:fortress is at [128, ~, -352] (412 blocks away)`
+pub fn parse_locate_coords(line: &str) -> Option<(i32, Option<i32>, i32)> {
+    let open = line.find('[')?;
+    let close = line[open + 1..].find(']')? + open + 1;
+    let inner = &line[open + 1..close];
+    let parts: Vec<&str> = inner.split(',').map(|s| s.trim()).collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let x = parts[0].parse::<i32>().ok()?;
+    let y = if parts[1] == "~" {
+        None
+    } else {
+        Some(parts[1].parse::<i32>().ok()?)
+    };
+    let z = parts[2].parse::<i32>().ok()?;
+    Some((x, y, z))
+}
+
+/// Run `/locate structure <id>` (when cheats are enabled) and extract coordinates from chat/command reply.
+pub fn locate_structure(ctl: &dyn CtlClient, structure_id: &str) -> CtlResult<Option<(i32, Option<i32>, i32)>> {
+    let reply = ctl.command(&format!("locate structure {structure_id}"))?;
+    let reply_str = reply.to_string();
+    if let Some(coords) = parse_locate_coords(&reply_str) {
+        return Ok(Some(coords));
+    }
+    std::thread::sleep(Duration::from_millis(350));
+    if let Ok(msgs) = ctl.messages() {
+        for line in msgs.iter().rev() {
+            if let Some(coords) = parse_locate_coords(line) {
+                return Ok(Some(coords));
+            }
+        }
+    }
+    Ok(None)
+}

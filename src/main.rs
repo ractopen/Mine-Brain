@@ -1,0 +1,407 @@
+//! CLI entrypoint for `horizon-mine-rs`.
+
+use horizon_mine_rs::baritone::{BaritoneClient, BaritonePrefix};
+use horizon_mine_rs::craft::{craft_3x3, smelt_items};
+use horizon_mine_rs::ctl::{CtlClient, HorizonCtlCli};
+use horizon_mine_rs::dragon_run::{DragonRunConfig, DragonRunTask};
+use horizon_mine_rs::inventory::organize_inventory;
+use horizon_mine_rs::memory::WorldMemory;
+use horizon_mine_rs::runlog::{default_log_path, record_event, tail_formatted};
+use horizon_mine_rs::tasks::{GoalRunner, MineTask, Task};
+use horizon_mine_rs::types::{BlockPos, Preset};
+
+fn print_usage() {
+    eprintln!(
+        "horizon-mine-rs: Modular Rust automation for Horizon (MC 26.3)\n\
+         Usage:\n\
+         \thorizon-mine-rs status\n\
+         \thorizon-mine-rs organize\n\
+         \thorizon-mine-rs watch [seconds]\n\
+         \thorizon-mine-rs dry-run <preset>\n\
+         \thorizon-mine-rs mine <preset> [max_blocks]\n\
+         \thorizon-mine-rs baritone [--prefix /b|#] <baritone args...>\n\
+         \thorizon-mine-rs bmine <target_count> <inv_item> <block1> [block2...]\n\
+         \thorizon-mine-rs bgoto <x> <y> <z>\n\
+         \thorizon-mine-rs craft <recipe>\n\
+         \thorizon-mine-rs smelt <item> [wait_seconds]\n\
+         \thorizon-mine-rs tasks\n\
+         \thorizon-mine-rs task <name>\n\
+         \thorizon-mine-rs log [count]\n\
+         \thorizon-mine-rs dragon-plan\n\
+         \thorizon-mine-rs dragon-run [--prefix /b|#] [--no-cheat] [--dry-run]\n\
+         Presets: iron-exposed, iron-xray, coal-exposed, diamond-xray"
+    );
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
+        print_usage();
+        std::process::exit(2);
+    }
+
+    let ctl = match HorizonCtlCli::new() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    let mem_path = WorldMemory::default_path();
+    let mut memory = WorldMemory::load(&mem_path);
+    let presets = Preset::builtins();
+
+    let exit_code = match args[1].as_str() {
+        "status" => match ctl.state() {
+            Ok(st) => {
+                println!(
+                    "Pos: ({}, {}, {}) | HP: {:.1}/20 | Food: {}/20 | Dim: {} | Held: {}",
+                    st.block_pos.x,
+                    st.block_pos.y,
+                    st.block_pos.z,
+                    st.health,
+                    st.food,
+                    st.dimension,
+                    st.held.as_deref().unwrap_or("hand")
+                );
+                0
+            }
+            Err(e) => {
+                eprintln!("Status error: {e}");
+                1
+            }
+        },
+        "organize" => match organize_inventory(&ctl) {
+            Ok(moves) => {
+                println!("Organized inventory ({moves} move(s))");
+                0
+            }
+            Err(e) => {
+                eprintln!("Organize error: {e}");
+                1
+            }
+        },
+        "watch" => {
+            let interval = args.get(2).and_then(|s| s.parse::<u64>().ok()).unwrap_or(5);
+            let runner = GoalRunner {
+                check_interval_s: interval.max(1),
+                min_hp: 10.0,
+            };
+            let mut last_pos: Option<BlockPos> = None;
+            let mut stuck: u32 = 0;
+            loop {
+                match runner.check_once(&ctl, &mut last_pos, &mut stuck) {
+                    Ok(line) => println!("{line}"),
+                    Err(e) => {
+                        eprintln!("{e}");
+                        break 1;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(runner.check_interval_s));
+            }
+        }
+        "baritone" => {
+            let mut prefix = BaritonePrefix::SlashB;
+            let mut rest_idx = 2;
+            if args.get(2).map(String::as_str) == Some("--prefix") {
+                if let Some(p) = args.get(3) {
+                    prefix = BaritonePrefix::parse(p);
+                    rest_idx = 4;
+                }
+            }
+            if args.len() <= rest_idx {
+                eprintln!("Usage: horizon-mine-rs baritone [--prefix /b|#] <command...>");
+                2
+            } else {
+                let body = args[rest_idx..].join(" ");
+                let b = BaritoneClient::new(prefix);
+                match b.exec(&ctl, &body) {
+                    Ok(sent) => {
+                        println!("Sent to Baritone: {sent}");
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Baritone error: {e}");
+                        1
+                    }
+                }
+            }
+        }
+        "bmine" => {
+            if args.len() < 5 {
+                eprintln!("Usage: horizon-mine-rs bmine <target_count> <inv_item1,item2,...> <block1> [block2...]");
+                2
+            } else {
+                let target: i32 = args[2].parse().unwrap_or(16);
+                let inv_items: Vec<String> = args[3].split(',').map(|s| s.trim().to_string()).collect();
+                let blocks: Vec<&str> = args[4..].iter().map(String::as_str).collect();
+                let soft_only = blocks.iter().all(|blk| {
+                    blk.ends_with("_log")
+                        || blk.ends_with("_leaves")
+                        || matches!(*blk, "dirt" | "grass_block" | "sand" | "gravel" | "clay")
+                });
+                let b = BaritoneClient::default();
+                if soft_only {
+                    let _ = b.exec(&ctl, "set allowBreak true");
+                    let _ = b.exec(&ctl, "set allowPlace true");
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                } else {
+                    if !horizon_mine_rs::baritone::has_any_pickaxe(&ctl) {
+                        eprintln!("Refusing to mine {:?} bare-handed! Craft a wooden_pickaxe first.", blocks);
+                        std::process::exit(1);
+                    }
+                    let _ = b.exec(&ctl, "set allowBreak true");
+                    let _ = b.exec(&ctl, "set autoTool true");
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                match b.mine(&ctl, Some(target + 4), &blocks) {
+                    Ok(sent) => {
+                        println!("Started combat-protected Baritone: {sent}");
+                        record_event(&ctl, "bmine_start", format!("{sent} (target {inv_items:?} >= {target})"));
+                        let res = b.wait_while(&ctl, 480, 1000, 8.0, |c| {
+                            let (slots, _, _) = c.inventory()?;
+                            let count: i32 = slots
+                                .iter()
+                                .filter(|s| inv_items.iter().any(|it| it == &s.item))
+                                .map(|s| s.count)
+                                .sum();
+                            Ok(count >= target)
+                        });
+                        let _ = ctl.collect(8);
+                        match res {
+                            Ok(()) => {
+                                println!("Target reached: {:?} >= {target}", inv_items);
+                                0
+                            }
+                            Err(e) => {
+                                eprintln!("bmine stopped: {e}");
+                                1
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("bmine error: {e}");
+                        1
+                    }
+                }
+            }
+        }
+        "bgoto" => {
+            if args.len() < 5 {
+                eprintln!("Usage: horizon-mine-rs bgoto <x> <y> <z>");
+                2
+            } else {
+                let x: i32 = args[2].parse().unwrap_or(0);
+                let y: i32 = args[3].parse().unwrap_or(64);
+                let z: i32 = args[4].parse().unwrap_or(0);
+                let pos = BlockPos { x, y, z };
+                let b = BaritoneClient::default();
+                match b.goto_xyz(&ctl, pos) {
+                    Ok(sent) => {
+                        println!("Started combat-protected Baritone: {sent}");
+                        match b.wait_while(&ctl, 480, 1000, 8.0, |c| {
+                            let s = c.state()?;
+                            Ok(s.block_pos.manhattan(pos) <= 4)
+                        }) {
+                            Ok(()) => {
+                                println!("Arrived near ({x}, {y}, {z})");
+                                0
+                            }
+                            Err(e) => {
+                                eprintln!("bgoto stopped: {e}");
+                                1
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("bgoto error: {e}");
+                        1
+                    }
+                }
+            }
+        }
+        "craft" => {
+            let Some(recipe) = args.get(2) else {
+                eprintln!("Usage: horizon-mine-rs craft <recipe>");
+                std::process::exit(2);
+            };
+            match craft_3x3(&ctl, recipe) {
+                Ok(msg) => {
+                    record_event(&ctl, "craft", &msg);
+                    println!("{msg}");
+                    0
+                }
+                Err(e) => {
+                    record_event(&ctl, "craft_err", format!("{recipe}: {e}"));
+                    eprintln!("Craft error: {e}");
+                    1
+                }
+            }
+        }
+        "smelt" => {
+            let Some(item) = args.get(2) else {
+                eprintln!("Usage: horizon-mine-rs smelt <item> [wait_seconds]");
+                std::process::exit(2);
+            };
+            let wait_s = args.get(3).and_then(|s| s.parse::<u64>().ok()).unwrap_or(12);
+            match smelt_items(&ctl, item, wait_s) {
+                Ok(msg) => {
+                    println!("{msg}");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Smelt error: {e}");
+                    1
+                }
+            }
+        }
+        "tasks" => {
+            let tasks_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tasks");
+            match std::fs::read_dir(&tasks_dir) {
+                Ok(entries) => {
+                    let mut names: Vec<String> = entries
+                        .filter_map(|e| e.ok())
+                        .map(|e| e.file_name().to_string_lossy().to_string())
+                        .filter(|n| n.ends_with(".md"))
+                        .collect();
+                    names.sort();
+                    println!("Modular tasks in {}:", tasks_dir.display());
+                    for n in names {
+                        println!("  - {}", n.trim_end_matches(".md"));
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Could not read tasks directory: {e}");
+                    1
+                }
+            }
+        }
+        "task" => {
+            let Some(query) = args.get(2) else {
+                eprintln!("Usage: horizon-mine-rs task <name> (run `horizon-mine-rs tasks` to list)");
+                std::process::exit(2);
+            };
+            let tasks_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tasks");
+            let clean = query.trim_end_matches(".md");
+            let exact = tasks_dir.join(format!("{clean}.md"));
+            let target_path = if exact.is_file() {
+                Some(exact)
+            } else {
+                std::fs::read_dir(&tasks_dir)
+                    .ok()
+                    .and_then(|rd| {
+                        rd.filter_map(|e| e.ok())
+                            .map(|e| e.path())
+                            .find(|p| {
+                                p.file_stem()
+                                    .and_then(|s| s.to_str())
+                                    .map(|s| s.starts_with(clean) || s.contains(clean))
+                                    .unwrap_or(false)
+                            })
+                    })
+            };
+            match target_path.and_then(|p| std::fs::read_to_string(&p).ok()) {
+                Some(content) => {
+                    print!("{content}");
+                    0
+                }
+                None => {
+                    eprintln!("Task '{query}' not found in {}", tasks_dir.display());
+                    1
+                }
+            }
+        }
+        "log" => {
+            let n: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
+            let path = default_log_path();
+            let lines = tail_formatted(&path, n);
+            if lines.is_empty() {
+                println!("No run events logged yet at {}", path.display());
+            } else {
+                println!("Last {} run event(s) from {}:", lines.len(), path.display());
+                for line in lines {
+                    println!("{line}");
+                }
+            }
+            0
+        }
+        "dragon-plan" => {
+            let task = DragonRunTask::new(DragonRunConfig {
+                dry_run: true,
+                ..DragonRunConfig::default()
+            });
+            match task.summarize_plan(&ctl) {
+                Ok(out) => {
+                    println!("{out}");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Dragon plan error: {e}");
+                    1
+                }
+            }
+        }
+        "dragon-run" => {
+            let mut cfg = DragonRunConfig::default();
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--no-cheat" => cfg.allow_cheat_locate = false,
+                    "--cheat-locate" => cfg.allow_cheat_locate = true,
+                    "--dry-run" => cfg.dry_run = true,
+                    "--prefix" => {
+                        if let Some(p) = args.get(i + 1) {
+                            cfg.baritone = BaritoneClient::new(BaritonePrefix::parse(p));
+                            i += 1;
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            let mut task = DragonRunTask::new(cfg);
+            match task.run(&ctl, &mut memory) {
+                Ok(msg) => {
+                    println!("{msg}");
+                    let _ = memory.save(&mem_path);
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Dragon run error: {e}");
+                    1
+                }
+            }
+        }
+        "dry-run" | "mine" => {
+            let pname = args.get(2).map(String::as_str).unwrap_or("iron-exposed");
+            let Some(mut preset) = presets.get(pname).cloned() else {
+                eprintln!("Unknown preset '{pname}'");
+                std::process::exit(2);
+            };
+            if let Some(mb) = args.get(3).and_then(|s| s.parse::<i32>().ok()) {
+                preset.max_blocks = mb;
+            }
+            let dry = args[1] == "dry-run";
+            let mut task = MineTask::new(pname, preset, dry);
+            match task.run(&ctl, &mut memory) {
+                Ok(msg) => {
+                    println!("{msg}");
+                    let _ = memory.save(&mem_path);
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Task error: {e}");
+                    1
+                }
+            }
+        }
+        _ => {
+            print_usage();
+            2
+        }
+    };
+
+    std::process::exit(exit_code);
+}

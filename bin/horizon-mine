@@ -1,0 +1,3883 @@
+#!/usr/bin/env python3
+"""horizon-mine: Interactive TUI and preset-driven auto-miner for Horizon via horizon-ctl."""
+
+from __future__ import annotations
+
+import argparse
+import atexit
+import copy
+import curses
+import json
+import math
+import os
+import queue
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+def default_config_dir(platform: str | None = None) -> Path:
+    plat = platform or sys.platform
+    if plat == "win32":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+        return base / "horizon-mine"
+    if plat == "darwin":
+        return Path.home() / "Library" / "Application Support" / "horizon-mine"
+    return Path.home() / ".config" / "horizon-mine"
+
+
+def default_state_dir(platform: str | None = None) -> Path:
+    plat = platform or sys.platform
+    if plat == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return base / "horizon-mine"
+    if plat == "darwin":
+        return Path.home() / "Library" / "Application Support" / "horizon-mine" / "state"
+    return Path.home() / ".local" / "state" / "horizon-mine"
+
+
+def default_launcher_dirs(platform: str | None = None) -> list[Path]:
+    plat = platform or sys.platform
+    if plat == "win32":
+        appdata = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return [appdata / "horizon-launcher", local / "horizon-launcher"]
+    if plat == "darwin":
+        app_sup = Path.home() / "Library" / "Application Support"
+        return [app_sup / "horizon-launcher", Path.home() / ".local" / "share" / "horizon-launcher"]
+    return [Path.home() / ".local" / "share" / "horizon-launcher"]
+
+
+CONFIG_DIR = default_config_dir()
+PRESETS_PATH = CONFIG_DIR / "presets.json"
+WAYPOINTS_PATH = CONFIG_DIR / "waypoints.json"
+DEATH_SETTINGS_PATH = CONFIG_DIR / "death_recovery.json"
+STATE_DIR = default_state_dir()
+PID_PATH = STATE_DIR / "miner.pid"
+BG_STATUS_PATH = STATE_DIR / "status.json"
+BG_LOG_PATH = STATE_DIR / "run.log"
+WORLD_MEMORY_PATH = STATE_DIR / "world_memory.json"
+LAUNCHER_DIR = default_launcher_dirs()[0]
+
+DEFAULT_FOODS = [
+    "cooked_beef",
+    "cooked_porkchop",
+    "cooked_mutton",
+    "cooked_chicken",
+    "cooked_salmon",
+    "cooked_cod",
+    "bread",
+    "baked_potato",
+    "golden_carrot",
+    "apple",
+    "carrot",
+    "melon_slice",
+]
+
+TOOL_TIERS = {
+    "pickaxe": [
+        "netherite_pickaxe",
+        "diamond_pickaxe",
+        "iron_pickaxe",
+        "copper_pickaxe",
+        "stone_pickaxe",
+        "golden_pickaxe",
+        "wooden_pickaxe",
+    ],
+    "axe": [
+        "netherite_axe",
+        "diamond_axe",
+        "iron_axe",
+        "copper_axe",
+        "stone_axe",
+        "golden_axe",
+        "wooden_axe",
+    ],
+    "shovel": [
+        "netherite_shovel",
+        "diamond_shovel",
+        "iron_shovel",
+        "copper_shovel",
+        "stone_shovel",
+        "golden_shovel",
+        "wooden_shovel",
+    ],
+    "sword": [
+        "netherite_sword",
+        "diamond_sword",
+        "iron_sword",
+        "copper_sword",
+        "stone_sword",
+        "golden_sword",
+        "wooden_sword",
+    ],
+}
+
+WEAPON_TIERS = [
+    "netherite_sword",
+    "diamond_sword",
+    "iron_sword",
+    "copper_sword",
+    "stone_sword",
+    "mace",
+    "netherite_axe",
+    "diamond_axe",
+    "iron_axe",
+    "copper_axe",
+    "stone_axe",
+    "golden_sword",
+    "wooden_sword",
+    "golden_axe",
+    "wooden_axe",
+]
+
+FLEE_ONLY_MOBS = {
+    "creaking",
+    "warden",
+}
+
+NEUTRAL_MOBS = {
+    "enderman",
+    "zombified_piglin",
+    "piglin",
+    "iron_golem",
+    "wolf",
+    "bee",
+    "polar_bear",
+    "panda",
+    "llama",
+}
+
+HOSTILE_MOBS = {
+    "zombie",
+    "zombie_villager",
+    "husk",
+    "drowned",
+    "skeleton",
+    "stray",
+    "bogged",
+    "spider",
+    "cave_spider",
+    "creeper",
+    "creaking",
+    "witch",
+    "slime",
+    "magma_cube",
+    "phantom",
+    "pillager",
+    "vindicator",
+    "evoker",
+    "ravager",
+    "vex",
+    "blaze",
+    "ghast",
+    "piglin_brute",
+    "hoglin",
+    "zoglin",
+    "wither_skeleton",
+    "silverfish",
+    "endermite",
+    "guardian",
+    "elder_guardian",
+    "breeze",
+    "warden",
+}
+
+FALLING_BLOCKS = {"sand", "red_sand", "gravel", "anvil", "chipped_anvil", "damaged_anvil"}
+SHOVEL_BLOCKS = {
+    "dirt",
+    "grass_block",
+    "coarse_dirt",
+    "rooted_dirt",
+    "podzol",
+    "mycelium",
+    "sand",
+    "red_sand",
+    "gravel",
+    "clay",
+    "soul_sand",
+    "soul_soil",
+    "mud",
+    "muddy_mangrove_roots",
+    "snow",
+    "snow_block",
+    "powder_snow",
+}
+
+HAZARD_BLOCKS = {
+    "lava",
+    "flowing_lava",
+    "fire",
+    "soul_fire",
+    "magma_block",
+    "powder_snow",
+    "sweet_berry_bush",
+    "cactus",
+    "wither_rose",
+    "campfire",
+    "soul_campfire",
+}
+NON_SOLID_EXPOSING = {
+    "air",
+    "cave_air",
+    "void_air",
+    "water",
+    "flowing_water",
+    "short_grass",
+    "tall_grass",
+    "fern",
+    "torch",
+    "wall_torch",
+    "soul_torch",
+    "rail",
+    "snow",
+    "vine",
+    "glow_lichen",
+    "pale_hanging_moss",
+    "hanging_roots",
+    "moss_carpet",
+    "leaf_litter",
+    "pink_petals",
+    "wildflowers",
+    "bush",
+    "firefly_bush",
+    "red_shrub",
+    "cobweb",
+}
+
+DEFAULT_BUILD_BLOCKS = [
+    "cobblestone",
+    "cobbled_deepslate",
+    "dirt",
+    "oak_planks",
+    "netherrack",
+]
+
+SAPLING_SOILS = {
+    "dirt",
+    "grass_block",
+    "podzol",
+    "coarse_dirt",
+    "rooted_dirt",
+    "moss_block",
+    "mud",
+    "muddy_mangrove_roots",
+    "crimson_nylium",
+    "warped_nylium",
+}
+
+CROP_MAX_AGE = {
+    "wheat": 7,
+    "carrots": 7,
+    "potatoes": 7,
+    "beetroots": 3,
+    "nether_wart": 3,
+    "cocoa": 2,
+    "torchflower_crop": 2,
+    "pitcher_crop": 4,
+    "sweet_berry_bush": 3,
+}
+
+STEM_HARVEST_BLOCKS = {"sugar_cane", "bamboo", "cactus"}
+
+CROP_TO_SEED = {
+    "wheat": "wheat_seeds",
+    "carrots": "carrot",
+    "potatoes": "potato",
+    "beetroots": "beetroot_seeds",
+    "nether_wart": "nether_wart",
+}
+
+LOG_TO_SAPLING = {
+    "oak_log": "oak_sapling",
+    "birch_log": "birch_sapling",
+    "spruce_log": "spruce_sapling",
+    "jungle_log": "jungle_sapling",
+    "acacia_log": "acacia_sapling",
+    "dark_oak_log": "dark_oak_sapling",
+    "cherry_log": "cherry_sapling",
+    "mangrove_log": "mangrove_propagule",
+    "pale_oak_log": "pale_oak_sapling",
+    "poplar_log": "poplar_sapling",
+    "crimson_stem": "crimson_fungus",
+    "warped_stem": "warped_fungus",
+}
+
+DEFAULT_PRESETS: dict[str, dict[str, Any]] = {
+    "iron-exposed": {
+        "blocks": ["iron_ore", "deepslate_iron_ore"],
+        "mode": "exposed_only",
+        "radius": 48,
+        "y_min": -64,
+        "y_max": 128,
+        "max_blocks": 64,
+        "tool_type": "pickaxe",
+        "auto_eat": {
+            "enabled": True,
+            "eat_below_hunger": 14,
+            "foods": list(DEFAULT_FOODS),
+        },
+        "safety": {
+            "min_hp": 10.0,
+            "emergency_command": "/home",
+            "avoid_lava": True,
+            "stop_on_full_inventory": True,
+            "stop_on_missing_tool": True,
+            "auto_inventory": True,
+            "auto_resupply": True,
+            "scan_chests": True,
+            "auto_craft_tools": True,
+            "auto_equip_armor": True,
+            "water_bucket_safety": True,
+            "stuck_timeout_s": 25,
+            "auto_vein_mine": True,
+            "auto_organize_inventory": True,
+        },
+        "post_actions": {
+            "run_command": "",
+            "goto_coords": None,
+            "chest_coords": None,
+        },
+        "movement": {
+            "auto_place": True,
+            "build_blocks": list(DEFAULT_BUILD_BLOCKS),
+            "bridge_gaps": True,
+            "pillar_up": True,
+            "plug_liquids": True,
+            "auto_parkour": True,
+            "max_parkour_gap": 3,
+            "auto_sprint": True,
+            "human_movement": True,
+        },
+        "farming": {
+            "replant_saplings": True,
+            "replant_crops": True,
+            "mature_crops_only": True,
+        },
+        "combat": {
+            "auto_fight": True,
+            "fight_radius": 8,
+            "auto_flee": True,
+            "flee_hp": 8.0,
+            "flee_on_creeper": True,
+            "creeper_flee_radius": 6.0,
+        },
+        "lighting": {
+            "auto_torch": True,
+            "torch_below_light": 7,
+        },
+    },
+    "iron-xray": {
+        "blocks": ["iron_ore", "deepslate_iron_ore"],
+        "mode": "xray_tunnel",
+        "radius": 48,
+        "y_min": -64,
+        "y_max": 64,
+        "max_blocks": 32,
+        "tool_type": "pickaxe",
+        "auto_eat": {
+            "enabled": True,
+            "eat_below_hunger": 14,
+            "foods": list(DEFAULT_FOODS),
+        },
+        "safety": {
+            "min_hp": 10.0,
+            "emergency_command": "/home",
+            "avoid_lava": True,
+            "stop_on_full_inventory": True,
+            "stop_on_missing_tool": True,
+        },
+        "post_actions": {
+            "run_command": "/home",
+            "goto_coords": None,
+            "chest_coords": None,
+        },
+    },
+    "coal-exposed": {
+        "blocks": ["coal_ore", "deepslate_coal_ore"],
+        "mode": "exposed_only",
+        "radius": 48,
+        "y_min": 0,
+        "y_max": 192,
+        "max_blocks": 64,
+        "tool_type": "pickaxe",
+        "auto_eat": {
+            "enabled": True,
+            "eat_below_hunger": 14,
+            "foods": list(DEFAULT_FOODS),
+        },
+        "safety": {
+            "min_hp": 10.0,
+            "emergency_command": "/home",
+            "avoid_lava": True,
+            "stop_on_full_inventory": True,
+            "stop_on_missing_tool": True,
+            "auto_inventory": True,
+            "auto_resupply": True,
+            "scan_chests": True,
+            "auto_craft_tools": True,
+            "auto_equip_armor": True,
+            "water_bucket_safety": True,
+            "stuck_timeout_s": 25,
+            "auto_vein_mine": True,
+            "auto_organize_inventory": True,
+        },
+        "post_actions": {
+            "run_command": "",
+            "goto_coords": None,
+            "chest_coords": None,
+        },
+        "movement": {
+            "auto_place": True,
+            "build_blocks": list(DEFAULT_BUILD_BLOCKS),
+            "bridge_gaps": True,
+            "pillar_up": True,
+            "plug_liquids": True,
+            "auto_parkour": True,
+            "max_parkour_gap": 3,
+            "auto_sprint": True,
+            "human_movement": True,
+        },
+        "farming": {
+            "replant_saplings": True,
+            "replant_crops": True,
+            "mature_crops_only": True,
+        },
+        "combat": {
+            "auto_fight": True,
+            "fight_radius": 8,
+            "auto_flee": True,
+            "flee_hp": 8.0,
+            "flee_on_creeper": True,
+            "creeper_flee_radius": 6.0,
+        },
+        "lighting": {
+            "auto_torch": True,
+            "torch_below_light": 7,
+        },
+    },
+    "tree-chop": {
+        "blocks": ["oak_log", "birch_log", "spruce_log"],
+        "mode": "exposed_only",
+        "radius": 48,
+        "y_min": 50,
+        "y_max": 160,
+        "max_blocks": 48,
+        "tool_type": "axe",
+        "auto_eat": {
+            "enabled": True,
+            "eat_below_hunger": 14,
+            "foods": list(DEFAULT_FOODS),
+        },
+        "safety": {
+            "min_hp": 10.0,
+            "emergency_command": "/home",
+            "avoid_lava": True,
+            "stop_on_full_inventory": True,
+            "stop_on_missing_tool": False,
+        },
+        "post_actions": {
+            "run_command": "",
+            "goto_coords": None,
+            "chest_coords": None,
+        },
+        "movement": {
+            "auto_place": True,
+            "build_blocks": list(DEFAULT_BUILD_BLOCKS),
+            "bridge_gaps": True,
+            "pillar_up": True,
+            "plug_liquids": True,
+            "auto_parkour": True,
+            "max_parkour_gap": 3,
+        },
+        "farming": {
+            "replant_saplings": True,
+            "replant_crops": True,
+            "mature_crops_only": True,
+        },
+        "combat": {
+            "auto_fight": True,
+            "fight_radius": 8,
+            "auto_flee": True,
+            "flee_hp": 8.0,
+            "flee_on_creeper": True,
+            "creeper_flee_radius": 6.0,
+        },
+        "lighting": {
+            "auto_torch": True,
+            "torch_below_light": 7,
+        },
+    },
+    "crops-replant": {
+        "blocks": ["wheat", "carrots", "potatoes", "beetroots"],
+        "mode": "exposed_only",
+        "radius": 48,
+        "y_min": -64,
+        "y_max": 256,
+        "max_blocks": 64,
+        "tool_type": "any",
+        "auto_eat": {
+            "enabled": True,
+            "eat_below_hunger": 14,
+            "foods": list(DEFAULT_FOODS),
+        },
+        "safety": {
+            "min_hp": 10.0,
+            "emergency_command": "/home",
+            "avoid_lava": True,
+            "stop_on_full_inventory": True,
+            "stop_on_missing_tool": False,
+        },
+        "post_actions": {
+            "run_command": "",
+            "goto_coords": None,
+            "chest_coords": None,
+        },
+        "movement": {
+            "auto_place": False,
+            "build_blocks": list(DEFAULT_BUILD_BLOCKS),
+            "bridge_gaps": False,
+            "pillar_up": False,
+            "plug_liquids": False,
+            "auto_parkour": False,
+            "max_parkour_gap": 2,
+        },
+        "farming": {
+            "replant_saplings": False,
+            "replant_crops": True,
+            "mature_crops_only": True,
+        },
+    },
+    "diamond-xray": {
+        "blocks": ["diamond_ore", "deepslate_diamond_ore"],
+        "mode": "xray_tunnel",
+        "radius": 48,
+        "y_min": -64,
+        "y_max": -48,
+        "max_blocks": 16,
+        "tool_type": "pickaxe",
+        "auto_eat": {
+            "enabled": True,
+            "eat_below_hunger": 14,
+            "foods": list(DEFAULT_FOODS),
+        },
+        "safety": {
+            "min_hp": 10.0,
+            "emergency_command": "/home",
+            "avoid_lava": True,
+            "stop_on_full_inventory": True,
+            "stop_on_missing_tool": True,
+        },
+        "post_actions": {
+            "run_command": "",
+            "goto_coords": None,
+            "chest_coords": None,
+        },
+    },
+    "ancient-debris": {
+        "blocks": ["ancient_debris"],
+        "mode": "xray_tunnel",
+        "radius": 48,
+        "y_min": 8,
+        "y_max": 22,
+        "max_blocks": 8,
+        "tool_type": "pickaxe",
+        "auto_eat": {
+            "enabled": True,
+            "eat_below_hunger": 14,
+            "foods": list(DEFAULT_FOODS),
+        },
+        "safety": {
+            "min_hp": 10.0,
+            "emergency_command": "/home",
+            "avoid_lava": True,
+            "stop_on_full_inventory": True,
+            "stop_on_missing_tool": True,
+        },
+        "post_actions": {
+            "run_command": "",
+            "goto_coords": None,
+            "chest_coords": None,
+        },
+    },
+}
+
+
+def find_horizon_ctl(launcher_dirs: list[Path] | None = None) -> str:
+    """Locate horizon-ctl(.exe) from Horizon launcher settings, installed versions, or PATH."""
+    exe_names = ("horizon-ctl.exe", "horizon-ctl") if sys.platform == "win32" else ("horizon-ctl", "horizon-ctl.exe")
+    for ldir in launcher_dirs or default_launcher_dirs():
+        settings_file = ldir / "settings.json"
+        if settings_file.exists():
+            try:
+                data = json.loads(settings_file.read_text(encoding="utf-8"))
+                selected = data.get("selected")
+                if selected:
+                    for exe in exe_names:
+                        candidate = ldir / "versions" / selected / exe
+                        if candidate.is_file() and (sys.platform == "win32" or os.access(candidate, os.X_OK)):
+                            return str(candidate)
+            except (OSError, json.JSONDecodeError):
+                pass
+
+        versions_dir = ldir / "versions"
+        if versions_dir.is_dir():
+            for exe in exe_names:
+                candidates = sorted(versions_dir.glob(f"*/{exe}"), reverse=True)
+                for candidate in candidates:
+                    if candidate.is_file() and (sys.platform == "win32" or os.access(candidate, os.X_OK)):
+                        return str(candidate)
+
+    for exe in exe_names:
+        in_path = shutil.which(exe)
+        if in_path:
+            return in_path
+    raise FileNotFoundError("horizon-ctl not found in Horizon launcher directory or PATH")
+
+
+def normalize_preset(raw: dict[str, Any]) -> dict[str, Any]:
+    """Fill missing fields with safe defaults so older presets always stay compatible."""
+    base = copy.deepcopy(DEFAULT_PRESETS["iron-exposed"])
+    for key in ("blocks", "mode", "radius", "y_min", "y_max", "max_blocks", "tool_type"):
+        if key in raw:
+            base[key] = raw[key]
+    for section in ("auto_eat", "safety", "post_actions", "movement", "farming", "combat", "lighting"):
+        if isinstance(raw.get(section), dict):
+            base[section].update(raw[section])
+    if isinstance(base["blocks"], str):
+        base["blocks"] = [b.strip() for b in base["blocks"].split(",") if b.strip()]
+    return base
+
+
+def load_presets(path: Path = PRESETS_PATH) -> dict[str, dict[str, Any]]:
+    """Load presets from disk, creating defaults on first run."""
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save_presets(DEFAULT_PRESETS, path)
+        return copy.deepcopy(DEFAULT_PRESETS)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return {name: normalize_preset(cfg) for name, cfg in raw.items()}
+
+
+def save_presets(presets: dict[str, dict[str, Any]], path: Path = PRESETS_PATH) -> None:
+    """Persist presets cleanly to disk."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(presets, indent=2) + "\n", encoding="utf-8")
+
+
+def load_waypoints(path: Path = WAYPOINTS_PATH) -> dict[str, dict[str, Any]]:
+    """Load saved waypoints from disk."""
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_waypoints(waypoints: dict[str, dict[str, Any]], path: Path = WAYPOINTS_PATH) -> None:
+    """Persist waypoints to disk."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(waypoints, indent=2) + "\n", encoding="utf-8")
+
+
+def upsert_waypoint(
+    name: str,
+    x: int,
+    y: int,
+    z: int,
+    dimension: str = "overworld",
+    path: Path = WAYPOINTS_PATH,
+) -> dict[str, dict[str, Any]]:
+    """Create or update a named waypoint and save to disk."""
+    wps = load_waypoints(path)
+    wps[name] = {
+        "x": int(x),
+        "y": int(y),
+        "z": int(z),
+        "dimension": strip_mc_prefix(dimension),
+        "updated_at": int(time.time()),
+    }
+    save_waypoints(wps, path)
+    return wps
+
+
+DEFAULT_DEATH_RECOVERY: dict[str, Any] = {
+    "enabled": False,
+    "auto_respawn": False,
+    "back_command": "",
+}
+
+
+def load_death_settings(path: Path = DEATH_SETTINGS_PATH) -> dict[str, Any]:
+    base = dict(DEFAULT_DEATH_RECOVERY)
+    if path.exists():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                base.update(raw)
+        except (OSError, json.JSONDecodeError):
+            pass
+    return base
+
+
+def save_death_settings(settings: dict[str, Any], path: Path = DEATH_SETTINGS_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
+def load_world_memory(path: Path = WORLD_MEMORY_PATH) -> dict[str, Any]:
+    """Load persistent per-world memory (station coords and block break-time/drop stats)."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_world_memory(memory: dict[str, Any], path: Path = WORLD_MEMORY_PATH) -> None:
+    """Persist per-world memory cleanly to disk."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(memory, indent=2) + "\n", encoding="utf-8")
+
+
+def is_player_dead(state: dict[str, Any]) -> bool:
+    """Detect player death from horizon-ctl state."""
+    player = state.get("player") if isinstance(state.get("player"), dict) else state
+    if state.get("screen") == "death":
+        return True
+    if player.get("death_time") is not None:
+        return True
+    hp = player.get("health", player.get("hp", 20.0))
+    return float(hp) <= 0.0
+
+
+def run_death_recovery(
+    ctl: HorizonCtlClient,
+    death_cfg: dict[str, Any],
+    death_pos: tuple[int, int, int, str] | None,
+    log_cb: Callable[[str], None] = print,
+) -> bool:
+    """Respawn (if enabled) and return to death_pos via back_command or goto + collect."""
+    if death_cfg.get("auto_respawn"):
+        try:
+            try:
+                ctl.respawn()
+            except CtlError:
+                ctl.click("respawn")
+            log_cb("Clicked Respawn.")
+            time.sleep(1.5)
+        except CtlError:
+            pass
+
+    # Wait briefly for player to finish respawning if they clicked manually
+    for _ in range(20):
+        try:
+            if not is_player_dead(ctl.state()):
+                break
+        except CtlError:
+            pass
+        time.sleep(0.5)
+    else:
+        log_cb("Still on death screen; skipping auto-return.")
+        return False
+
+    back_cmd = (death_cfg.get("back_command") or "").strip()
+    if back_cmd:
+        log_cb(f"Running return command: {back_cmd}")
+        ctl.command(back_cmd)
+        time.sleep(0.5)
+        ctl.collect(8)
+        return True
+
+    if death_pos:
+        dx, dy, dz, _ = death_pos
+        log_cb(f"Walking back to death location ({dx}, {dy}, {dz})...")
+        try:
+            ctl.goto(dx, dy, dz, near=2.0, sprint=True)
+            ctl.collect(8)
+            log_cb("Arrived at death location and collected nearby drops.")
+            return True
+        except CtlError as err:
+            log_cb(f"Could not walk all the way back to death location: {err}")
+    return False
+
+
+def strip_mc_prefix(item_name: str) -> str:
+    return item_name.removeprefix("minecraft:")
+
+
+def parse_coords(text: str) -> list[int] | None:
+    cleaned = text.strip()
+    if not cleaned or cleaned.lower() in {"none", "off", "null"}:
+        return None
+    parts = [p.strip() for p in cleaned.replace(",", " ").split() if p.strip()]
+    if len(parts) != 3:
+        raise ValueError("Expected 3 integers: X Y Z")
+    return [int(float(p)) for p in parts]
+
+
+def format_coords(coords: list[int] | None) -> str:
+    if not coords:
+        return "none"
+    return f"{coords[0]} {coords[1]} {coords[2]}"
+
+
+class CtlError(RuntimeError):
+    """Error returned by horizon-ctl."""
+
+
+class HorizonCtlClient:
+    """Thin wrapper over the horizon-ctl CLI returning parsed JSON."""
+
+    def __init__(self, ctl_bin: str | None = None, timeout: float = 30.0) -> None:
+        self.ctl_bin = ctl_bin or find_horizon_ctl()
+        self.timeout = timeout
+        self._proc_lock = threading.Lock()
+        self._active_procs: set[subprocess.Popen[str]] = set()
+        atexit.register(self.terminate_active_procs)
+
+    def terminate_active_procs(self) -> None:
+        """Terminate any in-flight horizon-ctl child processes immediately."""
+        with self._proc_lock:
+            procs = list(self._active_procs)
+        for proc in procs:
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=0.5)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+
+    def run(self, *args: Any, timeout: float | None = None) -> dict[str, Any]:
+        cmd = [self.ctl_bin, *(str(a) for a in args)]
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        with self._proc_lock:
+            self._active_procs.add(proc)
+        try:
+            try:
+                stdout_raw, stderr_raw = proc.communicate(timeout=timeout or self.timeout)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                try:
+                    proc.communicate(timeout=1.0)
+                except Exception:
+                    proc.kill()
+                raise CtlError(f"horizon-ctl {args[0] if args else ''} timed out")
+        finally:
+            with self._proc_lock:
+                self._active_procs.discard(proc)
+
+        stdout = (stdout_raw or "").strip()
+        stderr = (stderr_raw or "").strip()
+        payload: dict[str, Any] = {}
+        if stdout:
+            last_line = stdout.splitlines()[-1]
+            try:
+                parsed = json.loads(last_line)
+                if isinstance(parsed, dict):
+                    payload = parsed
+            except json.JSONDecodeError:
+                payload = {"raw": stdout}
+        if proc.returncode != 0 or "error" in payload:
+            msg = payload.get("error") or stderr or stdout or f"exit code {proc.returncode}"
+            if proc.returncode == 4:
+                msg = f"No AI is enabled in Horizon launcher settings ({msg})"
+            elif proc.returncode == 3:
+                msg = f"Horizon is not running or Agent Control is off ({msg})"
+            raise CtlError(msg)
+        return payload
+
+    def state(self) -> dict[str, Any]:
+        return self.run("state", timeout=10.0)
+
+    def inventory(self) -> dict[str, Any]:
+        return self.run("inventory", timeout=10.0)
+
+    def block_state(self, x: int, y: int, z: int) -> tuple[str, str]:
+        """Return (block_name, full_state_string) at (x, y, z)."""
+        res = self.run("block", x, y, z, timeout=10.0)
+        val = res.get("block") or res.get("id") or res.get("name") or ""
+        if isinstance(val, dict):
+            val = val.get("id") or val.get("name") or ""
+        state = res.get("state") or str(val)
+        return strip_mc_prefix(str(val)), str(state)
+
+    def block(self, x: int, y: int, z: int) -> str:
+        name, _ = self.block_state(x, y, z)
+        return name
+
+    def find_block(self, block_name: str, radius: int) -> list[tuple[int, int, int, str]]:
+        res = self.run("find-block", strip_mc_prefix(block_name), min(max(1, radius), 64), timeout=15.0)
+        raw_list = (
+            res.get("nearest")
+            or res.get("blocks")
+            or res.get("positions")
+            or res.get("found")
+            or res.get("matches")
+            or []
+        )
+        results: list[tuple[int, int, int, str]] = []
+        for entry in raw_list:
+            if isinstance(entry, dict):
+                pos = entry.get("pos") or entry.get("position") or entry
+                if isinstance(pos, dict) and {"x", "y", "z"} <= pos.keys():
+                    results.append((int(pos["x"]), int(pos["y"]), int(pos["z"]), strip_mc_prefix(block_name)))
+                elif isinstance(pos, (list, tuple)) and len(pos) >= 3:
+                    results.append((int(pos[0]), int(pos[1]), int(pos[2]), strip_mc_prefix(block_name)))
+            elif isinstance(entry, (list, tuple)) and len(entry) >= 3:
+                results.append((int(entry[0]), int(entry[1]), int(entry[2]), strip_mc_prefix(block_name)))
+        return results
+
+    def goto(self, x: int, y: int, z: int, near: float | None = None, sprint: bool = False, action_timeout: int = 15) -> dict[str, Any]:
+        args: list[Any] = ["goto", x, y, z]
+        if near is not None:
+            args.extend(["--near", near])
+        if sprint:
+            args.append("--sprint")
+        args.extend(["--timeout", action_timeout])
+        return self.run(*args, timeout=float(action_timeout) + 5.0)
+
+    def break_block(self, x: int, y: int, z: int) -> dict[str, Any]:
+        return self.run("break", x, y, z, timeout=30.0)
+
+    def collect(self, radius: int = 8) -> dict[str, Any]:
+        return self.run("collect", radius, timeout=20.0)
+
+    def select(self, slot_or_item: str | int) -> dict[str, Any]:
+        return self.run("select", slot_or_item, timeout=10.0)
+
+    def use_item(self, hold: float = 1.7) -> dict[str, Any]:
+        return self.run("use-item", "--hold", hold, timeout=10.0)
+
+    def interact(self, x: int, y: int, z: int) -> dict[str, Any]:
+        return self.run("interact", x, y, z, timeout=10.0)
+
+    def menu(self) -> dict[str, Any]:
+        return self.run("menu", timeout=10.0)
+
+    def screen(self) -> dict[str, Any]:
+        return self.run("screen", timeout=10.0)
+
+    def close(self) -> dict[str, Any]:
+        return self.run("close", timeout=10.0)
+
+    def click(self, widget_id: str, *flags: str) -> dict[str, Any]:
+        return self.run("click", widget_id, *flags, timeout=10.0)
+
+    def open_inventory(self) -> dict[str, Any]:
+        return self.run("open-inventory", timeout=10.0)
+
+    def click_slot(self, slot_id: int, right: bool = False, shift: bool = False) -> dict[str, Any]:
+        args: list[Any] = ["click-slot", slot_id]
+        if right:
+            args.append("right")
+        if shift:
+            args.append("shift")
+        return self.run(*args, timeout=10.0)
+
+    def close_screen(self) -> dict[str, Any]:
+        try:
+            return self.close()
+        except CtlError:
+            return self.run("key", "esc", "tap", timeout=10.0)
+
+    def command(self, text: str) -> dict[str, Any]:
+        return self.run("command", text, timeout=10.0)
+
+    def messages(self) -> list[str]:
+        """Return recent chat/system messages from horizon-ctl messages."""
+        res = self.run("messages", timeout=8.0)
+        raw = res.get("messages") or res.get("chat") or res.get("lines") or []
+        out: list[str] = []
+        for entry in raw:
+            if isinstance(entry, dict):
+                txt = entry.get("text") or entry.get("message") or entry.get("content") or ""
+                if txt:
+                    out.append(str(txt))
+            elif isinstance(entry, str):
+                out.append(entry)
+        return out
+
+    def place(self, x: int, y: int, z: int, item: str | None = None, sneak: bool = False) -> dict[str, Any]:
+        args: list[Any] = ["place", x, y, z]
+        if item:
+            args.extend(["--item", strip_mc_prefix(item)])
+        if sneak:
+            args.append("--sneak")
+        return self.run(*args, timeout=10.0)
+
+    def jump(self) -> dict[str, Any]:
+        return self.run("jump", timeout=10.0)
+
+    def move(
+        self,
+        direction: str,
+        seconds: float,
+        sprint: bool = False,
+        sneak: bool = False,
+        jump: bool = False,
+    ) -> dict[str, Any]:
+        args: list[Any] = ["move", direction, seconds]
+        if sprint:
+            args.append("--sprint")
+        if sneak:
+            args.append("--sneak")
+        if jump:
+            args.append("--jump")
+        return self.run(*args, timeout=max(10.0, seconds + 5.0))
+
+    def look(self, yaw: float, pitch: float) -> dict[str, Any]:
+        return self.run("look", round(yaw, 2), round(pitch, 2), timeout=10.0)
+
+    def look_at(self, x: float, y: float, z: float) -> dict[str, Any]:
+        return self.run("look-at", x, y, z, timeout=10.0)
+
+    def stop(self) -> None:
+        self.terminate_active_procs()
+        for cmd in ("stop", "release"):
+            try:
+                self.run(cmd, timeout=3.0)
+            except Exception:
+                pass
+
+    def respawn(self) -> dict[str, Any]:
+        return self.run("respawn", timeout=10.0)
+
+    def events(self, since: int | None = None, limit: int = 32) -> tuple[list[dict[str, Any]], int | None]:
+        """Return (events_list, last_seq) from horizon-ctl events."""
+        args: list[Any] = ["events", "--limit", limit]
+        if since is not None:
+            args.extend(["--since", since])
+        res = self.run(*args, timeout=8.0)
+        raw = res.get("events") or res.get("items") or []
+        ev_list = [e for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
+        last_seq: int | None = since
+        if "last_seq" in res and res["last_seq"] is not None:
+            last_seq = int(res["last_seq"])
+        elif ev_list and "seq" in ev_list[-1]:
+            last_seq = int(ev_list[-1]["seq"])
+        return ev_list, last_seq
+
+    def entities(self, radius: int = 16, entity_type: str | None = None) -> list[dict[str, Any]]:
+        """Return normalized entity dicts near the player."""
+        args: list[Any] = ["entities", radius]
+        if entity_type:
+            args.append(entity_type)
+        res = self.run(*args, timeout=10.0)
+        raw = res.get("entities") or res.get("mobs") or res.get("list") or []
+        out: list[dict[str, Any]] = []
+        if not isinstance(raw, list):
+            return out
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            etype = strip_mc_prefix(str(entry.get("type") or entry.get("kind") or entry.get("name") or ""))
+            eid = entry.get("id")
+            pos = entry.get("position") or entry.get("pos") or [0.0, 0.0, 0.0]
+            if isinstance(pos, dict):
+                xyz = (float(pos.get("x", 0.0)), float(pos.get("y", 0.0)), float(pos.get("z", 0.0)))
+            elif isinstance(pos, (list, tuple)) and len(pos) >= 3:
+                xyz = (float(pos[0]), float(pos[1]), float(pos[2]))
+            else:
+                xyz = (0.0, 0.0, 0.0)
+            out.append(
+                {
+                    "id": eid,
+                    "type": etype,
+                    "pos": xyz,
+                    "distance": entry.get("distance"),
+                    "health": entry.get("health", entry.get("hp")),
+                }
+            )
+        return out
+
+    def hunt(self, entity_id: Any, timeout: float = 25.0) -> dict[str, Any]:
+        return self.run("hunt", entity_id, "--timeout", int(timeout), timeout=timeout + 5.0)
+
+    def attack(self, entity_id: Any | None = None) -> dict[str, Any]:
+        args: list[Any] = ["attack"]
+        if entity_id is not None:
+            args.append(entity_id)
+        return self.run(*args, timeout=10.0)
+
+    def light(self, x: int, y: int, z: int) -> tuple[int, int]:
+        """Return (sky_light, block_light) at (x, y, z), or (15, 15) on unknown format."""
+        res = self.run("light", x, y, z, x, y, z, timeout=8.0)
+        sky_s = str(res.get("sky") or "f")
+        blk_s = str(res.get("block") or "f")
+        try:
+            sky = int(sky_s[0], 16) if sky_s and sky_s[0] != "." else 15
+        except ValueError:
+            sky = 15
+        try:
+            blk = int(blk_s[0], 16) if blk_s and blk_s[0] != "." else 15
+        except ValueError:
+            blk = 15
+        return sky, blk
+
+    def looking_at(self) -> tuple[int, int, int, str] | None:
+        """Return (x, y, z, block_name) for the block under the crosshair, else None."""
+        res = self.run("looking-at", timeout=10.0)
+        if res.get("kind") != "block":
+            return None
+        # Real schema nests details: {"kind": "block", "block": {"block": "minecraft:x", "pos": [..], "state": ..}}
+        src = res.get("block") if isinstance(res.get("block"), dict) else res
+        pos = src.get("pos") or src.get("position")
+        name = src.get("block") if isinstance(src.get("block"), str) else src.get("state") or ""
+        name = strip_mc_prefix(str(name).split("[", 1)[0])
+        if isinstance(pos, dict) and {"x", "y", "z"} <= pos.keys():
+            return (int(pos["x"]), int(pos["y"]), int(pos["z"]), name)
+        if isinstance(pos, (list, tuple)) and len(pos) >= 3:
+            return (int(pos[0]), int(pos[1]), int(pos[2]), name)
+        return None
+
+
+def floor_pos(px: float, py: float, pz: float) -> tuple[int, int, int]:
+    """Convert floating player coordinates to block coordinates using math.floor (handles negatives)."""
+    return math.floor(px), math.floor(py), math.floor(pz)
+
+
+def extract_player_stats(state: dict[str, Any]) -> tuple[float, int, tuple[float, float, float]]:
+    """Extract (health, food, (x, y, z)) from horizon-ctl state output."""
+    src = state.get("player") if isinstance(state.get("player"), dict) else state
+    health = float(src.get("health", src.get("hp", 20.0)))
+    food = int(src.get("food", src.get("hunger", 20)))
+    pos = src.get("position") or src.get("pos") or src.get("block_pos") or [0, 64, 0]
+    if isinstance(pos, dict):
+        xyz = (float(pos.get("x", 0)), float(pos.get("y", 64)), float(pos.get("z", 0)))
+    else:
+        xyz = (float(pos[0]), float(pos[1]), float(pos[2]))
+    return health, food, xyz
+
+
+TOOL_MAX_DURABILITY = {
+    "wooden": 59,
+    "stone": 131,
+    "copper": 190,
+    "iron": 250,
+    "golden": 32,
+    "diamond": 1561,
+    "netherite": 2031,
+}
+
+
+def item_remaining_durability(item_name: str, damage: int | None) -> int | None:
+    """Return remaining durability for tiered tools/armor, or None if not damageable."""
+    if damage is None:
+        return None
+    clean = strip_mc_prefix(item_name)
+    prefix = clean.split("_", 1)[0]
+    max_dur = TOOL_MAX_DURABILITY.get(prefix)
+    if max_dur is None:
+        return None
+    return max(0, max_dur - int(damage))
+
+
+def extract_inventory_slots(inv: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalize slot dicts from horizon-ctl inventory output (including durability)."""
+    slots: list[dict[str, Any]] = []
+    for key in ("hotbar", "main", "inventory", "slots"):
+        part = inv.get(key)
+        if isinstance(part, list):
+            for idx, entry in enumerate(part):
+                if isinstance(entry, dict):
+                    slot_id = entry.get("slot", idx if key == "hotbar" else idx + 9)
+                    item = entry.get("item") or entry.get("id") or ""
+                    count = int(entry.get("count", 1 if item else 0))
+                    dmg = entry.get("damage")
+                    if item and count > 0:
+                        clean = strip_mc_prefix(str(item))
+                        slots.append(
+                            {
+                                "slot": int(slot_id),
+                                "item": clean,
+                                "count": count,
+                                "damage": int(dmg) if dmg is not None else 0,
+                                "remaining_durability": item_remaining_durability(clean, int(dmg) if dmg is not None else None),
+                            }
+                        )
+    return slots
+
+
+def is_inventory_full(inv: dict[str, Any]) -> bool:
+    """Return True when all 36 main/hotbar slots are occupied."""
+    if "empty_slots" in inv:
+        return int(inv["empty_slots"]) == 0
+    hotbar = inv.get("hotbar")
+    main = inv.get("main") or inv.get("inventory")
+    if isinstance(hotbar, list) and isinstance(main, list):
+        occupied = sum(1 for s in hotbar + main if isinstance(s, dict) and (s.get("item") or s.get("id")))
+        return occupied >= 36
+    slots = extract_inventory_slots(inv)
+    occupied_ids = {s["slot"] for s in slots if 0 <= s["slot"] < 36}
+    return len(occupied_ids) >= 36
+
+
+class AutoMiner:
+    """Executes a preset mining loop with safety guards and post-finish actions."""
+
+    def __init__(
+        self,
+        ctl: HorizonCtlClient,
+        preset_name: str,
+        preset: dict[str, Any],
+        log_cb: Callable[[str], None] | None = None,
+        status_cb: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        self.ctl = ctl
+        self.preset_name = preset_name
+        self.preset = normalize_preset(preset)
+        self.log_cb = log_cb or (lambda msg: print(msg, flush=True))
+        self.status_cb = status_cb or (lambda _st: None)
+        self.stop_event = threading.Event()
+        self.pause_event = threading.Event()
+        self.mined_count = 0
+        self.visited_failed: set[tuple[int, int, int]] = set()
+        self._failed_counts: dict[tuple[int, int, int], int] = {}
+        self._active_tree_queue: list[tuple[int, int, int, str]] = []
+        self._watchdog_stop = threading.Event()
+        self._watchdog_alert = threading.Event()
+        self._watchdog_reason = ""
+        self._watchdog_thread: threading.Thread | None = None
+        self._last_event_seq: int | None = None
+        self._in_combat_or_flee = False
+        self._last_torch_check = 0.0
+        self._last_torch_pos: tuple[int, int, int] | None = None
+        self._selected_tool: str | None = None
+        self._last_break_res: dict[str, Any] = {}
+        self._pillar_stack: list[tuple[int, int, int]] = []
+        self._active_vein_queue: list[tuple[int, int, int, str]] = []
+        self._pending_tree_replant: tuple[int, int, int, str] | None = None
+        self._last_progress_time = time.monotonic()
+        self._last_progress_pos: tuple[float, float, float] | None = None
+        self._equipped_once = False
+        self._organized_once = False
+        self._chunk_block_cache: dict[tuple[int, int, int], tuple[str, float]] = {}
+        self._world_key = "default"
+        self._world_memory = load_world_memory()
+
+    def log(self, msg: str) -> None:
+        self.log_cb(msg)
+
+    def update_status(self, phase: str, health: float = 20.0, food: int = 20, target: tuple[int, int, int] | None = None) -> None:
+        self.status_cb(
+            {
+                "preset": self.preset_name,
+                "phase": phase,
+                "health": health,
+                "food": food,
+                "mined": self.mined_count,
+                "max_blocks": self.preset["max_blocks"],
+                "target": target,
+            }
+        )
+
+    def is_exposed(self, x: int, y: int, z: int, cache: dict[tuple[int, int, int], str] | None = None) -> bool:
+        """Return True if at least one cardinal neighbor is air/non-solid (excluding water when avoiding drowning)."""
+        for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+            pos = (x + dx, y + dy, z + dz)
+            if cache is not None and pos in cache:
+                neighbor = cache[pos]
+            else:
+                neighbor = self.ctl.block(*pos)
+                if cache is not None:
+                    cache[pos] = neighbor
+            if neighbor in NON_SOLID_EXPOSING and neighbor not in {"water", "flowing_water"}:
+                return True
+        return False
+
+    def has_adjacent_lava(self, x: int, y: int, z: int) -> bool:
+        """Return True if any neighbor around (x, y, z) is lava/fire."""
+        for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+            if self.ctl.block(x + dx, y + dy, z + dz) in HAZARD_BLOCKS:
+                return True
+        return False
+
+    def ensure_item_in_hotbar(self, candidates: list[str], inv: dict[str, Any] | None = None) -> str | None:
+        """Return candidate in hotbar, or pull from main inventory (9..35) if auto_inventory is enabled."""
+        inv = inv or self.ctl.inventory()
+        slots = extract_inventory_slots(inv)
+        hotbar_map = {s["slot"]: s["item"] for s in slots if 0 <= s["slot"] <= 8}
+        hotbar_items = set(hotbar_map.values())
+        clean_candidates = [strip_mc_prefix(c) for c in candidates]
+
+        for item in clean_candidates:
+            if item in hotbar_items:
+                # Skip nearly-broken tools (<= 2 uses) if a healthier matching candidate exists
+                matching = [s for s in slots if 0 <= s["slot"] <= 8 and s["item"] == item]
+                healthy = [s for s in matching if s.get("remaining_durability") is None or s["remaining_durability"] > 2]
+                if healthy:
+                    return item
+        for item in clean_candidates:
+            if item in hotbar_items:
+                return item
+
+        if not self.preset.get("safety", {}).get("auto_inventory", True):
+            return None
+
+        main_slots = [s for s in slots if 9 <= s["slot"] <= 35]
+        target_slot: int | None = None
+        target_item: str | None = None
+        for item in clean_candidates:
+            for s in main_slots:
+                if s["item"] == item:
+                    target_slot = s["slot"]
+                    target_item = item
+                    break
+            if target_slot is not None:
+                break
+
+        if target_slot is None or target_item is None:
+            return None
+
+        try:
+            self.ctl.open_inventory()
+            if len(hotbar_map) < 9:
+                self.ctl.click_slot(target_slot, shift=True)
+            else:
+                # Pick a hotbar slot that isn't holding our active tool, food, or torch
+                protected = set()
+                for tlist in TOOL_TIERS.values():
+                    protected.update(tlist)
+                protected.update(self.preset.get("auto_eat", {}).get("foods") or DEFAULT_FOODS)
+                protected.add("torch")
+                swap_slot = 8
+                for s_id in range(8, -1, -1):
+                    if hotbar_map.get(s_id) not in protected:
+                        swap_slot = s_id
+                        break
+                self.ctl.click_slot(target_slot)
+                self.ctl.click_slot(swap_slot)
+                self.ctl.click_slot(target_slot)
+            self.ctl.close_screen()
+            self.log(f"Pulled {target_item} from inventory slot {target_slot} to hotbar")
+            return target_item
+        except CtlError:
+            try:
+                self.ctl.close_screen()
+            except CtlError:
+                pass
+            return None
+
+    def pick_tool_in_hotbar(self, inv: dict[str, Any]) -> str | None:
+        tool_type = self.preset.get("tool_type", "pickaxe")
+        if tool_type == "any":
+            return None
+        tiers = TOOL_TIERS.get(tool_type, [])
+        return self.ensure_item_in_hotbar(tiers, inv)
+
+    def should_sprint(self, food: int, health: float, inv: dict[str, Any] | None = None, distance: float = 10.0) -> bool:
+        """Conserve hunger when food is low and no spare food is in bag, or for tiny <=2-block hops."""
+        if not self.preset.get("movement", {}).get("auto_sprint", True) or food <= 6 or distance <= 2.0:
+            return False
+        has_food = self._has_food_in_inv(inv)
+        if not has_food and (food <= 10 or (health < 16.0 and food <= 12)):
+            return False
+        return True
+
+    def should_sprint_jump(self, food: int, health: float, inv: dict[str, Any] | None = None) -> bool:
+        """Avoid burning last hunger points on sprint-jumping when food is low."""
+        if not self.preset.get("movement", {}).get("auto_sprint", True) or food <= 7:
+            return False
+        has_food = self._has_food_in_inv(inv)
+        if not has_food and (food <= 12 or (health < 18.0 and food <= 14)):
+            return False
+        return True
+
+    def _has_food_in_inv(self, inv: dict[str, Any] | None = None) -> bool:
+        foods = {strip_mc_prefix(f) for f in (self.preset.get("auto_eat", {}).get("foods") or DEFAULT_FOODS)}
+        try:
+            slots = extract_inventory_slots(inv or self.ctl.inventory())
+            return any(0 <= s["slot"] <= 35 and s["item"] in foods for s in slots)
+        except Exception:
+            return False
+
+    def pick_food_in_hotbar(self, inv: dict[str, Any]) -> str | None:
+        foods = self.preset["auto_eat"].get("foods") or DEFAULT_FOODS
+        return self.ensure_item_in_hotbar(foods, inv)
+
+    def pick_build_block_in_hotbar(self, inv: dict[str, Any] | None = None) -> str | None:
+        mov = self.preset.get("movement", {})
+        if not mov.get("auto_place", True):
+            return None
+        candidates = mov.get("build_blocks") or DEFAULT_BUILD_BLOCKS
+        return self.ensure_item_in_hotbar(candidates, inv)
+
+    def try_plug_adjacent_liquids(self, x: int, y: int, z: int) -> bool:
+        """Attempt to plug adjacent lava/flowing_lava with a building block. Returns True if safe."""
+        mov = self.preset.get("movement", {})
+        if not (mov.get("auto_place", True) and mov.get("plug_liquids", True)):
+            return not self.has_adjacent_lava(x, y, z)
+        for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+            nx, ny, nz = x + dx, y + dy, z + dz
+            blk = self.ctl.block(nx, ny, nz)
+            if blk in HAZARD_BLOCKS:
+                build = self.pick_build_block_in_hotbar()
+                if not build:
+                    return False
+                try:
+                    self._selected_tool = None
+                    self.ctl.place(nx, ny, nz, item=build)
+                    self.log(f"Plugged {blk} at ({nx}, {ny}, {nz}) with {build}")
+                except CtlError:
+                    return False
+        return not self.has_adjacent_lava(x, y, z)
+
+    def try_bridge_step(self, sx: int, sy: int, sz: int) -> bool:
+        """Ensure a solid floor block exists under (sx, sy, sz) before stepping."""
+        floor = self.ctl.block(sx, sy - 1, sz)
+        if floor not in NON_SOLID_EXPOSING and floor not in HAZARD_BLOCKS:
+            return True
+        mov = self.preset.get("movement", {})
+        if not (mov.get("auto_place", True) and mov.get("bridge_gaps", True)):
+            return False
+        build = self.pick_build_block_in_hotbar()
+        if not build:
+            return False
+        try:
+            self._selected_tool = None
+            self.ctl.place(sx, sy - 1, sz, item=build, sneak=True)
+            self.log(f"Bridged gap at ({sx}, {sy - 1}, {sz}) with {build}")
+            return True
+        except CtlError:
+            return False
+
+    def try_pillar_up(self, target: tuple[int, int, int]) -> bool:
+        """Pillar up when a target is more than 3 blocks above the player."""
+        mov = self.preset.get("movement", {})
+        if not (mov.get("auto_place", True) and mov.get("pillar_up", True)):
+            return False
+        tx, ty, tz = target
+        for _ in range(6):
+            if self.stop_event.is_set() or self._watchdog_alert.is_set():
+                return False
+            _, _, (px, py, pz) = extract_player_stats(self.ctl.state())
+            bx, by, bz = floor_pos(px, py, pz)
+            if ty - by <= 3:
+                return True
+            build = self.pick_build_block_in_hotbar()
+            if not build:
+                return False
+            head_blk = self.ctl.block(bx, by + 2, bz)
+            above_head = self.ctl.block(bx, by + 3, bz)
+            if head_blk not in NON_SOLID_EXPOSING or above_head in HAZARD_BLOCKS or above_head in FALLING_BLOCKS:
+                return False
+            try:
+                self.ctl.jump()
+                self._selected_tool = None
+                self.ctl.place(bx, by, bz, item=build)
+                self._pillar_stack.append((bx, by, bz))
+                self.log(f"Pillared up at ({bx}, {by}, {bz}) with {build}")
+            except CtlError:
+                return False
+        return False
+
+    def try_descend_pillar(self) -> None:
+        """Safely mine down blocks placed by try_pillar_up so the player isn't stranded."""
+        while self._pillar_stack and not self.stop_event.is_set() and not self._watchdog_alert.is_set():
+            px, py, pz = self._pillar_stack.pop()
+            try:
+                self._reselect_active_tool()
+                self.ctl.break_block(px, py, pz)
+            except CtlError:
+                break
+
+    def try_parkour_toward(self, target: tuple[int, int, int]) -> bool:
+        """Sprint-jump across a 1..max_parkour_gap block gap toward target."""
+        mov = self.preset.get("movement", {})
+        if not mov.get("auto_parkour", True):
+            return False
+        max_gap = max(1, min(3, int(mov.get("max_parkour_gap", 3))))
+        tx, _ty, tz = target
+        hp, food, (px, py, pz) = extract_player_stats(self.ctl.state())
+        if not self.should_sprint_jump(food, hp):
+            return False
+        ix, iy, iz = floor_pos(px, py, pz)
+        if self.ctl.block(ix, iy + 2, iz) not in NON_SOLID_EXPOSING:
+            return False
+        dx = tx - ix
+        dz = tz - iz
+        if abs(dx) >= abs(dz):
+            step_x, step_z = (1 if dx > 0 else -1), 0
+        else:
+            step_x, step_z = 0, (1 if dz > 0 else -1)
+
+        # Confirm immediate step has a gap
+        if self.ctl.block(ix + step_x, iy - 1, iz + step_z) not in NON_SOLID_EXPOSING:
+            return False
+
+        for gap in range(1, max_gap + 1):
+            lx = ix + step_x * (gap + 1)
+            lz = iz + step_z * (gap + 1)
+            floor = self.ctl.block(lx, iy - 1, lz)
+            head1 = self.ctl.block(lx, iy, lz)
+            head2 = self.ctl.block(lx, iy + 1, lz)
+            if (
+                floor not in NON_SOLID_EXPOSING
+                and floor not in HAZARD_BLOCKS
+                and head1 in NON_SOLID_EXPOSING
+                and head2 in NON_SOLID_EXPOSING
+            ):
+                try:
+                    self.ctl.look_at(lx + 0.5, iy + 1.0, lz + 0.5)
+                    self.ctl.move("forward", 0.5 + 0.2 * gap, sprint=True, jump=True)
+                    self.log(f"Parkour jumped {gap}-block gap to ({lx}, {iy}, {lz})")
+                    return True
+                except CtlError:
+                    return False
+        return False
+
+    def is_mature_crop(self, x: int, y: int, z: int, bname: str) -> bool:
+        """Return True if bname is not an age-gated crop or has reached its max growth age."""
+        clean = strip_mc_prefix(bname)
+        if clean in STEM_HARVEST_BLOCKS:
+            # Leave the bottom root block planted for sugar_cane, bamboo, and cactus
+            return self.ctl.block(x, y - 1, z) == clean
+        max_age = CROP_MAX_AGE.get(clean)
+        if max_age is None:
+            return True
+        if not self.preset.get("farming", {}).get("mature_crops_only", True):
+            return True
+        _, state = self.ctl.block_state(x, y, z)
+        return f"age={max_age}" in state
+
+    def try_replant(self, tx: int, ty: int, tz: int, bname: str) -> None:
+        """Replant sapling or crop at (tx, ty, tz) after breaking & collecting drops."""
+        clean = strip_mc_prefix(bname)
+        farming = self.preset.get("farming", {})
+        inv = self.ctl.inventory()
+        hotbar_items = {s["item"] for s in extract_inventory_slots(inv) if 0 <= s["slot"] <= 8}
+
+        # Step back 1 block if standing inside the target column so replanting succeeds
+        _, _, (px, py, pz) = extract_player_stats(self.ctl.state())
+        ix, iy, iz = floor_pos(px, py, pz)
+        if ix == tx and iz == tz and iy in (ty, ty - 1):
+            for ox, oz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, nz = tx + ox, tz + oz
+                try:
+                    if (
+                        self.ctl.block(nx, iy - 1, nz) not in NON_SOLID_EXPOSING
+                        and self.ctl.block(nx, iy, nz) in NON_SOLID_EXPOSING
+                        and self.ctl.block(nx, iy + 1, nz) in NON_SOLID_EXPOSING
+                    ):
+                        self.ctl.goto(nx, iy, nz, near=0.6)
+                        break
+                except CtlError:
+                    continue
+            _, _, (px, py, pz) = extract_player_stats(self.ctl.state())
+            ix, iy, iz = floor_pos(px, py, pz)
+            if ix == tx and iz == tz and iy in (ty, ty - 1):
+                return
+
+        if self.ctl.block(tx, ty, tz) not in NON_SOLID_EXPOSING:
+            return
+        soil = self.ctl.block(tx, ty - 1, tz)
+
+        item_to_plant: str | None = None
+        if clean in LOG_TO_SAPLING and farming.get("replant_saplings", True):
+            if soil in SAPLING_SOILS:
+                preferred = LOG_TO_SAPLING[clean]
+                candidates = [preferred] + [s for s in LOG_TO_SAPLING.values() if s != preferred]
+                item_to_plant = self.ensure_item_in_hotbar(candidates, inv)
+        elif clean in CROP_TO_SEED and farming.get("replant_crops", True):
+            needed_soil = "soul_sand" if clean == "nether_wart" else "farmland"
+            if soil == needed_soil:
+                item_to_plant = self.ensure_item_in_hotbar([CROP_TO_SEED[clean]], inv)
+
+        if item_to_plant:
+            try:
+                self.ctl.place(tx, ty, tz, item=item_to_plant)
+                self._selected_tool = None
+                self.log(f"Replanted {item_to_plant} at ({tx}, {ty}, {tz})")
+            except CtlError:
+                pass
+
+    def verify_tree_and_height(self, x: int, y: int, z: int, bname: str) -> list[tuple[int, int, int, str]]:
+        """Verify a log belongs to a real tree (tall, 2x2, or deformed/branching) and return logs bottom-up."""
+        clean = strip_mc_prefix(bname)
+        visited: set[tuple[int, int, int]] = {(x, y, z)}
+        queue: list[tuple[int, int, int]] = [(x, y, z)]
+        logs: list[tuple[int, int, int]] = []
+        cache: dict[tuple[int, int, int], str] = {(x, y, z): clean}
+
+        def _blk(bx: int, by: int, bz: int) -> str:
+            pos = (bx, by, bz)
+            if pos not in cache:
+                cache[pos] = self.ctl.block(bx, by, bz)
+            return cache[pos]
+
+        # 26-connected 3D BFS handles 2x2 trunks (dark oak/giant spruce) and crooked/branching trees (acacia/large oak)
+        while queue and len(logs) < 64:
+            cx, cy, cz = queue.pop(0)
+            logs.append((cx, cy, cz))
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    for dz in (-1, 0, 1):
+                        if dx == 0 and dy == 0 and dz == 0:
+                            continue
+                        nx, ny, nz = cx + dx, cy + dy, cz + dz
+                        if (nx, ny, nz) in visited:
+                            continue
+                        if abs(nx - x) > 5 or abs(nz - z) > 5 or ny < y - 10 or ny > y + 24:
+                            continue
+                        if _blk(nx, ny, nz) == clean:
+                            visited.add((nx, ny, nz))
+                            queue.append((nx, ny, nz))
+
+        base_y = min(ly for _, ly, _ in logs)
+        top_y = max(ly for _, ly, _ in logs)
+        height = top_y - base_y + 1
+
+        # Check for canopy leaves near the upper logs (top 3 Y-levels of the connected cluster)
+        upper_logs = [pos for pos in logs if pos[1] >= top_y - 2]
+        has_leaves = False
+        for lx, ly, lz in upper_logs:
+            for cy in (ly + 1, ly):
+                for dx, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+                    if dx == 0 and dz == 0 and cy == ly:
+                        continue
+                    nb = _blk(lx + dx, cy, lz + dz)
+                    if (
+                        nb.endswith("_leaves")
+                        or nb in {"azalea_leaves", "flowering_azalea_leaves", "nether_wart_block", "warped_wart_block", "shroomlight"}
+                    ):
+                        has_leaves = True
+                        break
+                if has_leaves:
+                    break
+            if has_leaves:
+                break
+
+        if not has_leaves:
+            self.log(f"Skipping non-tree log at ({x}, {base_y}..{top_y}, {z}) (no canopy leaves)")
+            return []
+        self.log(f"Verified tree at ({x}, {z}): {len(logs)} log(s), height {height} (y={base_y}..{top_y})")
+        logs.sort(key=lambda pos: (pos[1], (pos[0] - x) ** 2 + (pos[2] - z) ** 2, pos[0], pos[2]))
+        return [(lx, ly, lz, clean) for lx, ly, lz in logs]
+
+    def find_best_targets(self, px: float, py: float, pz: float, limit: int | None = 12) -> list[tuple[int, int, int, str]]:
+        radius = int(self.preset["radius"])
+        y_min = int(self.preset["y_min"])
+        y_max = int(self.preset["y_max"])
+        mode = self.preset["mode"]
+        raw_candidates: list[tuple[tuple[Any, ...], int, int, int, str]] = []
+
+        for block_name in self.preset["blocks"]:
+            for x, y, z, bname in self.ctl.find_block(block_name, radius):
+                if (x, y, z) in self.visited_failed:
+                    continue
+                if y < y_min or y > y_max:
+                    continue
+                horiz2 = (x + 0.5 - px) ** 2 + (z + 0.5 - pz) ** 2
+                dist2 = horiz2 + (y + 0.5 - py) ** 2
+                # Chop tree logs bottom-up within nearby trunk clusters
+                if strip_mc_prefix(bname).endswith("_log"):
+                    sort_key: tuple[Any, ...] = (int(horiz2 // 16), y, dist2)
+                else:
+                    sort_key = (0, dist2, y)
+                raw_candidates.append((sort_key, x, y, z, bname))
+
+        # Sort BEFORE expensive per-block checks (is_exposed / is_mature_crop) and stop early once limit is reached
+        raw_candidates.sort(key=lambda item: item[0])
+        block_cache: dict[tuple[int, int, int], str] = {}
+        results: list[tuple[int, int, int, str]] = []
+        for _, x, y, z, bname in raw_candidates:
+            if not self.is_mature_crop(x, y, z, bname):
+                continue
+            if mode == "exposed_only" and not self.is_exposed(x, y, z, cache=block_cache):
+                continue
+            results.append((x, y, z, bname))
+            if limit is not None and len(results) >= limit:
+                break
+        return results
+
+    def clear_obstructing_leaf(self, tx: int, ty: int, tz: int) -> bool:
+        """Break a leaf/soft block blocking line-of-sight, head-height path, or adjacent to (tx, ty, tz)."""
+        soft_blocks = {
+            "vine",
+            "snow",
+            "azalea_leaves",
+            "flowering_azalea_leaves",
+            "short_grass",
+            "tall_grass",
+            "fern",
+            "large_fern",
+            "pale_hanging_moss",
+            "cobweb",
+            "leaf_litter",
+            "cave_vines",
+            "cave_vines_plant",
+            "twisting_vines",
+            "weeping_vines",
+        }
+
+        def _is_soft(name: str) -> bool:
+            return name.endswith("_leaves") or name in soft_blocks
+
+        # 1. Crosshair line-of-sight at target center and head-height above target
+        for aim_y in (ty + 0.5, ty + 1.5):
+            try:
+                self.ctl.look_at(tx + 0.5, aim_y, tz + 0.5)
+                hit = self.ctl.looking_at()
+                if isinstance(hit, (tuple, list)) and len(hit) == 4:
+                    hx, hy, hz, hblk = hit
+                    if (hx, hy, hz) != (tx, ty, tz) and _is_soft(str(hblk)):
+                        self.ctl.break_block(hx, hy, hz)
+                        self.log(f"Cleared obstructing {hblk} in line-of-sight at ({hx}, {hy}, {hz})")
+                        return True
+            except CtlError:
+                pass
+
+        # 2. Head-height / feet-height soft blocks along the step from player toward target
+        try:
+            _, _, (px, py, pz) = extract_player_stats(self.ctl.state())
+            ix, iy, iz = floor_pos(px, py, pz)
+            step_x = 1 if tx > ix else -1 if tx < ix else 0
+            step_z = 1 if tz > iz else -1 if tz < iz else 0
+            for step in (1, 2):
+                cx, cz = ix + step_x * step, iz + step_z * step
+                for cy in (iy + 1, iy + 2, iy):
+                    if (cx, cy, cz) == (tx, ty, tz):
+                        continue
+                    blk = self.ctl.block(cx, cy, cz)
+                    if _is_soft(blk):
+                        try:
+                            self.ctl.break_block(cx, cy, cz)
+                            self.log(f"Cleared path {blk} at ({cx}, {cy}, {cz})")
+                            return True
+                        except CtlError:
+                            continue
+        except CtlError:
+            pass
+
+        # 3. Adjacent blocks directly around target (tx, ty, tz) within player reach (<= 4.5)
+        eye: tuple[float, float, float] | None = None
+        try:
+            st = self.ctl.state()
+            src = st.get("player") if isinstance(st.get("player"), dict) else st
+            if isinstance(src, dict) and any(k in src for k in ("position", "pos", "block_pos")):
+                _, _, (px, py, pz) = extract_player_stats(st)
+                eye = (px, py + 1.62, pz)
+        except Exception:
+            eye = None
+        for dx, dy, dz in ((0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0)):
+            nx, ny, nz = tx + dx, ty + dy, tz + dz
+            if eye is not None and math.dist(eye, (nx + 0.5, ny + 0.5, nz + 0.5)) > 4.5:
+                continue
+            try:
+                blk = self.ctl.block(nx, ny, nz)
+            except CtlError:
+                return False
+            if _is_soft(blk):
+                try:
+                    self.ctl.break_block(nx, ny, nz)
+                    self.log(f"Cleared obstructing {blk} at ({nx}, {ny}, {nz})")
+                    return True
+                except CtlError:
+                    continue
+        return False
+
+    def select_best_tool_for_block(self, block_name: str, inv: dict[str, Any] | None = None) -> str | None:
+        """Baritone ToolSet-style selector: pick the best hotbar/bag tool for a specific block."""
+        clean = strip_mc_prefix(block_name)
+        if clean in SHOVEL_BLOCKS:
+            wanted_type = "shovel"
+        elif clean.endswith(("_log", "_wood", "_planks", "_stem", "_hyphae", "_fence", "_fence_gate", "_door", "_trapdoor")):
+            wanted_type = "axe"
+        elif clean == "cobweb":
+            wanted_type = "sword"
+        elif clean.endswith(("_leaves", "_wool")) or clean in {"vine", "pale_hanging_moss"}:
+            # Prefer shears if available in hotbar; don't waste pickaxe/axe durability on leaves
+            try:
+                slots = extract_inventory_slots(inv or self.ctl.inventory())
+                if any(s["item"] == "shears" and 0 <= s["slot"] <= 8 for s in slots):
+                    if self._selected_tool != "shears":
+                        self.ctl.select("shears")
+                        self._selected_tool = "shears"
+                    return "shears"
+            except Exception:
+                pass
+            return None
+        else:
+            wanted_type = self.preset.get("tool_type", "pickaxe")
+
+        if wanted_type == "any":
+            return None
+        tiers = TOOL_TIERS.get(wanted_type, [])
+        if not tiers:
+            return None
+        # Only pull from hotbar/bag without triggering full chest resupply for incidental blocks
+        try:
+            tool = self.ensure_item_in_hotbar(tiers, inv)
+        except Exception:
+            tool = None
+        if not tool and wanted_type != self.preset.get("tool_type", "pickaxe"):
+            # Craft incidental tool only when cost-benefit makes sense (e.g. >=8 dirt/gravel or >=4 logs)
+            if self.should_craft_tool(wanted_type, remaining_blocks=1):
+                crafted = self.resupply_missing_tool(wanted_type)
+                if crafted:
+                    tool = crafted
+            if not tool:
+                fallback_type = self.preset.get("tool_type", "pickaxe")
+                if fallback_type != "any":
+                    try:
+                        tool = self.ensure_item_in_hotbar(TOOL_TIERS.get(fallback_type, []), inv)
+                    except Exception:
+                        tool = None
+        if tool and tool != self._selected_tool:
+            try:
+                self.ctl.select(tool)
+                self._selected_tool = tool
+            except CtlError:
+                pass
+        return tool
+
+    def is_safe_to_break(self, tx: int, ty: int, tz: int, player_pos: tuple[int, int, int] | None = None) -> bool:
+        """Baritone avoidBreaking-style check: avoid breaking support under feet or releasing ceiling lava."""
+        try:
+            if player_pos is None:
+                _, _, (px, py, pz) = extract_player_stats(self.ctl.state())
+                ix, iy, iz = floor_pos(px, py, pz)
+            else:
+                ix, iy, iz = player_pos
+            # Don't break the block directly supporting the player if there is a drop/hazard below it
+            if (tx, ty, tz) == (ix, iy - 1, iz):
+                below = self.ctl.block(tx, ty - 1, tz)
+                if below in NON_SOLID_EXPOSING or below in HAZARD_BLOCKS:
+                    return False
+            if self.preset["safety"].get("avoid_lava", True):
+                above = self.ctl.block(tx, ty + 1, tz)
+                if above in HAZARD_BLOCKS:
+                    return False
+                if above in FALLING_BLOCKS and self.ctl.block(tx, ty + 2, tz) in HAZARD_BLOCKS:
+                    return False
+        except Exception:
+            pass
+        return True
+
+    def smooth_look_at(self, tx: float, ty: float, tz: float, state: dict[str, Any] | None = None) -> None:
+        """Interpolate yaw/pitch in small steps toward (tx, ty, tz) for human-like camera motion."""
+        if not self.preset.get("movement", {}).get("human_movement", True):
+            return
+        try:
+            st = state or self.ctl.state()
+            src = st.get("player") if isinstance(st.get("player"), dict) else st
+            cur_yaw = src.get("yaw")
+            cur_pitch = src.get("pitch")
+            if cur_yaw is None or cur_pitch is None:
+                return
+            _, _, (px, py, pz) = extract_player_stats(st)
+            dx = tx - px
+            dy = ty - (py + 1.62)
+            dz = tz - pz
+            horiz = math.hypot(dx, dz) or 1e-6
+            target_yaw = math.degrees(math.atan2(-dx, dz))
+            target_pitch = max(-90.0, min(90.0, -math.degrees(math.atan2(dy, horiz))))
+            dyaw = ((target_yaw - float(cur_yaw) + 180.0) % 360.0) - 180.0
+            dpitch = target_pitch - float(cur_pitch)
+            if abs(dyaw) < 2.0 and abs(dpitch) < 2.0:
+                return
+            for frac in (0.3, 0.65, 1.0):
+                if self.stop_event.is_set():
+                    return
+                self.ctl.look(float(cur_yaw) + dyaw * frac, float(cur_pitch) + dpitch * frac)
+                time.sleep(0.025)
+        except Exception:
+            pass
+
+    def _record_break_stat(self, block_name: str, tool_name: str, res: dict[str, Any]) -> None:
+        """Record per-world break ticks and drop success so future runs know when a tool is worth crafting."""
+        if not isinstance(res, dict) or not block_name:
+            return
+        ticks = res.get("ticks")
+        if ticks is None:
+            return
+        wdata = self._world_memory.setdefault(self._world_key, {})
+        stats = wdata.setdefault("break_stats", {})
+        key = f"{strip_mc_prefix(block_name)}:{strip_mc_prefix(tool_name or 'fist')}"
+        entry = stats.get(key, {"avg_ticks": float(ticks), "samples": 0, "got_drop": True})
+        n = int(entry.get("samples", 0))
+        avg = (float(entry.get("avg_ticks", ticks)) * n + float(ticks)) / (n + 1)
+        got_drop = bool(res.get("drops") or res.get("picked_up"))
+        stats[key] = {"avg_ticks": round(avg, 1), "samples": n + 1, "got_drop": got_drop}
+
+    def _record_station(self, kind: str, x: int, y: int, z: int) -> None:
+        wdata = self._world_memory.setdefault(self._world_key, {})
+        stations = wdata.setdefault("stations", {})
+        stations[kind] = [x, y, z]
+
+    def safe_break_block(
+        self,
+        tx: int,
+        ty: int,
+        tz: int,
+        block_name: str | None = None,
+        player_pos: tuple[int, int, int] | None = None,
+    ) -> bool:
+        """Break (tx, ty, tz), picking best tool for the block and clearing obstructing leaves if needed."""
+        if not self.is_safe_to_break(tx, ty, tz, player_pos=player_pos):
+            self.log(f"avoidBreaking: unsafe to break ({tx}, {ty}, {tz})")
+            return False
+        if block_name:
+            self.select_best_tool_for_block(block_name)
+        try:
+            res = self.ctl.break_block(tx, ty, tz)
+            self._last_break_res = res if isinstance(res, dict) else {}
+            if block_name:
+                self._record_break_stat(block_name, self._selected_tool or "fist", self._last_break_res)
+            self._chunk_block_cache.pop((tx, ty, tz), None)
+            return True
+        except CtlError as err:
+            msg = str(err).lower()
+            if "no face" in msg or "visible" in msg:
+                last_err: CtlError = err
+                for _ in range(4):
+                    if self.stop_event.is_set():
+                        break
+                    cleared = self.clear_obstructing_leaf(tx, ty, tz)
+                    if not cleared and self.preset.get("mode") == "xray_tunnel":
+                        # In xray_tunnel mode, clear the solid stone/block occluding the buried target
+                        try:
+                            self.ctl.look_at(tx + 0.5, ty + 0.5, tz + 0.5)
+                            hit = self.ctl.looking_at()
+                            if isinstance(hit, (tuple, list)) and len(hit) == 4:
+                                hx, hy, hz, hblk = hit
+                                if (hx, hy, hz) != (tx, ty, tz) and hblk not in HAZARD_BLOCKS and hblk != "bedrock":
+                                    if self.is_safe_to_break(hx, hy, hz, player_pos=player_pos):
+                                        self.select_best_tool_for_block(str(hblk))
+                                        self.ctl.break_block(hx, hy, hz)
+                                        self._chunk_block_cache.pop((hx, hy, hz), None)
+                                        cleared = True
+                        except CtlError:
+                            pass
+                    if not cleared:
+                        break
+                    if block_name:
+                        self.select_best_tool_for_block(block_name)
+                    try:
+                        res = self.ctl.break_block(tx, ty, tz)
+                        self._last_break_res = res if isinstance(res, dict) else {}
+                        if block_name:
+                            self._record_break_stat(block_name, self._selected_tool or "fist", self._last_break_res)
+                        self._chunk_block_cache.pop((tx, ty, tz), None)
+                        return True
+                    except CtlError as retry_err:
+                        last_err = retry_err
+                self.log(f"Skipping ({tx}, {ty}, {tz}): {last_err}")
+                return False
+            self.log(f"Skipping ({tx}, {ty}, {tz}): {err}")
+            return False
+
+    def _reselect_active_tool(self) -> None:
+        """Ensure the configured mining tool is selected (e.g. after placing blocks or eating)."""
+        if self.preset.get("tool_type", "pickaxe") == "any":
+            return
+        try:
+            tool = self.pick_tool_in_hotbar(self.ctl.inventory())
+            if tool:
+                self.ctl.select(tool)
+        except CtlError:
+            pass
+
+    def step_tunnel_toward(self, target: tuple[int, int, int]) -> bool:
+        """Advance toward a buried block by breaking blocking stone along the line."""
+        tx, ty, tz = target
+        avoid_lava = bool(self.preset["safety"].get("avoid_lava", True))
+        sprint = bool(self.preset.get("movement", {}).get("auto_sprint", True))
+        try:
+            _, _, (spx, spy, spz) = extract_player_stats(self.ctl.state())
+            six, siy, siz = floor_pos(spx, spy, spz)
+            max_steps = max(24, abs(tx - six) + abs(ty - siy) + abs(tz - siz) + 12)
+        except Exception:
+            max_steps = 36
+        for _ in range(max_steps):
+            if self.stop_event.is_set() or self._watchdog_alert.is_set():
+                return False
+            _, _, (px, py, pz) = extract_player_stats(self.ctl.state())
+            ix, iy, iz = floor_pos(px, py, pz)
+            dx = tx - ix
+            dy = ty - iy
+            dz = tz - iz
+            if abs(dx) <= 1 and abs(dy) <= 1 and abs(dz) <= 1:
+                return True
+
+            # Tunnel cardinally (1 axis at a time) so solid diagonal corners never block the player's hitbox
+            if abs(dx) >= abs(dz) and dx != 0:
+                step_x = ix + (1 if dx > 0 else -1)
+                step_z = iz
+            elif dz != 0:
+                step_x = ix
+                step_z = iz + (1 if dz > 0 else -1)
+            else:
+                step_x, step_z = ix, iz
+
+            step_y = iy + (1 if dy > 1 else -1 if dy < -1 else 0)
+
+            # Check ceiling above tunnel for falling blocks or lava
+            ceil_y = max(step_y + 2, iy + 2)
+            ceil_blk = self._get_block_cached(step_x, ceil_y, step_z)
+            if avoid_lava and (ceil_blk in HAZARD_BLOCKS or (ceil_blk in FALLING_BLOCKS and self._get_block_cached(step_x, ceil_y + 1, step_z) in HAZARD_BLOCKS)):
+                self.log(f"Ceiling hazard ({ceil_blk}) at ({step_x}, {ceil_y}, {step_z}); skipping target")
+                return False
+
+            # When stepping up or down, clear 3 blocks vertically so the player's head never hits the ceiling
+            if step_y < iy:
+                y_levels = sorted({iy + 1, step_y + 1, step_y}, reverse=True)
+            elif step_y > iy:
+                y_levels = sorted({step_y + 1, step_y, iy + 1, iy + 2}, reverse=True)
+                # Clear head space above current tile before stepping up
+                above_cur = self._get_block_cached(ix, iy + 2, iz)
+                if above_cur not in NON_SOLID_EXPOSING and above_cur != "bedrock":
+                    self.select_best_tool_for_block(above_cur)
+                    try:
+                        self.ctl.break_block(ix, iy + 2, iz)
+                        self._chunk_block_cache.pop((ix, iy + 2, iz), None)
+                    except CtlError:
+                        return False
+            else:
+                y_levels = [step_y + 1, step_y]
+            for by in y_levels:
+                blk = self.ctl.block(step_x, by, step_z)
+                if blk in HAZARD_BLOCKS or (avoid_lava and self.has_adjacent_lava(step_x, by, step_z)):
+                    if not self.try_plug_adjacent_liquids(step_x, by, step_z):
+                        self.log(f"Lava hazard near ({step_x}, {by}, {step_z}); skipping target")
+                        return False
+                if blk not in NON_SOLID_EXPOSING and blk != "bedrock":
+                    self.select_best_tool_for_block(blk)
+                    try:
+                        self.ctl.break_block(step_x, by, step_z)
+                        self._chunk_block_cache.pop((step_x, by, step_z), None)
+                    except CtlError:
+                        return False
+
+            if step_x == ix and step_z == iz and step_y > iy:
+                # Directly below target column: pillar up 1 block safely
+                build = self.pick_build_block_in_hotbar()
+                if not build:
+                    return False
+                try:
+                    self.ctl.jump()
+                    self._selected_tool = None
+                    self.ctl.place(ix, iy, iz, item=build)
+                    self._chunk_block_cache.pop((ix, iy, iz), None)
+                    continue
+                except CtlError:
+                    return False
+
+            if not self.try_bridge_step(step_x, step_y, step_z):
+                # If stepping up into air failed to bridge, try stepping horizontally at iy first
+                if step_y > iy and self.try_bridge_step(step_x, iy, step_z):
+                    step_y = iy
+                else:
+                    self.log(f"Cannot bridge gap at ({step_x}, {step_y - 1}, {step_z})")
+                    return False
+
+            try:
+                self.ctl.goto(step_x, step_y, step_z, near=1.2, sprint=sprint)
+            except CtlError:
+                return False
+        return False
+
+    def run_post_actions(self) -> None:
+        post = self.preset.get("post_actions", {})
+        cmd = (post.get("run_command") or "").strip()
+        if cmd:
+            self.log(f"Running post-command: {cmd}")
+            self.ctl.command(cmd)
+            time.sleep(0.5)
+
+        goto_coords = post.get("goto_coords")
+        if goto_coords:
+            gx, gy, gz = goto_coords
+            sprint = bool(self.preset.get("movement", {}).get("auto_sprint", True))
+            self.log(f"Walking to post-coords ({gx}, {gy}, {gz})")
+            self.goto_with_reroute(gx, gy, gz, near=1.5, sprint=sprint)
+
+        chest_coords = post.get("chest_coords")
+        if chest_coords:
+            cx, cy, cz = chest_coords
+            self.log(f"Depositing mined items into chest at ({cx}, {cy}, {cz})")
+            if not self.goto_with_reroute(cx, cy, cz, near=2.5, sprint=True):
+                self.log(f"Could not reach chest at ({cx}, {cy}, {cz}); keeping items.")
+                return
+            self.ctl.interact(cx, cy, cz)
+            time.sleep(0.4)
+            try:
+                moved = self.deposit_matching_slots(self.ctl.menu())
+                self.log(f"Deposited {moved} stack(s) into chest" if moved else "Nothing matching to deposit")
+            finally:
+                try:
+                    self.ctl.close_screen()
+                except CtlError:
+                    pass
+
+    def deposit_matching_slots(self, menu: dict[str, Any]) -> int:
+        """Shift-click gathered items from player slots (0-35) into the open container (300+)."""
+        target_keywords = {strip_mc_prefix(b).replace("deepslate_", "").replace("_ore", "") for b in self.preset["blocks"]}
+        # Ores drop raw_* / gems rather than the ore block itself
+        target_keywords |= {f"raw_{k}" for k in target_keywords}
+        moved = 0
+        for entry in menu.get("slots") or []:
+            if not isinstance(entry, dict):
+                continue
+            slot_id = entry.get("slot")
+            stack = entry.get("stack") if isinstance(entry.get("stack"), dict) else entry
+            item = strip_mc_prefix(str(stack.get("item") or stack.get("id") or ""))
+            if slot_id is None or not item or int(slot_id) >= 36:
+                continue
+            if any(k in item for k in target_keywords):
+                try:
+                    self.ctl.click_slot(int(slot_id), shift=True)
+                    moved += 1
+                except CtlError as err:
+                    self.log(f"Deposit of {item} from slot {slot_id} failed: {err}")
+        return moved
+
+    def handle_death_recovery(self, death_cfg: dict[str, Any], death_pos: tuple[int, int, int, str] | None) -> bool:
+        self.update_status("Death Recovery", 0.0, 0)
+        return run_death_recovery(self.ctl, death_cfg, death_pos, log_cb=self.log)
+
+    def try_open_blocking_doors(self, px: float, py: float, pz: float, tx: int, ty: int, tz: int) -> bool:
+        """Open closed doors, trapdoors, or fence gates along the path to target."""
+        ix, iy, iz = floor_pos(px, py, pz)
+        dx = 1 if tx > ix else -1 if tx < ix else 0
+        dz = 1 if tz > iz else -1 if tz < iz else 0
+        opened = False
+        for step in (1, 2, 3):
+            cx, cz = ix + dx * step, iz + dz * step
+            for cy in (iy, iy + 1):
+                blk = self.ctl.block(cx, cy, cz)
+                if blk.endswith(("_door", "_trapdoor", "_fence_gate")):
+                    try:
+                        self.ctl.interact(cx, cy, cz)
+                        self.log(f"Opened {blk} at ({cx}, {cy}, {cz})")
+                        opened = True
+                    except CtlError:
+                        pass
+        return opened
+
+    def goto_with_reroute(self, tx: int, ty: int, tz: int, near: float = 2.2, sprint: bool = True) -> bool:
+        """Navigate to (tx, ty, tz) with door-opening, alternate offsets, parkour, and tunnel fallbacks."""
+        try:
+            self.ctl.goto(tx, ty, tz, near=near, sprint=sprint)
+            return True
+        except CtlError:
+            pass
+
+        # If target is elevated (e.g. upper tree log), walk under/beside its column at ground level first
+        try:
+            _, _, (px, py, pz) = extract_player_stats(self.ctl.state())
+            ix, iy, iz = floor_pos(px, py, pz)
+            if ty > iy + 1 and math.hypot(tx + 0.5 - px, tz + 0.5 - pz) > 2.0:
+                try:
+                    self.ctl.goto(tx, iy, tz, near=1.5, sprint=sprint)
+                    return True
+                except CtlError:
+                    for ox, oz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        ax, az = tx + ox, tz + oz
+                        try:
+                            if (
+                                self.ctl.block(ax, iy - 1, az) not in NON_SOLID_EXPOSING
+                                and self.ctl.block(ax, iy, az) in NON_SOLID_EXPOSING
+                            ):
+                                self.ctl.goto(ax, iy, az, near=1.2, sprint=sprint)
+                                return True
+                        except CtlError:
+                            continue
+        except CtlError:
+            pass
+
+        try:
+            _, _, (px, py, pz) = extract_player_stats(self.ctl.state())
+            if self.try_open_blocking_doors(px, py, pz, tx, ty, tz):
+                try:
+                    self.ctl.goto(tx, ty, tz, near=near, sprint=sprint)
+                    return True
+                except CtlError:
+                    pass
+        except CtlError:
+            pass
+
+        # If leaves/vines/grass block the path to target, clear them and retry
+        for _ in range(2):
+            if not self.clear_obstructing_leaf(tx, ty, tz):
+                break
+            try:
+                self.ctl.goto(tx, ty, tz, near=near, sprint=sprint)
+                return True
+            except CtlError:
+                pass
+
+        # If already within mining reach AND crosshair has direct line-of-sight, mine from here
+        try:
+            _, _, (px, py, pz) = extract_player_stats(self.ctl.state())
+            if math.dist((px, py + 1.62, pz), (tx + 0.5, ty + 0.5, tz + 0.5)) <= 4.4:
+                self.ctl.look_at(tx + 0.5, ty + 0.5, tz + 0.5)
+                hit = self.ctl.looking_at()
+                if isinstance(hit, (tuple, list)) and len(hit) >= 3 and (hit[0], hit[1], hit[2]) == (tx, ty, tz):
+                    return True
+        except CtlError:
+            return False
+
+        # Alternate adjacent standable offsets (helps around stairs, trapdoors, ledges)
+        for ox, oy, oz in ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)):
+            if self.stop_event.is_set():
+                return False
+            ax, ay, az = tx + ox, ty + oy, tz + oz
+            try:
+                floor = self.ctl.block(ax, ay - 1, az)
+                head = self.ctl.block(ax, ay + 1, az)
+            except CtlError:
+                return False
+            if floor not in NON_SOLID_EXPOSING and floor not in HAZARD_BLOCKS and head in NON_SOLID_EXPOSING:
+                try:
+                    self.ctl.goto(ax, ay, az, near=1.5, sprint=sprint)
+                    return True
+                except CtlError:
+                    continue
+
+        if self.try_parkour_toward((tx, ty, tz)):
+            try:
+                self.ctl.goto(tx, ty, tz, near=near, sprint=sprint)
+                return True
+            except CtlError:
+                pass
+
+        if self.preset["mode"] == "xray_tunnel":
+            self.update_status("Tunneling", 20.0, 20, (tx, ty, tz))
+            return self.step_tunnel_toward((tx, ty, tz))
+        return False
+
+    def scan_chests_for_items(self, wanted: list[str], radius: int = 24) -> bool:
+        """Scan nearby chests/barrels and shift-click any wanted items into inventory."""
+        wanted_set = {strip_mc_prefix(w) for w in wanted}
+        found_any = False
+        for container in ("chest", "trapped_chest", "barrel", "copper_chest"):
+            try:
+                locs = self.ctl.find_block(container, radius)
+            except CtlError:
+                continue
+            for cx, cy, cz, _ in locs[:6]:
+                if not self.goto_with_reroute(cx, cy, cz, near=2.5, sprint=True):
+                    continue
+                try:
+                    self.ctl.interact(cx, cy, cz)
+                    time.sleep(0.25)
+                    scr = self.ctl.screen()
+                    slots = scr.get("slots") or self.ctl.menu().get("slots") or []
+                    for entry in slots:
+                        if not isinstance(entry, dict):
+                            continue
+                        sid = entry.get("slot")
+                        item = strip_mc_prefix(str(entry.get("item") or entry.get("id") or ""))
+                        # Container slots are 300+ (or <27/is_player=False)
+                        is_container = sid is not None and (int(sid) >= 300 or entry.get("is_player") is False)
+                        if is_container and item in wanted_set:
+                            self.ctl.click_slot(int(sid), shift=True)
+                            self.log(f"Took {item} from {container} at ({cx}, {cy}, {cz})")
+                            found_any = True
+                    self.ctl.close_screen()
+                    if found_any:
+                        return True
+                except CtlError:
+                    try:
+                        self.ctl.close_screen()
+                    except CtlError:
+                        pass
+        return found_any
+
+    def _find_inv_slot(self, item_names: list[str]) -> tuple[int, str] | None:
+        inv = self.ctl.inventory()
+        slots = extract_inventory_slots(inv)
+        for name in item_names:
+            clean = strip_mc_prefix(name)
+            for s in slots:
+                if s["item"] == clean and 0 <= s["slot"] <= 35:
+                    return int(s["slot"]), clean
+        return None
+
+    def try_smelt_ingots(self, raw_item: str, output_item: str, needed: int = 3) -> bool:
+        """Smelt raw_item into output_item using a nearby furnace/blast_furnace."""
+        fuels = ["coal", "charcoal", "oak_planks", "birch_planks", "spruce_planks", "oak_log", "blaze_rod"]
+        if not self._find_inv_slot([raw_item]) or not self._find_inv_slot(fuels):
+            return False
+        for station in ("blast_furnace", "furnace"):
+            try:
+                locs = self.ctl.find_block(station, 24)
+            except CtlError:
+                continue
+            for fx, fy, fz, _ in locs[:3]:
+                if not self.goto_with_reroute(fx, fy, fz, near=2.5, sprint=True):
+                    continue
+                try:
+                    self.ctl.interact(fx, fy, fz)
+                    for _ in range(10):
+                        time.sleep(0.1)
+                        if self.ctl.screen().get("screen") == "container":
+                            break
+                    raw_hit = self._find_inv_slot([raw_item])
+                    fuel_hit = self._find_inv_slot(fuels)
+                    if not raw_hit or not fuel_hit:
+                        self.ctl.close_screen()
+                        return False
+                    # Furnace container slots in Horizon: 300=input, 301=fuel, 302=output
+                    for _ in range(needed):
+                        self.ctl.click_slot(raw_hit[0])
+                        self.ctl.click_slot(300, right=True)
+                        self.ctl.click_slot(raw_hit[0])
+                    self.ctl.click_slot(fuel_hit[0])
+                    self.ctl.click_slot(301, right=True)
+                    self.ctl.click_slot(fuel_hit[0])
+                    self.log(f"Smelting {raw_item} in {station} at ({fx}, {fy}, {fz})...")
+                    for _ in range(36):
+                        if self.stop_event.is_set() or self._watchdog_alert.is_set():
+                            self.ctl.close_screen()
+                            return False
+                        time.sleep(1.0)
+                        scr = self.ctl.screen()
+                        for entry in scr.get("slots") or []:
+                            if isinstance(entry, dict) and entry.get("slot") == 302:
+                                cnt = int(entry.get("count", 0))
+                                if cnt >= needed:
+                                    self.ctl.click_slot(302, shift=True)
+                                    self.ctl.close_screen()
+                                    self.log(f"Collected {cnt}x {output_item} from {station}")
+                                    return True
+                    self.ctl.close_screen()
+                except CtlError:
+                    try:
+                        self.ctl.close_screen()
+                    except CtlError:
+                        pass
+        return False
+
+    def _needs_iron_tier(self) -> bool:
+        """Return True if any preset target block requires iron+ pickaxe tier for drops."""
+        iron_gated = {
+            "diamond_ore", "deepslate_diamond_ore", "gold_ore", "deepslate_gold_ore",
+            "emerald_ore", "deepslate_emerald_ore", "redstone_ore", "deepslate_redstone_ore",
+            "obsidian", "crying_obsidian", "ancient_debris",
+        }
+        return any(strip_mc_prefix(b) in iron_gated for b in self.preset.get("blocks", []))
+
+    def should_craft_tool(self, tool_type: str, remaining_blocks: int | None = None) -> bool:
+        """Cost-benefit check: craft/smelt a tool when it saves time or is required for drops, else use fist."""
+        safety = self.preset.get("safety", {})
+        if not (safety.get("auto_craft_tools", True) and safety.get("auto_inventory", True)):
+            return False
+        if tool_type not in {"pickaxe", "axe", "shovel"}:
+            return False
+        max_b = int(self.preset.get("max_blocks", 0))
+        rem = remaining_blocks if remaining_blocks is not None else (max(0, max_b - self.mined_count) if max_b > 0 else 16)
+        is_primary = tool_type == self.preset.get("tool_type", "pickaxe")
+        if tool_type == "pickaxe":
+            # Pickaxes are required for drops on stone/ores; always craft if >= 1 block left
+            return rem >= 1
+        if tool_type == "axe":
+            return (is_primary and rem >= 2) or rem >= 4
+        # Check per-world memory: if fist took >=25 ticks or failed to drop on target blocks, craft tool earlier
+        stats = self._world_memory.get(self._world_key, {}).get("break_stats", {})
+        for blk in self.preset.get("blocks", []):
+            fist_stat = stats.get(f"{strip_mc_prefix(blk)}:fist")
+            if isinstance(fist_stat, dict) and (float(fist_stat.get("avg_ticks", 0)) >= 25.0 or not fist_stat.get("got_drop", True)):
+                return rem >= 2
+        # Shovel: only worth crafting for >= 8 soft blocks (otherwise fist is faster than walking to craft)
+        return (is_primary and rem >= 4) or rem >= 8
+
+    def try_craft_tool(self, tool_type: str) -> bool:
+        """Craft sticks/planks in 2x2 inventory and a tool at a nearby crafting_table."""
+        if tool_type not in {"pickaxe", "axe", "shovel"}:
+            return False
+
+        # Ensure sticks >= 2 (craft planks from log, sticks from planks in 2x2 inventory)
+        if not self._find_inv_slot(["stick"]):
+            for log_name, plank_name in [
+                ("oak_log", "oak_planks"),
+                ("birch_log", "birch_planks"),
+                ("spruce_log", "spruce_planks"),
+                ("jungle_log", "jungle_planks"),
+                ("acacia_log", "acacia_planks"),
+                ("dark_oak_log", "dark_oak_planks"),
+                ("cherry_log", "cherry_planks"),
+                ("mangrove_log", "mangrove_planks"),
+                ("pale_oak_log", "pale_oak_planks"),
+                ("poplar_log", "poplar_planks"),
+            ]:
+                if not self._find_inv_slot([plank_name]) and self._find_inv_slot([log_name]):
+                    try:
+                        self.ctl.open_inventory()
+                        hit = self._find_inv_slot([log_name])
+                        if hit:
+                            self.ctl.click_slot(hit[0])
+                            self.ctl.click_slot(100, right=True)
+                            self.ctl.click_slot(hit[0])
+                            self.ctl.click_slot(200, shift=True)
+                        self.ctl.close_screen()
+                    except CtlError:
+                        pass
+            plank_hit = self._find_inv_slot(["oak_planks", "birch_planks", "spruce_planks", "jungle_planks", "acacia_planks", "dark_oak_planks"])
+            if plank_hit:
+                try:
+                    self.ctl.open_inventory()
+                    self.ctl.click_slot(plank_hit[0])
+                    self.ctl.click_slot(100, right=True)
+                    self.ctl.click_slot(102, right=True)
+                    self.ctl.click_slot(plank_hit[0])
+                    self.ctl.click_slot(200, shift=True)
+                    self.ctl.close_screen()
+                    self.log("Crafted sticks in inventory")
+                except CtlError:
+                    try:
+                        self.ctl.close_screen()
+                    except CtlError:
+                        pass
+
+        # Smelt raw_iron only when iron+ tier is required OR no faster stone/wood material is available
+        has_fast_mat = bool(self._find_inv_slot([
+            "diamond", "iron_ingot", "copper_ingot", "cobblestone", "cobbled_deepslate", "blackstone",
+            "oak_planks", "birch_planks", "spruce_planks", "jungle_planks", "acacia_planks",
+            "dark_oak_planks", "cherry_planks", "mangrove_planks", "pale_oak_planks", "poplar_planks",
+        ]))
+        need_iron = self._needs_iron_tier() and tool_type == "pickaxe"
+        ingots_needed = 1 if tool_type == "shovel" else 3
+        if not self._find_inv_slot(["diamond", "iron_ingot"]) and (need_iron or not has_fast_mat):
+            if self._find_inv_slot(["raw_iron"]):
+                self.try_smelt_ingots("raw_iron", "iron_ingot", needed=ingots_needed)
+
+        mat_hit = self._find_inv_slot([
+            "diamond", "iron_ingot", "copper_ingot", "cobblestone", "cobbled_deepslate", "blackstone",
+            "oak_planks", "birch_planks", "spruce_planks", "jungle_planks", "acacia_planks",
+            "dark_oak_planks", "cherry_planks", "mangrove_planks", "pale_oak_planks", "poplar_planks",
+        ])
+        stick_hit = self._find_inv_slot(["stick"])
+        if not mat_hit or not stick_hit:
+            return False
+
+        try:
+            tables = self.ctl.find_block("crafting_table", 24)
+        except CtlError:
+            tables = []
+        if not tables:
+            return False
+
+        tx, ty, tz, _ = tables[0]
+        if not self.goto_with_reroute(tx, ty, tz, near=2.5, sprint=True):
+            return False
+
+        pattern = {
+            "pickaxe": [100, 101, 102],
+            "axe": [100, 101, 103],
+            "shovel": [101],
+        }[tool_type]
+
+        try:
+            self.ctl.interact(tx, ty, tz)
+            for _ in range(10):
+                time.sleep(0.1)
+                if self.ctl.screen().get("screen") != "playing":
+                    break
+            mat_hit = self._find_inv_slot([mat_hit[1]])
+            stick_hit = self._find_inv_slot(["stick"])
+            if not mat_hit or not stick_hit:
+                self.ctl.close_screen()
+                return False
+            self.ctl.click_slot(mat_hit[0])
+            for gslot in pattern:
+                self.ctl.click_slot(gslot, right=True)
+            self.ctl.click_slot(mat_hit[0])
+
+            self.ctl.click_slot(stick_hit[0])
+            self.ctl.click_slot(104, right=True)
+            self.ctl.click_slot(107, right=True)
+            self.ctl.click_slot(stick_hit[0])
+
+            self.ctl.click_slot(200, shift=True)
+            self.ctl.close_screen()
+            self.log(f"Crafted {mat_hit[1]} {tool_type} at crafting_table ({tx}, {ty}, {tz})")
+            return True
+        except CtlError:
+            try:
+                self.ctl.close_screen()
+            except CtlError:
+                pass
+            return False
+
+    def resupply_missing_tool(self, tool_type: str) -> str | None:
+        """Scan chests, smelt, or craft a missing tool."""
+        safety = self.preset.get("safety", {})
+        if not safety.get("auto_resupply", True):
+            return None
+        tiers = TOOL_TIERS.get(tool_type, [])
+        if safety.get("scan_chests", True):
+            self.update_status("Scanning Chests", 20.0, 20)
+            wanted = list(tiers) + [
+                "diamond", "iron_ingot", "raw_iron", "cobblestone", "cobbled_deepslate",
+                "stick", "oak_planks", "oak_log", "coal", "charcoal",
+            ]
+            self.scan_chests_for_items(wanted)
+            found = self.ensure_item_in_hotbar(tiers)
+            if found:
+                return found
+        if safety.get("auto_craft_tools", True) and self.should_craft_tool(tool_type):
+            self.update_status("Crafting Tool", 20.0, 20)
+            if self.try_craft_tool(tool_type):
+                return self.ensure_item_in_hotbar(tiers)
+        return None
+
+    def _mark_failed(self, pos: tuple[int, int, int], permanent: bool = False) -> None:
+        """Allow 1 transient retry before blacklisting a block position."""
+        if permanent:
+            self.visited_failed.add(pos)
+            return
+        cnt = self._failed_counts.get(pos, 0) + 1
+        self._failed_counts[pos] = cnt
+        if cnt >= 2:
+            self.visited_failed.add(pos)
+
+    def _watchdog_loop(self) -> None:
+        """Background monitor that interrupts blocking goto/break on hurt, low HP, or pause."""
+        min_hp = float(self.preset["safety"].get("min_hp", 10.0))
+        while not self._watchdog_stop.is_set() and not self.stop_event.is_set():
+            if self.pause_event.is_set():
+                if not self._watchdog_alert.is_set():
+                    self._watchdog_reason = "paused"
+                    self._watchdog_alert.set()
+                    try:
+                        self.ctl.stop()
+                    except Exception:
+                        pass
+                time.sleep(0.25)
+                continue
+
+            if not self._in_combat_or_flee:
+                try:
+                    res = self.ctl.events(since=self._last_event_seq, limit=16)
+                    if isinstance(res, tuple) and len(res) == 2 and isinstance(res[0], list):
+                        evs, new_seq = res
+                        if new_seq is not None:
+                            self._last_event_seq = new_seq
+                        for ev in evs:
+                            kind = str(ev.get("type") or ev.get("kind") or "").lower()
+                            if kind in ("hurt", "damage", "death"):
+                                self._watchdog_reason = "hurt" if kind != "death" else "low_hp"
+                                self._watchdog_alert.set()
+                                self.ctl.stop()
+                                break
+                except Exception:
+                    pass
+
+            self._watchdog_stop.wait(0.45)
+
+    def _start_watchdog(self) -> None:
+        self._watchdog_stop.clear()
+        self._watchdog_alert.clear()
+        self._watchdog_reason = ""
+        self._watchdog_thread = threading.Thread(target=self._watchdog_loop, daemon=True)
+        self._watchdog_thread.start()
+
+    def _stop_watchdog(self) -> None:
+        self._watchdog_stop.set()
+        if self._watchdog_thread and self._watchdog_thread.is_alive():
+            self._watchdog_thread.join(timeout=1.0)
+        self._watchdog_thread = None
+
+    def handle_combat_and_flee(self, health: float, food: int, px: float, py: float, pz: float) -> bool:
+        """Detect nearby hostile mobs and either fight with best weapon or sprint-flee."""
+        combat = self.preset.get("combat", {})
+        auto_fight = bool(combat.get("auto_fight", True))
+        auto_flee = bool(combat.get("auto_flee", True))
+        if not (auto_fight or auto_flee):
+            return False
+
+        fight_radius = max(4, int(combat.get("fight_radius", 8)))
+        flee_hp = float(combat.get("flee_hp", 8.0))
+        flee_on_creeper = bool(combat.get("flee_on_creeper", True))
+        creeper_radius = float(combat.get("creeper_flee_radius", 6.0))
+        sprint = bool(self.preset.get("movement", {}).get("auto_sprint", True)) and food > 6
+
+        try:
+            ents = self.ctl.entities(radius=max(fight_radius, int(math.ceil(creeper_radius)) + 2))
+        except Exception:
+            return False
+
+        hostiles: list[tuple[float, dict[str, Any]]] = []
+        for ent in ents:
+            if not isinstance(ent, dict) or ent.get("type") not in HOSTILE_MOBS or ent.get("id") is None:
+                continue
+            dist = ent.get("distance")
+            d = float(dist) if dist is not None else math.dist((px, py, pz), ent["pos"])
+            if d <= max(fight_radius, creeper_radius):
+                hostiles.append((d, ent))
+
+        if not hostiles:
+            return False
+
+        hostiles.sort(key=lambda item: item[0])
+        dist, mob = hostiles[0]
+        mtype = mob["type"]
+        mx, _my, mz = mob["pos"]
+
+        should_flee = False
+        if mtype in FLEE_ONLY_MOBS:
+            should_flee = True
+        elif auto_flee and (health <= flee_hp or not auto_fight):
+            should_flee = True
+        elif flee_on_creeper and mtype == "creeper" and dist <= creeper_radius:
+            should_flee = True
+
+        self._in_combat_or_flee = True
+        try:
+            if should_flee:
+                self.update_status("Fleeing", health, food)
+                self.log(f"Fleeing from {mtype} ({dist:.1f}m away, HP {health:.1f})")
+                dx, dz = px - mx, pz - mz
+                norm = math.hypot(dx, dz) or 1.0
+                fx = int(math.floor(px + (dx / norm) * 10.0))
+                fz = int(math.floor(pz + (dz / norm) * 10.0))
+                fy = math.floor(py)
+                try:
+                    self.ctl.goto(fx, fy, fz, near=2.0, sprint=sprint)
+                except CtlError:
+                    try:
+                        self.ctl.look_at(fx + 0.5, py + 1.0, fz + 0.5)
+                        self.ctl.move("forward", 1.5, sprint=sprint, jump=True)
+                    except CtlError:
+                        pass
+                return True
+
+            if auto_fight and dist <= fight_radius:
+                self.update_status("Fighting", health, food)
+                weapon = self.ensure_item_in_hotbar(WEAPON_TIERS)
+                if weapon:
+                    try:
+                        self.ctl.select(weapon)
+                        self._selected_tool = None
+                    except CtlError:
+                        pass
+                self.log(f"Engaging {mtype} (id={mob['id']}, {dist:.1f}m) with {weapon or 'hand'}")
+                try:
+                    self.ctl.hunt(mob["id"], timeout=20.0)
+                except CtlError as err:
+                    self.log(f"Combat ended ({err})")
+                return True
+        finally:
+            self._in_combat_or_flee = False
+        return False
+
+    def try_auto_torch(self, px: float, py: float, pz: float) -> None:
+        """Place a torch nearby if block light and sky light are below threshold."""
+        lighting = self.preset.get("lighting", {})
+        if not lighting.get("auto_torch", True):
+            return
+        bx, by, bz = floor_pos(px, py, pz)
+        now = time.monotonic()
+        if (bx, by, bz) == self._last_torch_pos and (now - self._last_torch_check) < 2.5:
+            return
+        self._last_torch_check = now
+        self._last_torch_pos = (bx, by, bz)
+
+        try:
+            sky, blk = self.ctl.light(bx, by, bz)
+        except Exception:
+            return
+
+        threshold = int(lighting.get("torch_below_light", 7))
+        if blk > threshold or sky > 7:
+            return
+
+        torch = self.ensure_item_in_hotbar(["torch"])
+        if not torch:
+            return
+
+        for ox, oz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+            tx, ty, tz = bx + ox, by, bz + oz
+            try:
+                cur = self.ctl.block(tx, ty, tz)
+                below = self.ctl.block(tx, ty - 1, tz)
+                if cur in NON_SOLID_EXPOSING and below not in NON_SOLID_EXPOSING and below not in HAZARD_BLOCKS:
+                    self.ctl.place(tx, ty, tz, item="torch")
+                    self._selected_tool = None
+                    self.log(f"Placed torch at ({tx}, {ty}, {tz}) (light={blk})")
+                    return
+            except CtlError:
+                continue
+
+    def _collect_fallen_drops(self, radius: int = 14) -> bool:
+        """Pick up dropped items (collect + direct entity-goto fallback if any remain)."""
+        # Skip collect subprocess if entities() confirms no dropped items nearby
+        try:
+            items = self.ctl.entities(radius, "item")
+            if isinstance(items, list) and len(items) == 0:
+                return False
+        except Exception:
+            items = None
+        try:
+            col_res = self.ctl.collect(radius)
+            if isinstance(col_res, dict) and col_res.get("kind") == "hurt":
+                self.log("Took damage while collecting drops; checking threats!")
+                return True
+        except CtlError:
+            pass
+
+        # Baritone-style fallback: if items are still on the ground after collect, walk directly to them
+        try:
+            remaining = self.ctl.entities(radius, "item")
+            if isinstance(remaining, list):
+                for item_ent in remaining[:4]:
+                    if self.stop_event.is_set() or self._watchdog_alert.is_set():
+                        break
+                    ix, iy, iz = floor_pos(*item_ent["pos"])
+                    try:
+                        self.ctl.goto(ix, iy, iz, near=0.8, sprint=True)
+                    except CtlError:
+                        continue
+        except Exception:
+            pass
+        return False
+
+    def _enqueue_vein_neighbors(self, tx: int, ty: int, tz: int, bname: str) -> None:
+        """Queue adjacent matching ore/target blocks (Baritone MineProcess vein continuation)."""
+        clean = strip_mc_prefix(bname)
+        if clean.endswith("_log") or clean in CROP_MAX_AGE or clean in STEM_HARVEST_BLOCKS:
+            return
+        targets_set = {strip_mc_prefix(b) for b in self.preset.get("blocks", [])}
+        y_min = int(self.preset["y_min"])
+        y_max = int(self.preset["y_max"])
+        queued = {(q[0], q[1], q[2]) for q in self._active_vein_queue}
+        for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+            nx, ny, nz = tx + dx, ty + dy, tz + dz
+            if (nx, ny, nz) in self.visited_failed or (nx, ny, nz) in queued:
+                continue
+            if ny < y_min or ny > y_max:
+                continue
+            try:
+                nb = self.ctl.block(nx, ny, nz)
+            except CtlError:
+                continue
+            if nb in targets_set:
+                self._active_vein_queue.append((nx, ny, nz, nb))
+                queued.add((nx, ny, nz))
+
+    def auto_equip_gear(self, inv: dict[str, Any] | None = None) -> list[str]:
+        """AltoClef-style survival loadout: equip best armor into 500..503 and shield into 504."""
+        if not self.preset.get("safety", {}).get("auto_equip_armor", True):
+            return []
+        inv = inv or self.ctl.inventory()
+        if not isinstance(inv, dict) or "armor" not in inv:
+            return []
+        armor_slots = {
+            500: ["netherite_helmet", "diamond_helmet", "iron_helmet", "chainmail_helmet", "golden_helmet", "leather_helmet"],
+            501: ["netherite_chestplate", "diamond_chestplate", "iron_chestplate", "chainmail_chestplate", "golden_chestplate", "leather_chestplate"],
+            502: ["netherite_leggings", "diamond_leggings", "iron_leggings", "chainmail_leggings", "golden_leggings", "leather_leggings"],
+            503: ["netherite_boots", "diamond_boots", "iron_boots", "chainmail_boots", "golden_boots", "leather_boots"],
+        }
+        cur_armor = {
+            int(a["slot"]): strip_mc_prefix(str(a.get("item") or ""))
+            for a in (inv.get("armor") or [])
+            if isinstance(a, dict) and a.get("slot") is not None
+        }
+        offhand_item = ""
+        if isinstance(inv.get("offhand"), dict):
+            offhand_item = strip_mc_prefix(str(inv["offhand"].get("item") or ""))
+
+        equipped: list[str] = []
+        to_equip: list[tuple[int, int, str]] = []
+        slots = extract_inventory_slots(inv)
+        for target_slot, tiers in armor_slots.items():
+            cur = cur_armor.get(target_slot, "")
+            cur_rank = tiers.index(cur) if cur in tiers else 999
+            for rank, item_name in enumerate(tiers):
+                if rank >= cur_rank:
+                    break
+                hit = next((s for s in slots if s["item"] == item_name and 0 <= s["slot"] <= 35), None)
+                if hit:
+                    to_equip.append((int(hit["slot"]), target_slot, item_name))
+                    break
+
+        if not offhand_item:
+            shield_hit = next((s for s in slots if s["item"] == "shield" and 0 <= s["slot"] <= 35), None)
+            if shield_hit:
+                to_equip.append((int(shield_hit["slot"]), 504, "shield"))
+
+        if not to_equip:
+            return []
+
+        try:
+            self.ctl.open_inventory()
+            time.sleep(0.1)
+            for src_slot, dst_slot, name in to_equip:
+                self.ctl.click_slot(src_slot)
+                self.ctl.click_slot(dst_slot)
+                equipped.append(name)
+            self.ctl.close_screen()
+            if equipped:
+                self.log(f"Auto-equipped gear: {', '.join(equipped)}")
+        except CtlError:
+            try:
+                self.ctl.close_screen()
+            except CtlError:
+                pass
+        return equipped
+
+    def try_craft_gear(self, item_name: str) -> bool:
+        """AltoClef-style crafting for armor, swords, shields, and buckets at a crafting_table."""
+        clean = strip_mc_prefix(item_name)
+        gear_recipes: dict[str, dict[int, list[str]]] = {
+            "iron_helmet": {g: ["iron_ingot"] for g in (100, 101, 102, 103, 105)},
+            "iron_chestplate": {g: ["iron_ingot"] for g in (100, 102, 103, 104, 105, 106, 107, 108)},
+            "iron_leggings": {g: ["iron_ingot"] for g in (100, 101, 102, 103, 105, 106, 108)},
+            "iron_boots": {g: ["iron_ingot"] for g in (103, 105, 106, 108)},
+            "diamond_helmet": {g: ["diamond"] for g in (100, 101, 102, 103, 105)},
+            "diamond_chestplate": {g: ["diamond"] for g in (100, 102, 103, 104, 105, 106, 107, 108)},
+            "diamond_leggings": {g: ["diamond"] for g in (100, 101, 102, 103, 105, 106, 108)},
+            "diamond_boots": {g: ["diamond"] for g in (103, 105, 106, 108)},
+            "iron_sword": {101: ["iron_ingot"], 104: ["iron_ingot"], 107: ["stick"]},
+            "diamond_sword": {101: ["diamond"], 104: ["diamond"], 107: ["stick"]},
+            "bucket": {103: ["iron_ingot"], 105: ["iron_ingot"], 107: ["iron_ingot"]},
+            "shield": {
+                101: ["iron_ingot"],
+                **{g: ["oak_planks", "birch_planks", "spruce_planks", "jungle_planks", "acacia_planks", "dark_oak_planks", "cherry_planks", "mangrove_planks", "pale_oak_planks", "poplar_planks"] for g in (100, 102, 103, 104, 105, 107)},
+            },
+        }
+        recipe = gear_recipes.get(clean)
+        if not recipe:
+            return False
+        try:
+            tables = self.ctl.find_block("crafting_table", 24)
+        except CtlError:
+            return False
+        if not tables:
+            return False
+        tx, ty, tz, _ = tables[0]
+        if not self.goto_with_reroute(tx, ty, tz, near=2.2, sprint=True):
+            return False
+        try:
+            self.ctl.interact(tx, ty, tz)
+            for _ in range(10):
+                time.sleep(0.1)
+                if self.ctl.screen().get("screen") != "playing":
+                    break
+            for gslot, candidates in recipe.items():
+                hit = self._find_inv_slot(candidates)
+                if not hit:
+                    self.ctl.close_screen()
+                    return False
+                self.ctl.click_slot(hit[0])
+                self.ctl.click_slot(gslot, right=True)
+                self.ctl.click_slot(hit[0])
+            time.sleep(0.1)
+            self.ctl.click_slot(200, shift=True)
+            time.sleep(0.1)
+            self.ctl.close_screen()
+            self.log(f"Crafted {clean} at crafting_table ({tx}, {ty}, {tz})")
+            return True
+        except CtlError:
+            try:
+                self.ctl.close_screen()
+            except CtlError:
+                pass
+            return False
+
+    def try_water_extinguish(self, px: float, py: float, pz: float) -> bool:
+        """AltoClef-style water bucket safety: extinguish fire/lava at player feet."""
+        if not self.preset.get("safety", {}).get("water_bucket_safety", True):
+            return False
+        bx, by, bz = floor_pos(px, py, pz)
+        try:
+            cur = self.ctl.block(bx, by, bz)
+        except CtlError:
+            return False
+        if cur not in {"fire", "soul_fire", "lava", "flowing_lava"}:
+            return False
+        wb = self.ensure_item_in_hotbar(["water_bucket"])
+        if not wb:
+            return False
+        try:
+            self.ctl.place(bx, by, bz, item="water_bucket")
+            time.sleep(0.35)
+            self.ctl.place(bx, by, bz, item="bucket")
+            self._selected_tool = None
+            self.log(f"Extinguished {cur} at ({bx}, {by}, {bz}) with water_bucket")
+            return True
+        except CtlError:
+            return False
+
+    def _get_block_cached(self, x: int, y: int, z: int, ttl: float = 8.0) -> str:
+        """Chunk-local block cache to avoid redundant horizon-ctl block calls."""
+        now = time.monotonic()
+        hit = self._chunk_block_cache.get((x, y, z))
+        if hit and (now - hit[1]) < ttl:
+            return hit[0]
+        val = self.ctl.block(x, y, z)
+        self._chunk_block_cache[(x, y, z)] = (val, now)
+        if len(self._chunk_block_cache) > 4096:
+            self._chunk_block_cache.clear()
+        return val
+
+    def organize_inventory(self) -> int:
+        """Organize hotbar (0=sword,1=pick,2=axe,3=shovel,4=food,5=torch,6=blocks,7=water_bucket) and equip gear."""
+        inv = self.ctl.inventory()
+        self.auto_equip_gear(inv)
+        inv = self.ctl.inventory()
+        slots = extract_inventory_slots(inv)
+        slot_map = {int(s["slot"]): s for s in slots if 0 <= int(s["slot"]) <= 35}
+
+        desired_hotbar: list[tuple[int, list[str]]] = [
+            (0, TOOL_TIERS["sword"]),
+            (1, TOOL_TIERS["pickaxe"]),
+            (2, TOOL_TIERS["axe"]),
+            (3, TOOL_TIERS["shovel"]),
+            (4, list(self.preset.get("auto_eat", {}).get("foods") or DEFAULT_FOODS)),
+            (5, ["torch"]),
+            (6, list(self.preset.get("movement", {}).get("build_blocks") or DEFAULT_BUILD_BLOCKS)),
+            (7, ["water_bucket"]),
+        ]
+
+        moves = 0
+        to_swap: list[tuple[int, int]] = []
+        used_sources: set[int] = set()
+        for target_slot, candidates in desired_hotbar:
+            cur = slot_map.get(target_slot)
+            if cur and cur["item"] in candidates:
+                used_sources.add(target_slot)
+                continue
+            src_slot: int | None = None
+            for cand in candidates:
+                for sid, sdata in slot_map.items():
+                    if sid not in used_sources and sid != target_slot and sdata["item"] == cand:
+                        src_slot = sid
+                        break
+                if src_slot is not None:
+                    break
+            if src_slot is not None:
+                to_swap.append((src_slot, target_slot))
+                used_sources.add(src_slot)
+
+        # Merge partial stacks of identical items in main inventory (9..35)
+        partial_by_item: dict[str, list[int]] = {}
+        for sid in range(9, 36):
+            sdata = slot_map.get(sid)
+            if sdata and 1 <= int(sdata.get("count", 1)) < 64:
+                partial_by_item.setdefault(sdata["item"], []).append(sid)
+
+        if not to_swap and not any(len(v) > 1 for v in partial_by_item.values()):
+            return 0
+
+        try:
+            self.ctl.open_inventory()
+            time.sleep(0.1)
+            for src, dst in to_swap:
+                self.ctl.click_slot(src)
+                self.ctl.click_slot(dst)
+                if dst in slot_map:
+                    self.ctl.click_slot(src)
+                moves += 1
+            for _item, sids in partial_by_item.items():
+                if len(sids) > 1:
+                    dst = sids[0]
+                    for src in sids[1:]:
+                        self.ctl.click_slot(src)
+                        self.ctl.click_slot(dst)
+                        moves += 1
+            self.ctl.close_screen()
+            if moves:
+                self._selected_tool = None
+                self.log(f"Organized inventory ({moves} move(s))")
+        except CtlError:
+            try:
+                self.ctl.close_screen()
+            except CtlError:
+                pass
+        return moves
+
+    def _timeout_wander(self, px: float, py: float, pz: float) -> None:
+        """AltoClef TimeoutWander: relocate when stuck with no progress for stuck_timeout_s."""
+        self.log("No progress detected (TimeoutWander) -> clearing queues and relocating...")
+        self._active_tree_queue.clear()
+        self._active_vein_queue.clear()
+        self._pending_tree_replant = None
+        sprint = self.should_sprint_jump(20, 20.0)
+        try:
+            st = self.ctl.state()
+            hp, fd, _ = extract_player_stats(st)
+            sprint = self.should_sprint_jump(fd, hp)
+        except Exception:
+            pass
+        try:
+            self.ctl.move("forward", 1.5, sprint=sprint, jump=True)
+        except CtlError:
+            pass
+        self._last_progress_time = time.monotonic()
+        self._last_progress_pos = (px, py, pz)
+
+    def run(self, dry_run: bool = False) -> None:
+        self.log(f"Starting preset '{self.preset_name}' ({self.preset['mode']})")
+        try:
+            state = self.ctl.state()
+            health, food, (px, py, pz) = extract_player_stats(state)
+            self.update_status("Scanning", health, food)
+
+            if dry_run:
+                targets = self.find_best_targets(px, py, pz, limit=None)
+                self.log(f"Dry-run found {len(targets)} matching target(s):")
+                for x, y, z, bname in targets[:16]:
+                    self.log(f"  - {bname} at ({x}, {y}, {z})")
+                return
+
+            max_blocks = int(self.preset["max_blocks"])
+            last_alive_pos: tuple[int, int, int, str] | None = None
+            consecutive_state_errs = 0
+            self._start_watchdog()
+            while not self.stop_event.is_set():
+                if self._watchdog_alert.is_set():
+                    reason = self._watchdog_reason
+                    self._watchdog_alert.clear()
+                    self._watchdog_reason = ""
+                    if reason == "hurt":
+                        self.log("Watchdog detected damage! Checking threats...")
+                while self.pause_event.is_set() and not self.stop_event.is_set():
+                    self.update_status("Paused", health, food)
+                    time.sleep(0.25)
+                if self.stop_event.is_set():
+                    break
+
+                if max_blocks > 0 and self.mined_count >= max_blocks:
+                    self.log(f"Reached target count ({self.mined_count}/{max_blocks})")
+                    break
+
+                try:
+                    state = self.ctl.state()
+                    consecutive_state_errs = 0
+                except CtlError as err:
+                    consecutive_state_errs += 1
+                    if consecutive_state_errs >= 5:
+                        self.log(f"Lost connection to Horizon ({err}); stopping.")
+                        break
+                    time.sleep(1.0)
+                    continue
+
+                if state.get("screen") not in (None, "playing", "death"):
+                    try:
+                        self.ctl.close_screen()
+                    except CtlError:
+                        pass
+
+                health, food, (px, py, pz) = extract_player_stats(state)
+                dim = str(state.get("dimension", "overworld"))
+
+                if is_player_dead(state):
+                    if last_alive_pos:
+                        dx, dy, dz, ddim = last_alive_pos
+                        upsert_waypoint("Last Death", dx, dy, dz, ddim)
+                        self.log(f"Player died! Saved 'Last Death' waypoint at ({dx}, {dy}, {dz}).")
+                    death_cfg = load_death_settings()
+                    if death_cfg.get("enabled"):
+                        self.handle_death_recovery(death_cfg, last_alive_pos)
+                    return
+
+                fx_i, fy_i, fz_i = floor_pos(px, py, pz)
+                last_alive_pos = (fx_i, fy_i, fz_i, dim)
+                try:
+                    inv = self.ctl.inventory()
+                except CtlError:
+                    time.sleep(0.5)
+                    continue
+
+                min_hp = float(self.preset["safety"].get("min_hp", 10.0))
+                if health <= min_hp:
+                    self.log(f"LOW HP ({health:.1f} <= {min_hp:.1f})! Stopping immediately.")
+                    self.ctl.stop()
+                    emerg = (self.preset["safety"].get("emergency_command") or "").strip()
+                    if emerg:
+                        self.log(f"Running emergency command: {emerg}")
+                        try:
+                            self.ctl.command(emerg)
+                        except CtlError:
+                            pass
+                    return
+
+                if self.handle_combat_and_flee(health, food, px, py, pz):
+                    continue
+
+                self.try_water_extinguish(px, py, pz)
+                if not self._organized_once and self.preset["safety"].get("auto_organize_inventory", True):
+                    self._organized_once = True
+                    self.organize_inventory()
+                    inv = self.ctl.inventory()
+                elif not self._equipped_once:
+                    self._equipped_once = True
+                    self.auto_equip_gear(inv)
+
+                stuck_timeout = float(self.preset["safety"].get("stuck_timeout_s", 25))
+                if stuck_timeout > 0:
+                    now_t = time.monotonic()
+                    if self._last_progress_pos is None or math.dist((px, py, pz), self._last_progress_pos) >= 2.0:
+                        self._last_progress_pos = (px, py, pz)
+                        self._last_progress_time = now_t
+                    elif (now_t - self._last_progress_time) >= stuck_timeout:
+                        self._timeout_wander(px, py, pz)
+                        continue
+
+                auto_eat = self.preset["auto_eat"]
+                eat_threshold = int(auto_eat.get("eat_below_hunger", 14))
+                need_regen_eat = health < 18.0 and food < 18
+                if auto_eat.get("enabled") and (food < eat_threshold or need_regen_eat):
+                    food_item = self.pick_food_in_hotbar(inv)
+                    if not food_item and self.preset["safety"].get("scan_chests", True):
+                        foods = auto_eat.get("foods") or DEFAULT_FOODS
+                        if self.scan_chests_for_items(foods):
+                            inv = self.ctl.inventory()
+                            food_item = self.pick_food_in_hotbar(inv)
+                    if food_item:
+                        self.update_status("Eating", health, food)
+                        self.log(f"Hunger {food}/20 -> eating {food_item}")
+                        try:
+                            self.ctl.select(food_item)
+                            self._selected_tool = None
+                            self.ctl.use_item(hold=1.7)
+                        except CtlError as err:
+                            self.log(f"Auto-eat failed ({err}); continuing.")
+                    else:
+                        self.log("Hungry, but no configured food found")
+
+                if self.preset["safety"].get("stop_on_full_inventory") and is_inventory_full(inv):
+                    chest_coords = self.preset.get("post_actions", {}).get("chest_coords")
+                    if chest_coords:
+                        cx, cy, cz = chest_coords
+                        self.log(f"Inventory full; auto-depositing at chest ({cx}, {cy}, {cz})...")
+                        if self.goto_with_reroute(cx, cy, cz, near=2.5, sprint=True):
+                            try:
+                                self.ctl.interact(cx, cy, cz)
+                                time.sleep(0.3)
+                                moved = self.deposit_matching_slots(self.ctl.menu())
+                                self.ctl.close_screen()
+                                inv = self.ctl.inventory()
+                                if moved and not is_inventory_full(inv):
+                                    self.log(f"Deposited {moved} stack(s); resuming mining.")
+                                    continue
+                            except CtlError:
+                                try:
+                                    self.ctl.close_screen()
+                                except CtlError:
+                                    pass
+                    self.log("Inventory full; finishing run.")
+                    break
+
+                self.try_auto_torch(px, py, pz)
+
+                tool = self.pick_tool_in_hotbar(inv)
+                if self.preset["tool_type"] != "any" and tool:
+                    # Proactive replacement planning: if best available tool has <= 8 effective uses, craft/resupply a backup now
+                    slots = extract_inventory_slots(inv)
+                    tiers = TOOL_TIERS.get(self.preset["tool_type"], [])
+                    matching = [s for s in slots if 0 <= s["slot"] <= 35 and s["item"] in tiers]
+                    best_rem = max((s.get("remaining_durability") or 999 for s in matching), default=999)
+                    if best_rem <= 8 and self.preset["safety"].get("auto_craft_tools", True):
+                        self.log(f"Tool {tool} durability low ({best_rem} left); planning replacement...")
+                        self.resupply_missing_tool(self.preset["tool_type"])
+                if self.preset["tool_type"] != "any" and not tool:
+                    tool = self.resupply_missing_tool(self.preset["tool_type"])
+                if self.preset["tool_type"] != "any" and not tool:
+                    if self.preset["safety"].get("stop_on_missing_tool", True):
+                        self.log(f"No {self.preset['tool_type']} available (checked bag/chests/craft); stopping.")
+                        break
+                elif tool and tool != self._selected_tool:
+                    try:
+                        self.ctl.select(tool)
+                        self._selected_tool = tool
+                    except CtlError:
+                        pass
+
+                self.update_status("Scanning", health, food)
+                if self._active_tree_queue:
+                    tx, ty, tz, bname = self._active_tree_queue.pop(0)
+                    try:
+                        cur_blk = self.ctl.block(tx, ty, tz)
+                    except CtlError:
+                        cur_blk = ""
+                    if (tx, ty, tz) in self.visited_failed or cur_blk != strip_mc_prefix(bname):
+                        continue
+                elif self._active_vein_queue:
+                    tx, ty, tz, bname = self._active_vein_queue.pop(0)
+                    try:
+                        cur_blk = self.ctl.block(tx, ty, tz)
+                    except CtlError:
+                        cur_blk = ""
+                    if (tx, ty, tz) in self.visited_failed or cur_blk != strip_mc_prefix(bname):
+                        continue
+                else:
+                    try:
+                        targets = self.find_best_targets(px, py, pz)
+                    except CtlError as err:
+                        self.log(f"Scan error ({err}); retrying...")
+                        time.sleep(0.5)
+                        continue
+                    if not targets:
+                        self.log("No more matching blocks in loaded radius.")
+                        break
+
+                    tx, ty, tz, bname = targets[0]
+                    if strip_mc_prefix(bname).endswith("_log") and self.preset.get("farming", {}).get("verify_trees", True):
+                        trunk = self.verify_tree_and_height(tx, ty, tz, bname)
+                        if not trunk:
+                            self.visited_failed.add((tx, ty, tz))
+                            continue
+                        tx, ty, tz, bname = trunk[0]
+                        self._active_tree_queue = trunk[1:]
+                if self.preset["safety"].get("avoid_lava", True) and self.has_adjacent_lava(tx, ty, tz):
+                    if not self.try_plug_adjacent_liquids(tx, ty, tz):
+                        self.log(f"Skipping {bname} at ({tx}, {ty}, {tz}) due to adjacent lava")
+                        self.visited_failed.add((tx, ty, tz))
+                        continue
+
+                self.update_status("Walking", health, food, (tx, ty, tz))
+                dist_to_target = math.dist((px, py, pz), (tx + 0.5, ty + 0.5, tz + 0.5))
+                sprint = self.should_sprint(food, health, inv=inv, distance=dist_to_target)
+                is_log = strip_mc_prefix(bname).endswith("_log")
+                # If chopping a tree and already standing right under/within reach of the next log, skip walking
+                already_under_log = is_log and math.dist((px, py + 1.62, pz), (tx + 0.5, ty + 0.5, tz + 0.5)) <= 4.0 and (ty - fy_i) <= 3
+                if already_under_log:
+                    reached = True
+                else:
+                    walk_near = 1.5 if is_log else 2.2
+                    reached = self.goto_with_reroute(tx, ty, tz, near=walk_near, sprint=sprint)
+                if self._watchdog_alert.is_set():
+                    continue
+
+                if reached and ty - floor_pos(px, py, pz)[1] > 3:
+                    try:
+                        _, _, (cpx, cpy, cpz) = extract_player_stats(self.ctl.state())
+                        in_reach = math.dist((cpx, cpy + 1.62, cpz), (tx + 0.5, ty + 0.5, tz + 0.5)) <= 4.4
+                    except CtlError:
+                        in_reach = False
+                    if not in_reach:
+                        self.update_status("Pillaring", health, food, (tx, ty, tz))
+                        reached = self.try_pillar_up((tx, ty, tz))
+                        if not reached:
+                            try:
+                                _, _, (cpx, cpy, cpz) = extract_player_stats(self.ctl.state())
+                                reached = math.dist((cpx, cpy + 1.62, cpz), (tx + 0.5, ty + 0.5, tz + 0.5)) <= 4.4
+                            except CtlError:
+                                reached = False
+
+                if not reached:
+                    self.log(f"Unreachable {bname} at ({tx}, {ty}, {tz}); trying next target")
+                    too_high = (ty - fy_i) > 3
+                    self._mark_failed((tx, ty, tz), permanent=too_high)
+                    if self._active_tree_queue:
+                        remaining: list[tuple[int, int, int, str]] = []
+                        for qx, qy, qz, qb in self._active_tree_queue:
+                            if qx == tx and qz == tz:
+                                self._mark_failed((qx, qy, qz), permanent=too_high)
+                            else:
+                                remaining.append((qx, qy, qz, qb))
+                        self._active_tree_queue = remaining
+                    continue
+
+                # Re-select active tool right before breaking (plugging/pillaring/torching may have switched held item)
+                if tool and tool != self._selected_tool:
+                    try:
+                        self.ctl.select(tool)
+                        self._selected_tool = tool
+                    except CtlError:
+                        pass
+
+                self.update_status("Mining", health, food, (tx, ty, tz))
+                self.smooth_look_at(tx + 0.5, ty + 0.5, tz + 0.5, state=state)
+                if not self.safe_break_block(tx, ty, tz, block_name=bname, player_pos=(fx_i, fy_i, fz_i)):
+                    self._mark_failed((tx, ty, tz))
+                    continue
+                self._last_progress_time = time.monotonic()
+                self._last_progress_pos = (px, py, pz)
+                if self.preset["safety"].get("auto_vein_mine", True):
+                    self._enqueue_vein_neighbors(tx, ty, tz, bname)
+                held_after = self._last_break_res.get("held")
+                if self.preset["tool_type"] != "any" and isinstance(held_after, str) and held_after in ("", "air", "minecraft:air"):
+                    self._selected_tool = None
+
+                # Collect fallen drops & replant: for trees, defer sapling replant until the whole tree is chopped
+                picked_up = self._last_break_res.get("picked_up")
+                if strip_mc_prefix(bname).endswith("_log"):
+                    if self._pending_tree_replant is None or ty < self._pending_tree_replant[1]:
+                        self._pending_tree_replant = (tx, ty, tz, bname)
+                    if not self._active_tree_queue:
+                        if self._pillar_stack:
+                            self.try_descend_pillar()
+                        if self._collect_fallen_drops(radius=14):
+                            continue
+                        if self._pending_tree_replant:
+                            self.try_replant(*self._pending_tree_replant)
+                            self._pending_tree_replant = None
+                else:
+                    if not self._active_tree_queue and self._pillar_stack:
+                        self.try_descend_pillar()
+                    if not picked_up or not self._active_tree_queue:
+                        if self._collect_fallen_drops(radius=14):
+                            continue
+                    self.try_replant(tx, ty, tz, bname)
+                self.mined_count += 1
+                self.log(f"Mined {bname} at ({tx}, {ty}, {tz}) [{self.mined_count}/{max_blocks or 'inf'}]")
+
+            if not self.stop_event.is_set():
+                self.update_status("Post-Actions", health, food)
+                try:
+                    self.run_post_actions()
+                except CtlError as err:
+                    self.log(f"Post-action warning: {err}")
+            self.update_status("Finished", health, food)
+        finally:
+            self._stop_watchdog()
+            self.ctl.stop()
+            try:
+                save_world_memory(self._world_memory)
+            except Exception:
+                pass
+
+
+def prompt_input(stdscr: Any, prompt: str, initial: str = "") -> str | None:
+    """Simple bottom-bar text prompt in curses; returns None on Escape."""
+    h, w = stdscr.getmaxyx()
+    curses.echo()
+    curses.curs_set(1)
+    buf = list(initial)
+    while True:
+        stdscr.move(h - 2, 0)
+        stdscr.clrtoeol()
+        text = f"{prompt}: {''.join(buf)}"
+        stdscr.addnstr(h - 2, 1, text, max(1, w - 2))
+        stdscr.refresh()
+        ch = stdscr.getch()
+        if ch in (10, 13):
+            curses.noecho()
+            curses.curs_set(0)
+            return "".join(buf)
+        if ch == 27:
+            curses.noecho()
+            curses.curs_set(0)
+            return None
+        if ch in (curses.KEY_BACKSPACE, 127, 8):
+            if buf:
+                buf.pop()
+        elif 32 <= ch <= 126:
+            buf.append(chr(ch))
+
+
+def edit_preset_tui(stdscr: Any, name: str, preset: dict[str, Any]) -> dict[str, Any] | None:
+    """Interactive arrow-key preset editor."""
+    edited = copy.deepcopy(normalize_preset(preset))
+    idx = 0
+    while True:
+        fields = [
+            ("Blocks (comma)", ", ".join(edited["blocks"])),
+            ("Mode", edited["mode"]),
+            ("Search Radius (1-64)", str(edited["radius"])),
+            ("Y Min", str(edited["y_min"])),
+            ("Y Max", str(edited["y_max"])),
+            ("Max Blocks (0=inf)", str(edited["max_blocks"])),
+            ("Tool Type", edited["tool_type"]),
+            ("Auto-Eat Enabled", str(edited["auto_eat"]["enabled"])),
+            ("Eat Below Hunger", str(edited["auto_eat"]["eat_below_hunger"])),
+            ("Food Priority", ", ".join(edited["auto_eat"]["foods"])),
+            ("Min HP (Emergency)", str(edited["safety"]["min_hp"])),
+            ("Emergency Command", edited["safety"]["emergency_command"] or "none"),
+            ("Avoid Lava", str(edited["safety"]["avoid_lava"])),
+            ("Stop Full Inventory", str(edited["safety"]["stop_on_full_inventory"])),
+            ("Stop Missing Tool", str(edited["safety"]["stop_on_missing_tool"])),
+            ("Post Run Command", edited["post_actions"]["run_command"] or "none"),
+            ("Post Goto (X Y Z)", format_coords(edited["post_actions"]["goto_coords"])),
+            ("Post Chest (X Y Z)", format_coords(edited["post_actions"]["chest_coords"])),
+        ]
+        stdscr.clear()
+        h, w = stdscr.getmaxyx()
+        stdscr.addnstr(0, 1, f"Editing Preset: {name}", w - 2, curses.A_BOLD)
+        stdscr.addnstr(1, 1, "[Up/Down] Select  [Enter] Edit/Toggle  [S] Save  [Esc] Cancel", w - 2)
+        for row, (label, val) in enumerate(fields):
+            y = row + 3
+            if y >= h - 3:
+                break
+            attr = curses.A_REVERSE if row == idx else curses.A_NORMAL
+            stdscr.addnstr(y, 2, f"{label:<24}: {val}", w - 4, attr)
+        stdscr.refresh()
+
+        key = stdscr.getch()
+        if key in (curses.KEY_UP, ord("k")):
+            idx = (idx - 1) % len(fields)
+        elif key in (curses.KEY_DOWN, ord("j")):
+            idx = (idx + 1) % len(fields)
+        elif key in (ord("s"), ord("S")):
+            return edited
+        elif key == 27:
+            return None
+        elif key in (10, 13, ord(" ")):
+            label, cur = fields[idx]
+            if label == "Mode":
+                edited["mode"] = "xray_tunnel" if edited["mode"] == "exposed_only" else "exposed_only"
+            elif label == "Tool Type":
+                order = ["pickaxe", "axe", "shovel", "any"]
+                edited["tool_type"] = order[(order.index(edited["tool_type"]) + 1) % len(order)]
+            elif label == "Auto-Eat Enabled":
+                edited["auto_eat"]["enabled"] = not edited["auto_eat"]["enabled"]
+            elif label == "Avoid Lava":
+                edited["safety"]["avoid_lava"] = not edited["safety"]["avoid_lava"]
+            elif label == "Stop Full Inventory":
+                edited["safety"]["stop_on_full_inventory"] = not edited["safety"]["stop_on_full_inventory"]
+            elif label == "Stop Missing Tool":
+                edited["safety"]["stop_on_missing_tool"] = not edited["safety"]["stop_on_missing_tool"]
+            else:
+                val = prompt_input(stdscr, label, "" if cur == "none" else cur)
+                if val is None:
+                    continue
+                try:
+                    if label == "Blocks (comma)":
+                        edited["blocks"] = [strip_mc_prefix(b.strip()) for b in val.split(",") if b.strip()]
+                    elif label == "Search Radius (1-64)":
+                        edited["radius"] = max(1, min(64, int(val)))
+                    elif label == "Y Min":
+                        edited["y_min"] = int(val)
+                    elif label == "Y Max":
+                        edited["y_max"] = int(val)
+                    elif label == "Max Blocks (0=inf)":
+                        edited["max_blocks"] = max(0, int(val))
+                    elif label == "Eat Below Hunger":
+                        edited["auto_eat"]["eat_below_hunger"] = max(1, min(20, int(val)))
+                    elif label == "Food Priority":
+                        edited["auto_eat"]["foods"] = [strip_mc_prefix(f.strip()) for f in val.split(",") if f.strip()]
+                    elif label == "Min HP (Emergency)":
+                        edited["safety"]["min_hp"] = max(0.0, min(20.0, float(val)))
+                    elif label == "Emergency Command":
+                        edited["safety"]["emergency_command"] = val.strip()
+                    elif label == "Post Run Command":
+                        edited["post_actions"]["run_command"] = val.strip()
+                    elif label == "Post Goto (X Y Z)":
+                        edited["post_actions"]["goto_coords"] = parse_coords(val)
+                    elif label == "Post Chest (X Y Z)":
+                        edited["post_actions"]["chest_coords"] = parse_coords(val)
+                except ValueError:
+                    pass
+
+
+def run_live_tui(stdscr: Any, ctl: HorizonCtlClient, name: str, preset: dict[str, Any], dry_run: bool = False) -> None:
+    """Live status dashboard for running a preset."""
+    logs: list[str] = []
+    q: queue.Queue[tuple[str, Any]] = queue.Queue()
+    miner = AutoMiner(
+        ctl,
+        name,
+        preset,
+        log_cb=lambda m: q.put(("log", m)),
+        status_cb=lambda s: q.put(("status", s)),
+    )
+    status: dict[str, Any] = {
+        "phase": "Starting",
+        "health": 20.0,
+        "food": 20,
+        "mined": 0,
+        "max_blocks": preset["max_blocks"],
+        "target": None,
+    }
+    worker = threading.Thread(target=miner.run, kwargs={"dry_run": dry_run}, daemon=True)
+    worker.start()
+
+    stdscr.nodelay(True)
+    try:
+        while True:
+            while not q.empty():
+                kind, payload = q.get_nowait()
+                if kind == "log":
+                    logs.append(payload)
+                    logs = logs[-18:]
+                elif kind == "status":
+                    status = payload
+
+            stdscr.clear()
+            h, w = stdscr.getmaxyx()
+            stdscr.addnstr(0, 1, f"horizon-mine | Preset: {name} | Mode: {preset['mode']}", w - 2, curses.A_BOLD)
+            stdscr.addnstr(
+                1,
+                1,
+                f"Phase: {status['phase']}  |  HP: {status['health']:.1f}/20  |  Food: {status['food']}/20  |  Mined: {status['mined']}/{status['max_blocks'] or 'inf'}",
+                w - 2,
+            )
+            stdscr.addnstr(2, 1, f"Target: {status['target'] or 'none'}  |  [P] Pause/Resume  [Q] Stop & Back", w - 2)
+            stdscr.hline(3, 0, "-", w)
+            for idx, line in enumerate(logs):
+                if 4 + idx >= h - 1:
+                    break
+                stdscr.addnstr(4 + idx, 1, line, w - 2)
+            stdscr.refresh()
+
+            ch = stdscr.getch()
+            if ch in (ord("p"), ord("P")):
+                if miner.pause_event.is_set():
+                    miner.pause_event.clear()
+                    logs.append("Resumed.")
+                else:
+                    miner.pause_event.set()
+                    logs.append("Paused.")
+            elif ch in (ord("q"), ord("Q"), 27):
+                miner.stop_event.set()
+                ctl.stop()
+                break
+
+            if not worker.is_alive() and q.empty():
+                stdscr.nodelay(False)
+                stdscr.addnstr(h - 1, 1, "Run complete. Press any key to return...", w - 2, curses.A_BOLD)
+                stdscr.refresh()
+                stdscr.getch()
+                break
+            time.sleep(0.1)
+    finally:
+        miner.stop_event.set()
+        stdscr.nodelay(False)
+
+
+def main_tui(stdscr: Any, ctl: HorizonCtlClient) -> None:
+    curses.curs_set(0)
+    presets = load_presets()
+    selected = 0
+
+    while True:
+        names = list(presets.keys())
+        if not names:
+            presets = copy.deepcopy(DEFAULT_PRESETS)
+            save_presets(presets)
+            names = list(presets.keys())
+        selected = max(0, min(selected, len(names) - 1))
+
+        stdscr.clear()
+        h, w = stdscr.getmaxyx()
+        stdscr.addnstr(0, 1, "Horizon Auto-Miner (horizon-mine)", w - 2, curses.A_BOLD)
+        stdscr.addnstr(1, 1, "[Enter] Run  [T] Dry-Run  [E] Edit  [N] New  [D] Delete  [Q] Quit", w - 2)
+        stdscr.hline(2, 0, "-", w)
+
+        for idx, name in enumerate(names):
+            cfg = presets[name]
+            eat_str = f"eat<{cfg['auto_eat']['eat_below_hunger']}" if cfg["auto_eat"]["enabled"] else "eat:off"
+            post_cmd = cfg["post_actions"].get("run_command") or "-"
+            line = f"{name:<16} | {cfg['mode']:<12} | {','.join(cfg['blocks'][:2]):<28} | {eat_str:<8} | post:{post_cmd}"
+            attr = curses.A_REVERSE if idx == selected else curses.A_NORMAL
+            if 3 + idx < h - 2:
+                stdscr.addnstr(3 + idx, 1, line, w - 2, attr)
+        stdscr.refresh()
+
+        ch = stdscr.getch()
+        if ch in (curses.KEY_UP, ord("k")):
+            selected = (selected - 1) % len(names)
+        elif ch in (curses.KEY_DOWN, ord("j")):
+            selected = (selected + 1) % len(names)
+        elif ch in (10, 13):
+            name = names[selected]
+            run_live_tui(stdscr, ctl, name, presets[name], dry_run=False)
+        elif ch in (ord("t"), ord("T")):
+            name = names[selected]
+            run_live_tui(stdscr, ctl, name, presets[name], dry_run=True)
+        elif ch in (ord("e"), ord("E")):
+            name = names[selected]
+            updated = edit_preset_tui(stdscr, name, presets[name])
+            if updated is not None:
+                presets[name] = updated
+                save_presets(presets)
+        elif ch in (ord("n"), ord("N")):
+            new_name = prompt_input(stdscr, "New preset name")
+            if new_name and new_name.strip():
+                key = new_name.strip()
+                presets[key] = copy.deepcopy(DEFAULT_PRESETS["iron-exposed"])
+                updated = edit_preset_tui(stdscr, key, presets[key])
+                if updated is not None:
+                    presets[key] = updated
+                    save_presets(presets)
+                    selected = list(presets.keys()).index(key)
+        elif ch in (ord("d"), ord("D")) and len(names) > 1:
+            del presets[names[selected]]
+            save_presets(presets)
+        elif ch in (ord("q"), ord("Q"), 27):
+            break
+
+
+def get_bg_pid() -> int | None:
+    """Return running background miner PID if alive, else None."""
+    if not PID_PATH.exists():
+        return None
+    try:
+        pid = int(PID_PATH.read_text(encoding="utf-8").strip())
+        os.kill(pid, 0)
+        return pid
+    except (ValueError, OSError):
+        PID_PATH.unlink(missing_ok=True)
+        return None
+
+
+def get_background_status() -> dict[str, Any]:
+    """Return background daemon running state, status JSON, and tail of log."""
+    pid = get_bg_pid()
+    status: dict[str, Any] = {}
+    if BG_STATUS_PATH.exists():
+        try:
+            status = json.loads(BG_STATUS_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    log_tail: list[str] = []
+    if BG_LOG_PATH.exists():
+        try:
+            log_tail = BG_LOG_PATH.read_text(encoding="utf-8").splitlines()[-12:]
+        except OSError:
+            pass
+    return {"running": pid is not None, "pid": pid, "status": status, "log_tail": log_tail}
+
+
+def start_background_run(preset_name: str, preset_override_path: Path | None = None) -> int:
+    """Spawn detached background horizon-mine worker and return its PID."""
+    existing = get_bg_pid()
+    if existing is not None:
+        raise RuntimeError(f"Background miner already running (PID {existing})")
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, str(Path(__file__).resolve()), "--bg-worker", preset_name]
+    if preset_override_path is not None:
+        cmd.extend(["--preset-file", str(preset_override_path)])
+    with open(BG_LOG_PATH, "w", encoding="utf-8") as log_fh:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    PID_PATH.write_text(str(proc.pid), encoding="utf-8")
+    return proc.pid
+
+
+def parse_chat_command(line: str) -> tuple[str, str] | None:
+    """Parse !mine <preset>, !pause, !resume, !stop, !wp <name> from a chat line."""
+    import re
+
+    m = re.search(r"!(mine|stop|pause|resume|wp)(?:\s+([A-Za-z0-9_.\-]+))?", line)
+    if not m:
+        return None
+    return m.group(1).lower(), (m.group(2) or "").strip()
+
+
+def gtk4_available() -> bool:
+    try:
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        return True
+    except Exception:
+        return False
+
+
+def stop_background_run() -> bool:
+    """Terminate background miner PID and send horizon-ctl stop."""
+    pid = get_bg_pid()
+    stopped = False
+    if pid is not None:
+        try:
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, check=False)
+            else:
+                os.kill(pid, signal.SIGTERM)
+            stopped = True
+        except OSError:
+            pass
+    PID_PATH.unlink(missing_ok=True)
+    try:
+        HorizonCtlClient().stop()
+    except Exception:
+        pass
+    return stopped
+
+
+def toggle_gui_window() -> int:
+    """Hyprland toggle: launch GUI, focus/bring to active workspace, or hide to special workspace."""
+    gui_bin = Path(__file__).with_name("horizon-mine-gui")
+    if not shutil.which("hyprctl"):
+        if gui_bin.is_file() and os.access(gui_bin, os.X_OK):
+            subprocess.Popen([str(gui_bin)], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 0
+
+    try:
+        clients = json.loads(subprocess.check_output(["hyprctl", "clients", "-j"], text=True))
+        active = json.loads(subprocess.check_output(["hyprctl", "activewindow", "-j"], text=True))
+        active_ws = json.loads(subprocess.check_output(["hyprctl", "activeworkspace", "-j"], text=True))
+    except Exception:
+        return 1
+
+    target = next(
+        (c for c in clients if c.get("class") == "dev.ryme.HorizonMine" or c.get("title") == "Horizon Auto-Miner"),
+        None,
+    )
+    if not target:
+        if gui_bin.is_file() and os.access(gui_bin, os.X_OK):
+            subprocess.Popen([str(gui_bin)], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 0
+
+    addr = target.get("address", "")
+    if active.get("address") == addr:
+        subprocess.run(["hyprctl", "dispatch", "movetoworkspacesilent", f"special:horizonmine,address:{addr}"], check=False)
+    else:
+        ws_id = active_ws.get("id", 1)
+        subprocess.run(["hyprctl", "dispatch", "movetoworkspace", f"{ws_id},address:{addr}"], check=False)
+        subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{addr}"], check=False)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Interactive GUI/TUI & preset auto-miner for Horizon")
+    parser.add_argument("--run", metavar="PRESET", help="Run a preset directly without UI")
+    parser.add_argument("--dry-run", metavar="PRESET", help="Scan for preset blocks without moving")
+    parser.add_argument("--bg", metavar="PRESET", help="Run a preset detached in the background")
+    parser.add_argument("--bg-worker", metavar="PRESET", help=argparse.SUPPRESS)
+    parser.add_argument("--preset-file", metavar="PATH", help=argparse.SUPPRESS)
+    parser.add_argument("--status", action="store_true", help="Show background miner status and recent log")
+    parser.add_argument("--stop-bg", action="store_true", help="Stop the background miner")
+    parser.add_argument("--listen", action="store_true", help="Listen for in-game !mine / !stop / !pause / !wp chat commands")
+    parser.add_argument("--toggle", action="store_true", help="Toggle/focus GUI overlay window on Hyprland")
+    parser.add_argument("--list", action="store_true", help="List saved presets and exit")
+    parser.add_argument("--tui", action="store_true", help="Force terminal curses TUI instead of GUI")
+    args = parser.parse_args(argv)
+
+    if args.toggle:
+        return toggle_gui_window()
+
+    presets = load_presets(Path(args.preset_file) if args.preset_file else PRESETS_PATH)
+    if args.list:
+        for name, cfg in presets.items():
+            print(f"{name}: {cfg['mode']} {cfg['blocks']} (auto_eat={cfg['auto_eat']['enabled']})")
+        return 0
+
+    if args.status:
+        info = get_background_status()
+        print(f"Running: {info['running']} (PID: {info['pid']})")
+        if info["status"]:
+            st = info["status"]
+            print(f"Preset: {st.get('preset')} | Phase: {st.get('phase')} | Mined: {st.get('mined')}/{st.get('max_blocks') or 'inf'}")
+        for line in info["log_tail"]:
+            print(" ", line)
+        return 0
+
+    if args.stop_bg:
+        was_running = stop_background_run()
+        print("Stopped background miner." if was_running else "No background miner was running.")
+        return 0
+
+    if args.bg:
+        if args.bg not in presets:
+            print(f"Unknown preset: {args.bg}", file=sys.stderr)
+            return 2
+        pid = start_background_run(args.bg)
+        print(f"Started background miner for '{args.bg}' (PID {pid}). Check with: horizon-mine --status")
+        return 0
+
+    has_display = sys.platform in ("win32", "darwin") or bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+    if not args.tui and not args.run and not args.dry_run and not args.bg_worker and not args.listen and has_display:
+        gui_name = "horizon-mine-gui" if gtk4_available() else "horizon-mine-tk"
+        gui_bin = Path(__file__).with_name(gui_name)
+        if gui_bin.is_file():
+            os.execv(sys.executable, [sys.executable, str(gui_bin)])
+
+    ctl = HorizonCtlClient()
+
+    def handle_sig(_signum: int, _frame: Any) -> None:
+        ctl.stop()
+        PID_PATH.unlink(missing_ok=True)
+        sys.exit(130)
+
+    signal.signal(signal.SIGINT, handle_sig)
+    signal.signal(signal.SIGTERM, handle_sig)
+
+    if args.bg_worker:
+        target_name = args.bg_worker
+        if target_name not in presets:
+            return 2
+        PID_PATH.write_text(str(os.getpid()), encoding="utf-8")
+
+        def write_bg_status(st: dict[str, Any]) -> None:
+            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            BG_STATUS_PATH.write_text(json.dumps(st) + "\n", encoding="utf-8")
+
+        try:
+            miner = AutoMiner(ctl, target_name, presets[target_name], status_cb=write_bg_status)
+            miner.run(dry_run=False)
+        finally:
+            PID_PATH.unlink(missing_ok=True)
+        return 0
+
+    if args.listen:
+        print("Listening for in-game chat commands (!mine <preset>, !pause, !resume, !stop, !wp <name>)...", flush=True)
+        seen: set[str] = set()
+        active_miner: AutoMiner | None = None
+        worker: threading.Thread | None = None
+        try:
+            seen.update(ctl.messages())
+        except CtlError:
+            pass
+        while True:
+            try:
+                for line in ctl.messages():
+                    if line in seen:
+                        continue
+                    seen.add(line)
+                    parsed = parse_chat_command(line)
+                    if not parsed:
+                        continue
+                    cmd, arg = parsed
+                    if cmd == "stop":
+                        if active_miner:
+                            active_miner.stop_event.set()
+                        ctl.stop()
+                        print("Stopped via chat !stop", flush=True)
+                    elif cmd == "pause" and active_miner:
+                        active_miner.pause_event.set()
+                        print("Paused via chat !pause", flush=True)
+                    elif cmd == "resume" and active_miner:
+                        active_miner.pause_event.clear()
+                        print("Resumed via chat !resume", flush=True)
+                    elif cmd == "wp":
+                        st = ctl.state()
+                        _, _, (x, y, z) = extract_player_stats(st)
+                        wp_name = arg or "ChatWP"
+                        upsert_waypoint(wp_name, int(x), int(y), int(z), str(st.get("dimension", "overworld")))
+                        print(f"Saved waypoint '{wp_name}' via chat !wp", flush=True)
+                    elif cmd == "mine" and (not worker or not worker.is_alive()):
+                        pname = arg or next(iter(presets))
+                        if pname in presets:
+                            active_miner = AutoMiner(ctl, pname, presets[pname])
+                            worker = threading.Thread(target=active_miner.run, daemon=True)
+                            worker.start()
+                            print(f"Started '{pname}' via chat !mine", flush=True)
+            except CtlError:
+                pass
+            time.sleep(0.75)
+
+    if args.run or args.dry_run:
+        target_name = args.run or args.dry_run
+        if target_name not in presets:
+            print(f"Unknown preset: {target_name}", file=sys.stderr)
+            return 2
+        miner = AutoMiner(ctl, target_name, presets[target_name])
+        miner.run(dry_run=bool(args.dry_run))
+        return 0
+
+    curses.wrapper(main_tui, ctl)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

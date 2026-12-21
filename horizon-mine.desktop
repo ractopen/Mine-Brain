@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Horizon Auto-Miner
+GenericName=Minecraft Auto-Miner
+Comment=Interactive preset-driven auto-miner for Horizon
+Exec=/home/ryme/.local/bin/horizon-mine-gui
+Icon=horizon
+Terminal=false
+Categories=Game;Utility;
+Keywords=minecraft;horizon;miner;baritone;
+StartupWMClass=dev.ryme.HorizonMine
