@@ -174,17 +174,46 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
     }
     let _ = ensure_in_hotbar(ctl, station);
     let st = ctl.state()?;
-    let candidates = [
-        BlockPos { x: st.block_pos.x + 1, y: st.block_pos.y, z: st.block_pos.z },
-        BlockPos { x: st.block_pos.x - 1, y: st.block_pos.y, z: st.block_pos.z },
-        BlockPos { x: st.block_pos.x, y: st.block_pos.y, z: st.block_pos.z + 1 },
-        BlockPos { x: st.block_pos.x, y: st.block_pos.y, z: st.block_pos.z - 1 },
-        BlockPos { x: st.block_pos.x + 1, y: st.block_pos.y + 1, z: st.block_pos.z },
-    ];
-    for pos in candidates {
+    let mut candidates = Vec::new();
+    for dy in [0_i32, 1, -1] {
+        for dx in -2_i32..=2 {
+            for dz in -2_i32..=2 {
+                if dx == 0 && dz == 0 && (dy == 0 || dy == 1) {
+                    continue;
+                }
+                if dx.abs() + dz.abs() > 3 {
+                    continue;
+                }
+                candidates.push(BlockPos {
+                    x: st.block_pos.x + dx,
+                    y: st.block_pos.y + dy,
+                    z: st.block_pos.z + dz,
+                });
+            }
+        }
+    }
+    for pos in &candidates {
+        let blk = ctl.block(*pos).unwrap_or_default();
+        if matches!(
+            blk.as_str(),
+            "air" | "cave_air" | "short_grass" | "tall_grass" | "fern" | "leaf_litter" | "snow" | "dead_bush"
+        ) {
+            if ctl.place(*pos, Some(station), false).is_ok() {
+                std::thread::sleep(Duration::from_millis(150));
+                return Ok((*pos, true));
+            }
+        }
+    }
+    // Fallback: clear one adjacent soft block at eye/foot level and place there.
+    for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)] {
+        let pos = BlockPos {
+            x: st.block_pos.x + dx,
+            y: st.block_pos.y + dy,
+            z: st.block_pos.z + dz,
+        };
         let blk = ctl.block(pos).unwrap_or_default();
-        if blk == "air" || blk == "short_grass" || blk == "tall_grass" {
-            if ctl.place(pos, Some(station), false).is_ok() {
+        if blk.ends_with("_leaves") || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "netherrack") {
+            if ctl.break_block(pos).is_ok() && ctl.place(pos, Some(station), false).is_ok() {
                 std::thread::sleep(Duration::from_millis(150));
                 return Ok((pos, true));
             }

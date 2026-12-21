@@ -22,11 +22,17 @@ pub const AUTO_FIGHT_HOSTILES: &[&str] = &[
     "pillager", "vindicator", "hoglin", "zoglin",
 ];
 
-/// Scan nearby entities and return the closest hostile mob type within `max_dist` blocks.
-pub fn find_nearby_hostile(ctl: &dyn CtlClient, max_dist: f64) -> Option<(String, f64)> {
+/// Scan nearby entities and return `(entity_id, mob_type, distance)` for the closest reachable hostile mob.
+/// Filters out mobs separated vertically by `> 3.5` blocks (e.g. inside a sealed cave below/above).
+pub fn find_nearby_hostile(
+    ctl: &dyn CtlClient,
+    player_y: f64,
+    max_dist: f64,
+    skip_ids: &std::collections::HashMap<String, Instant>,
+) -> Option<(String, String, f64)> {
     let ents = ctl.entities(max_dist.ceil() as i32 + 2).ok()?;
     let arr = ents.get("entities").and_then(|x| x.as_array())?;
-    let mut best: Option<(String, f64)> = None;
+    let mut best: Option<(String, String, f64)> = None;
     for e in arr {
         if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
             continue;
@@ -36,9 +42,24 @@ pub fn find_nearby_hostile(ctl: &dyn CtlClient, max_dist: f64) -> Option<(String
         if !AUTO_FIGHT_HOSTILES.contains(&clean) {
             continue;
         }
+        let id = e
+            .get("id")
+            .and_then(|x| x.as_i64().map(|n| n.to_string()).or_else(|| x.as_str().map(str::to_string)))?;
+        if let Some(&until) = skip_ids.get(&id) {
+            if Instant::now() < until {
+                continue;
+            }
+        }
+        if let Some(pos) = e.get("pos").and_then(|x| x.as_array()) {
+            if let Some(my) = pos.get(1).and_then(|x| x.as_f64()) {
+                if (my - player_y).abs() > 3.5 {
+                    continue;
+                }
+            }
+        }
         let dist = e.get("distance").and_then(|x| x.as_f64()).unwrap_or(999.0);
-        if dist <= max_dist && best.as_ref().map_or(true, |(_, bd)| dist < *bd) {
-            best = Some((clean.to_string(), dist));
+        if dist <= max_dist && best.as_ref().map_or(true, |(_, _, bd)| dist < *bd) {
+            best = Some((id, clean.to_string(), dist));
         }
     }
     best
@@ -254,6 +275,7 @@ impl BaritoneClient {
         let mut last_pos: Option<BlockPos> = None;
         let mut last_hp: Option<f64> = None;
         let mut stall_polls: u32 = 0;
+        let mut skip_mobs: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
 
         loop {
             if done(ctl)? {
@@ -285,18 +307,37 @@ impl BaritoneClient {
                 return Err(CtlError("Player died while Baritone was active".into()));
             }
 
-            // Auto-fight nearby hostile mobs (<= 6.5 blocks): pause Baritone -> equip sword -> hunt -> resume.
-            if let Some((mob, dist)) = find_nearby_hostile(ctl, 6.5) {
-                println!("[Combat] Hostile '{mob}' detected ({dist:.1}m away); pausing Baritone to fight...");
-                record_event(ctl, "auto_fight", format!("Engaging hostile '{mob}' at {dist:.1}m"));
+            // Auto-fight nearby reachable hostile mobs (<= 6.5m if armed, <= 3.5m if bare-handed).
+            let has_weapon = ctl
+                .inventory()
+                .ok()
+                .map(|(s, _, _)| {
+                    pick_best_tool_in_hotbar(&s, "sword").is_some()
+                        || pick_best_tool_in_hotbar(&s, "axe").is_some()
+                })
+                .unwrap_or(false);
+            let fight_radius = if has_weapon { 6.5 } else { 3.5 };
+            if let Some((mob_id, mob, dist)) = find_nearby_hostile(ctl, st.pos.1, fight_radius, &skip_mobs) {
+                println!("[Combat] Hostile '{mob}' (id={mob_id}) detected ({dist:.1}m away); pausing Baritone to fight...");
+                record_event(ctl, "auto_fight", format!("Engaging hostile '{mob}' id={mob_id} at {dist:.1}m"));
                 let _ = self.pause(ctl);
                 if let Ok((slots, _, _)) = ctl.inventory() {
-                    if let Some(sword) = pick_best_tool_in_hotbar(&slots, "sword") {
-                        let _ = ctl.select(sword);
+                    if let Some(weapon) = pick_best_tool_in_hotbar(&slots, "sword")
+                        .or_else(|| pick_best_tool_in_hotbar(&slots, "axe"))
+                    {
+                        let _ = ctl.select(weapon);
                     }
                 }
-                let _ = ctl.hunt(&mob, 15);
-                let _ = ctl.collect(6);
+                match ctl.hunt(&mob_id, 15) {
+                    Ok(_) => {
+                        record_event(ctl, "hunt_ok", format!("Killed/cleared '{mob}' id={mob_id}"));
+                        let _ = ctl.collect(6);
+                    }
+                    Err(e) => {
+                        record_event(ctl, "hunt_err", format!("Failed hunt '{mob}' id={mob_id}: {e}"));
+                        skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(15));
+                    }
+                }
                 let _ = self.resume(ctl);
                 stall_polls = 0;
                 continue;

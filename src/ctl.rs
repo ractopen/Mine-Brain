@@ -374,9 +374,32 @@ impl CtlClient for HorizonCtlCli {
             .or_else(|_| self.run_raw(&["entities"]))
     }
 
-    fn hunt(&self, mob: &str, timeout_s: u32) -> CtlResult<Value> {
+    fn hunt(&self, id_or_mob: &str, timeout_s: u32) -> CtlResult<Value> {
+        let target_id = if id_or_mob.chars().all(|c| c.is_ascii_digit()) && !id_or_mob.is_empty() {
+            id_or_mob.to_string()
+        } else {
+            let want = strip_mc_prefix(id_or_mob);
+            let ents = self.entities(48)?;
+            let found = ents
+                .get("entities")
+                .and_then(|x| x.as_array())
+                .and_then(|arr| {
+                    arr.iter().find(|e| {
+                        let t = e.get("type").and_then(|x| x.as_str()).unwrap_or("");
+                        strip_mc_prefix(t) == want
+                    })
+                })
+                .and_then(|e| {
+                    e.get("id")
+                        .and_then(|x| x.as_i64().map(|n| n.to_string()).or_else(|| x.as_str().map(str::to_string)))
+                });
+            let Some(id) = found else {
+                return Err(CtlError(format!("No nearby '{want}' entity found to hunt")));
+            };
+            id
+        };
         let ts = timeout_s.to_string();
-        self.run_raw(&["hunt", strip_mc_prefix(mob), "--timeout", &ts])
+        self.run_raw(&["hunt", &target_id, "--timeout", &ts])
     }
 
     fn use_item(&self) -> CtlResult<()> {
