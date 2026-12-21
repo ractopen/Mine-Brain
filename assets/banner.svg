@@ -51,11 +51,11 @@
   </g>
 
   <!-- Title & Subtitle -->
-  <text x="228" y="106" font-family="'JetBrains Mono', 'Fira Code', 'Courier New', monospace" font-size="56" font-weight="800" letter-spacing="4" fill="#f0f6fc">
+  <text x="228" y="104" font-family="'JetBrains Mono', 'Fira Code', 'Courier New', monospace" font-size="56" font-weight="800" letter-spacing="4" fill="#f0f6fc">
     MINE<tspan fill="#4ef2e8">-</tspan>BRAIN
   </text>
-  <text x="230" y="142" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="18" font-weight="500" fill="#9fb0c3">
-    4-Layer Autonomous Minecraft Game-AI Engine  |  GOAP + HTN + Utility AI + Reflex Arbiter
+  <text x="230" y="138" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="14.5" font-weight="500" fill="#9fb0c3">
+    4-Layer Autonomous Minecraft Game-AI  |  GOAP + HTN + Utility AI + Reflex Arbiter
   </text>
 
   <!-- Pixel Feature Pills -->
