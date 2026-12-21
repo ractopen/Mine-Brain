@@ -178,6 +178,30 @@ mod tests {
     }
 
     #[test]
+    fn stuck_vs_reset_calculator_prefers_fastest_path() {
+        use crate::baritone::{StuckDecision, evaluate_stuck_vs_reset};
+        // Trapped 15 stone blocks deep with NO pickaxe, NO blocks, NO valuable gear -> 113s bare-hand vs 55s re-gear -> ResetFaster!
+        assert!(matches!(
+            evaluate_stuck_vs_reset(false, 0, 15, false),
+            StuckDecision::ResetFaster { .. }
+        ));
+        // Same trap WITH a pickaxe (23s) or building blocks (17s) -> Unstick!
+        assert!(matches!(
+            evaluate_stuck_vs_reset(true, 0, 15, false),
+            StuckDecision::Unstick { .. }
+        ));
+        assert!(matches!(
+            evaluate_stuck_vs_reset(false, 20, 15, false),
+            StuckDecision::Unstick { .. }
+        ));
+        // Carrying valuable diamond/iron gear -> NEVER reset, always Unstick!
+        assert!(matches!(
+            evaluate_stuck_vs_reset(false, 0, 25, true),
+            StuckDecision::Unstick { .. }
+        ));
+    }
+
+    #[test]
     fn dragon_run_phase_detection_from_scratch_to_end() {
         let ow = base_state("overworld");
         let nether = base_state("the_nether");

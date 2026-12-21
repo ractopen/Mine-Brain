@@ -98,6 +98,45 @@ impl BaritonePrefix {
     }
 }
 
+/// Outcome of evaluating whether to dig/pillar out when stuck vs intentionally resetting/respawning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StuckDecision {
+    Unstick { est_unstuck_s: u64 },
+    ResetFaster { est_unstuck_s: u64, est_regear_s: u64 },
+}
+
+/// Compare estimated time to dig/pillar out of a stuck trap vs re-gearing from spawn.
+/// Never recommends resetting when holding valuable mid/late-game items (iron+, diamond, obsidian, rods, pearls, eyes).
+pub fn evaluate_stuck_vs_reset(
+    has_pickaxe: bool,
+    building_blocks: i32,
+    blocks_to_escape: i32,
+    has_valuable_gear: bool,
+) -> StuckDecision {
+    if has_valuable_gear {
+        let sec_per_blk = if has_pickaxe { 1.2 } else { 7.5 };
+        return StuckDecision::Unstick {
+            est_unstuck_s: (blocks_to_escape.max(1) as f64 * sec_per_blk).ceil() as u64,
+        };
+    }
+    let est_regear_s = 55; // 00_get_wood + 01_stone_bootstrap takes ~55s cleanly
+    let est_unstuck_s = if building_blocks >= blocks_to_escape {
+        (blocks_to_escape.max(1) as f64 * 1.1).ceil() as u64
+    } else if has_pickaxe {
+        (blocks_to_escape.max(1) as f64 * 1.5).ceil() as u64
+    } else {
+        (blocks_to_escape.max(1) as f64 * 7.5).ceil() as u64
+    };
+    if est_unstuck_s > est_regear_s + 20 {
+        StuckDecision::ResetFaster {
+            est_unstuck_s,
+            est_regear_s,
+        }
+    } else {
+        StuckDecision::Unstick { est_unstuck_s }
+    }
+}
+
 /// Outcome of the smart death-loot recovery evaluator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecoveryDecision {
@@ -278,10 +317,27 @@ impl BaritoneClient {
         self.exec(ctl, "stop")
     }
 
-    /// Clear Baritone's auto-created `death` waypoints when they are no longer needed.
+    /// Clear BOTH Baritone's auto-created `death` waypoints (`/b wp clear death`) AND Mors's red-beam
+    /// `deathN` waypoints (`.waypoint remove <name>`).
     pub fn clear_death_waypoints(&self, ctl: &dyn CtlClient) {
         let _ = self.exec(ctl, "wp clear death");
-        record_event(ctl, "wp_clear", "Cleared Baritone death waypoints");
+        if let Ok(home) = std::env::var("HOME") {
+            let mors_wp_dir = std::path::PathBuf::from(home)
+                .join(".local/share/horizon/horizon-mods/.horizon-mod-data/mors/waypoints");
+            if let Ok(entries) = std::fs::read_dir(&mors_wp_dir) {
+                for entry in entries.filter_map(|e| e.ok()) {
+                    if let Ok(raw) = std::fs::read_to_string(entry.path()) {
+                        for line in raw.lines() {
+                            let name = line.split('\t').next().unwrap_or("").trim();
+                            if name.starts_with("death") {
+                                let _ = ctl.chat(&format!(".waypoint remove {name}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        record_event(ctl, "wp_clear", "Cleared Baritone + Mors death waypoints");
     }
 
     /// Auto-respawn and decide whether to sprint back to `death_pos` using `evaluate_death_recovery()`
