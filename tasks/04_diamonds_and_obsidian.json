@@ -1,0 +1,67 @@
+{
+  "id": "04_diamonds_and_obsidian",
+  "name": "Diamonds, Gold Boots & Obsidian",
+  "description": "Mine 5+ diamonds, 4+ gold ore for golden_boots (Piglin peace), craft diamond_pickaxe + diamond_sword, and gather 10+ obsidian.",
+  "next": "05_nether_portal",
+  "skip_if": {
+    "all": [
+      { "item_sum_gte": { "items": ["diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+      { "item_sum_gte": { "items": ["obsidian"], "count": 10 } }
+    ]
+  },
+  "steps": [
+    { "action": "close_screen" },
+    {
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+          { "item_sum_lt": { "items": ["diamond"], "count": 5 } }
+        ]
+      },
+      "then": [
+        {
+          "action": "bmine",
+          "target_count": 5,
+          "count_items": ["diamond"],
+          "blocks": ["diamond_ore", "deepslate_diamond_ore"],
+          "timeout_s": 600
+        }
+      ]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+      "then": [{ "action": "craft", "recipe": "diamond_pickaxe", "repeat": 1 }]
+    },
+    {
+      "if": { "item_sum_gte": { "items": ["diamond"], "count": 2 } },
+      "then": [{ "action": "craft", "recipe": "diamond_sword", "repeat": 1 }]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["golden_boots", "gold_ingot", "raw_gold"], "count": 4 } },
+      "then": [
+        {
+          "action": "bmine",
+          "target_count": 4,
+          "count_items": ["raw_gold", "gold_ingot"],
+          "blocks": ["gold_ore", "deepslate_gold_ore"],
+          "timeout_s": 300
+        },
+        { "action": "smelt", "item": "raw_gold", "wait_s": 45 },
+        { "action": "craft", "recipe": "golden_boots", "repeat": 1 }
+      ]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["obsidian"], "count": 10 } },
+      "then": [
+        {
+          "action": "bmine",
+          "target_count": 10,
+          "count_items": ["obsidian"],
+          "blocks": ["obsidian"],
+          "timeout_s": 480
+        }
+      ]
+    },
+    { "action": "organize" }
+  ]
+}

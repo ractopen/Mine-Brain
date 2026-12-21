@@ -49,8 +49,8 @@ pub trait CtlClient {
     fn respawn(&self) -> CtlResult<()>;
 }
 
-/// Discover `horizon-ctl` in `PATH` or `~/.local/share/horizon-launcher/versions/*/horizon-ctl`.
-/// Prefers `native-*` (Baritone/Mors) builds when installed, otherwise falls back to the newest version.
+/// Discover `horizon-ctl` / `horizon-ctl.exe` on Linux, macOS, and Windows.
+/// Prefers `native-*` (Baritone/Mors) builds when installed, otherwise falls back to the newest version or `PATH`.
 pub fn find_horizon_ctl() -> CtlResult<PathBuf> {
     if let Ok(path) = std::env::var("HORIZON_CTL") {
         let p = PathBuf::from(path);
@@ -58,24 +58,36 @@ pub fn find_horizon_ctl() -> CtlResult<PathBuf> {
             return Ok(p);
         }
     }
-    if let Ok(home) = std::env::var("HOME") {
-        let versions = PathBuf::from(home).join(".local/share/horizon-launcher/versions");
+    let exe_name = if cfg!(windows) { "horizon-ctl.exe" } else { "horizon-ctl" };
+    let mut version_roots: Vec<PathBuf> = Vec::new();
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        version_roots.push(PathBuf::from(local_app).join("horizon-launcher").join("versions"));
+    }
+    if let Ok(app_data) = std::env::var("APPDATA") {
+        version_roots.push(PathBuf::from(app_data).join("horizon-launcher").join("versions"));
+    }
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        version_roots.push(PathBuf::from(&home).join(".local/share/horizon-launcher/versions"));
+        version_roots.push(PathBuf::from(&home).join("Library/Application Support/horizon-launcher/versions"));
+    }
+
+    let mut candidates: Vec<(bool, String, PathBuf)> = Vec::new();
+    for versions in version_roots {
         if let Ok(entries) = std::fs::read_dir(versions) {
-            let mut candidates: Vec<(bool, String, PathBuf)> = entries
-                .filter_map(|e| e.ok())
-                .filter_map(|e| {
-                    let name = e.file_name().to_string_lossy().to_string();
-                    let p = e.path().join("horizon-ctl");
-                    p.is_file().then_some((name.starts_with("native-"), name, p))
-                })
-                .collect();
-            candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            if let Some((_, _, best)) = candidates.pop() {
-                return Ok(best);
+            for e in entries.filter_map(|e| e.ok()) {
+                let name = e.file_name().to_string_lossy().to_string();
+                let p = e.path().join(exe_name);
+                if p.is_file() {
+                    candidates.push((name.starts_with("native-"), name, p));
+                }
             }
         }
     }
-    Ok(PathBuf::from("horizon-ctl"))
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    if let Some((_, _, best)) = candidates.pop() {
+        return Ok(best);
+    }
+    Ok(PathBuf::from(exe_name))
 }
 
 /// Real CLI client wrapping `horizon-ctl`.

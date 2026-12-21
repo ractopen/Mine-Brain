@@ -1,0 +1,13 @@
+{
+  "id": "09_end_crystals_and_dragon",
+  "name": "Destroy End Crystals & Kill Ender Dragon",
+  "description": "Inside The End: destroy all End Crystals, defeat the Ender Dragon at central fountain (0, y, 0), and enter Exit Portal.",
+  "next": null,
+  "steps": [
+    { "action": "close_screen" },
+    { "action": "configure_survival", "legit_mine": false },
+    { "action": "organize" },
+    { "action": "baritone", "cmd": "goto 0 0" },
+    { "action": "log_note", "message": "Run `horizon-mine-rs dragon-run` inside The End to execute G10 End Crystal bow loop + G11 Ender Dragon fight loop." }
+  ]
+}

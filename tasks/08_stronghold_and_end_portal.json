@@ -1,0 +1,27 @@
+{
+  "id": "08_stronghold_and_end_portal",
+  "name": "Locate Stronghold, Anchor Bed & Enter End",
+  "description": "Restore Overworld Baritone settings, locate Stronghold, find end_portal_frame, and enter The End.",
+  "next": "09_end_crystals_and_dragon",
+  "skip_if": { "dimension_is": "end" },
+  "steps": [
+    { "action": "close_screen" },
+    { "action": "configure_survival", "legit_mine": false },
+    {
+      "if": { "not": { "block_nearby": { "block": "end_portal_frame", "radius": 48 } } },
+      "then": [
+        {
+          "if": { "cheat_locate_enabled": true },
+          "then": [
+            { "action": "locate_and_goto", "kind": "structure", "target": "minecraft:stronghold", "timeout_s": 900 }
+          ],
+          "else": [
+            { "action": "use_item", "item": "ender_eye" }
+          ]
+        }
+      ]
+    },
+    { "action": "baritone", "cmd": "goto end_portal_frame" },
+    { "action": "log_note", "message": "Arrived at Stronghold: break Silverfish spawner, click Bed outside room, fill empty frames, enter End Portal." }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "id": "03_iron_age",
+  "name": "Iron Age & Full Survival Kit",
+  "description": "Mine 30+ raw_iron and 1 flint, smelt iron, and batch-craft iron_pickaxe, shield, bucket, iron_sword, flint_and_steel, and full iron armor in defensive priority order.",
+  "next": "04_diamonds_and_obsidian",
+  "skip_if": {
+    "all": [
+      { "has_full_armor_tier": "iron" },
+      { "has_offhand": "shield" },
+      { "item_sum_gte": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+      { "item_sum_gte": { "items": ["water_bucket", "bucket"], "count": 1 } },
+      { "item_sum_gte": { "items": ["flint_and_steel"], "count": 1 } }
+    ]
+  },
+  "steps": [
+    { "action": "close_screen" },
+    {
+      "if": { "item_sum_lt": { "items": ["raw_iron", "iron_ingot"], "count": 30 } },
+      "then": [
+        {
+          "action": "bmine",
+          "target_count": 30,
+          "count_items": ["raw_iron", "iron_ingot"],
+          "blocks": ["iron_ore", "deepslate_iron_ore"],
+          "timeout_s": 480
+        }
+      ]
+    },
+    {
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["flint_and_steel"], "count": 1 } },
+          { "item_sum_lt": { "items": ["flint"], "count": 1 } }
+        ]
+      },
+      "then": [
+        {
+          "action": "bmine",
+          "target_count": 1,
+          "count_items": ["flint"],
+          "blocks": ["gravel"],
+          "timeout_s": 120
+        }
+      ]
+    },
+    {
+      "if": { "item_sum_gte": { "items": ["raw_iron"], "count": 1 } },
+      "then": [{ "action": "smelt", "item": "raw_iron", "wait_s": 160 }]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["iron_pickaxe", "diamond_pickaxe"], "count": 1 } },
+      "then": [{ "action": "craft", "recipe": "iron_pickaxe", "repeat": 1 }]
+    },
+    {
+      "if": { "not": { "has_offhand": "shield" } },
+      "then": [
+        {
+          "if": { "item_sum_lt": { "items": ["shield"], "count": 1 } },
+          "then": [{ "action": "craft", "recipe": "shield", "repeat": 1 }]
+        }
+      ]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["water_bucket", "bucket"], "count": 1 } },
+      "then": [{ "action": "craft", "recipe": "bucket", "repeat": 1 }]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["iron_sword", "diamond_sword"], "count": 1 } },
+      "then": [{ "action": "craft", "recipe": "iron_sword", "repeat": 1 }]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["flint_and_steel"], "count": 1 } },
+      "then": [{ "action": "craft", "recipe": "flint_and_steel", "repeat": 1 }]
+    },
+    { "if": { "not": { "has_full_armor_tier": "iron" } }, "then": [
+      { "action": "craft", "recipe": "iron_chestplate", "repeat": 1 },
+      { "action": "craft", "recipe": "iron_leggings", "repeat": 1 },
+      { "action": "craft", "recipe": "iron_helmet", "repeat": 1 },
+      { "action": "craft", "recipe": "iron_boots", "repeat": 1 }
+    ]},
+    { "action": "organize" }
+  ]
+}

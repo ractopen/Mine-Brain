@@ -1,0 +1,61 @@
+{
+  "id": "02_food_coal_bed",
+  "name": "Coal, Torches, Food & Bed",
+  "description": "Gather 12+ coal, craft torches, hunt animals for meat/wool, smelt meat, and craft a Bed if 3 wool are collected.",
+  "next": "03_iron_age",
+  "skip_if": {
+    "all": [
+      { "item_sum_gte": { "items": ["coal", "charcoal"], "count": 10 } },
+      { "item_sum_gte": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "baked_potato"], "count": 10 } }
+    ]
+  },
+  "steps": [
+    { "action": "close_screen" },
+    {
+      "if": { "item_sum_lt": { "items": ["coal", "charcoal"], "count": 12 } },
+      "then": [
+        {
+          "action": "bmine",
+          "target_count": 12,
+          "count_items": ["coal"],
+          "blocks": ["coal_ore", "deepslate_coal_ore"],
+          "timeout_s": 240
+        }
+      ]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["torch"], "count": 8 } },
+      "then": [{ "action": "craft", "recipe": "torch", "repeat": 2 }]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "beef", "porkchop", "mutton"], "count": 12 } },
+      "then": [
+        { "action": "baritone", "cmd": "surface" },
+        {
+          "action": "hunt_until",
+          "mobs": ["cow", "pig", "sheep", "chicken"],
+          "count_items": ["beef", "porkchop", "mutton", "chicken", "cooked_beef", "cooked_porkchop", "cooked_mutton"],
+          "target_count": 12,
+          "max_attempts": 12
+        }
+      ]
+    },
+    {
+      "if": { "item_sum_gte": { "items": ["beef"], "count": 1 } },
+      "then": [{ "action": "smelt", "item": "beef", "wait_s": 40 }]
+    },
+    {
+      "if": { "item_sum_gte": { "items": ["mutton"], "count": 1 } },
+      "then": [{ "action": "smelt", "item": "mutton", "wait_s": 40 }]
+    },
+    {
+      "if": { "item_sum_gte": { "items": ["porkchop"], "count": 1 } },
+      "then": [{ "action": "smelt", "item": "porkchop", "wait_s": 40 }]
+    },
+    {
+      "if": { "item_sum_gte": { "items": ["white_wool", "light_gray_wool", "gray_wool", "black_wool", "brown_wool"], "count": 3 } },
+      "then": [{ "action": "craft", "recipe": "bed", "repeat": 1 }]
+    },
+    { "action": "organize" }
+  ]
+}

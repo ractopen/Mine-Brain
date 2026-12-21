@@ -8,6 +8,7 @@ pub mod dragon_run;
 pub mod inventory;
 pub mod memory;
 pub mod runlog;
+pub mod task_engine;
 pub mod tasks;
 pub mod tools;
 pub mod types;
@@ -78,6 +79,23 @@ mod tests {
         assert_eq!(decide_combat_action("skeleton", 9.0, true, 1, false), CombatAction::Avoid);
         // Creeper / Warden -> Avoid
         assert_eq!(decide_combat_action("creeper", 20.0, true, 1, true), CombatAction::Avoid);
+    }
+
+    #[test]
+    fn all_json_task_specs_parse_and_chain_cleanly() {
+        let dir = crate::task_engine::find_tasks_dir();
+        let specs = crate::task_engine::list_json_tasks(&dir);
+        assert!(specs.len() >= 10, "expected >= 10 JSON task specs, found {}", specs.len());
+        // Verify chain from 00_get_wood walks all the way to 09_end_crystals_and_dragon without cycles
+        let mut cur = Some("00_get_wood".to_string());
+        let mut visited = 0;
+        while let Some(id) = cur {
+            let spec = crate::task_engine::load_task_spec(&dir, &id).expect("task spec must exist");
+            visited += 1;
+            assert!(visited <= 12, "cycle in JSON task chain");
+            cur = spec.next;
+        }
+        assert_eq!(visited, 10);
     }
 
     #[test]

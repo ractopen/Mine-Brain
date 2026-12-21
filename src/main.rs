@@ -7,6 +7,7 @@ use horizon_mine_rs::dragon_run::{DragonRunConfig, DragonRunTask};
 use horizon_mine_rs::inventory::organize_inventory;
 use horizon_mine_rs::memory::WorldMemory;
 use horizon_mine_rs::runlog::{default_log_path, record_event, tail_formatted};
+use horizon_mine_rs::task_engine::{TaskEngine, find_tasks_dir, list_json_tasks, load_task_spec};
 use horizon_mine_rs::tasks::{GoalRunner, MineTask, Task};
 use horizon_mine_rs::types::{BlockPos, Preset};
 
@@ -26,6 +27,8 @@ fn print_usage() {
          \thorizon-mine-rs smelt <item> [wait_seconds]\n\
          \thorizon-mine-rs tasks\n\
          \thorizon-mine-rs task <name>\n\
+         \thorizon-mine-rs run-task <id> [--no-cheat]\n\
+         \thorizon-mine-rs run-chain [start_id] [--no-cheat]\n\
          \thorizon-mine-rs log [count]\n\
          \thorizon-mine-rs dragon-plan\n\
          \thorizon-mine-rs dragon-run [--prefix /b|#] [--no-cheat] [--dry-run]\n\
@@ -257,23 +260,55 @@ fn main() {
             }
         }
         "tasks" => {
-            let tasks_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tasks");
-            match std::fs::read_dir(&tasks_dir) {
-                Ok(entries) => {
-                    let mut names: Vec<String> = entries
-                        .filter_map(|e| e.ok())
-                        .map(|e| e.file_name().to_string_lossy().to_string())
-                        .filter(|n| n.ends_with(".md"))
-                        .collect();
-                    names.sort();
-                    println!("Modular tasks in {}:", tasks_dir.display());
-                    for n in names {
-                        println!("  - {}", n.trim_end_matches(".md"));
-                    }
+            let tasks_dir = find_tasks_dir();
+            let specs = list_json_tasks(&tasks_dir);
+            println!("Executable JSON tasks in {}:", tasks_dir.display());
+            for s in &specs {
+                println!(
+                    "  - {:<32} | {} (next: {})",
+                    s.id,
+                    s.name,
+                    s.next.as_deref().unwrap_or("END")
+                );
+            }
+            0
+        }
+        "run-task" => {
+            let Some(query) = args.get(2) else {
+                eprintln!("Usage: horizon-mine-rs run-task <id> [--no-cheat]");
+                std::process::exit(2);
+            };
+            let mut engine = TaskEngine::default();
+            if args.iter().any(|a| a == "--no-cheat") {
+                engine.allow_cheat_locate = false;
+            }
+            let dir = find_tasks_dir();
+            match load_task_spec(&dir, query).and_then(|spec| engine.run_task(&ctl, &spec)) {
+                Ok(_) => 0,
+                Err(e) => {
+                    eprintln!("run-task error: {e}");
+                    1
+                }
+            }
+        }
+        "run-chain" => {
+            let start = args
+                .get(2)
+                .filter(|a| !a.starts_with("--"))
+                .map(String::as_str)
+                .unwrap_or("00_get_wood");
+            let mut engine = TaskEngine::default();
+            if args.iter().any(|a| a == "--no-cheat") {
+                engine.allow_cheat_locate = false;
+            }
+            let dir = find_tasks_dir();
+            match engine.run_chain(&ctl, &dir, start) {
+                Ok(done) => {
+                    println!("Chain finished: {}", done.join(" -> "));
                     0
                 }
                 Err(e) => {
-                    eprintln!("Could not read tasks directory: {e}");
+                    eprintln!("run-chain error: {e}");
                     1
                 }
             }
