@@ -53,5 +53,15 @@ Both installers automatically enable `noAi:false`, `agentControl:true`, and `pau
 ## Testing
 
 ```bash
+cargo test
 python3 -m unittest discover -s tests -v
 ```
+
+## Project Vision & Git Branch Naming Convention
+
+See [GOAL.md](GOAL.md) for what we are building and the end-to-end Ender Dragon milestones.
+
+Branches follow the scheme **`<mc_version><d|r>`**:
+- `main` — stable trunk
+- `<mc_version>d` (e.g. **`26.3d`**) — active **development** branch for Minecraft `<mc_version>`
+- `<mc_version>r` (e.g. **`26.3r`**) — verified **release** branch for Minecraft `<mc_version>`
