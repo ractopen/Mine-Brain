@@ -136,6 +136,48 @@ mod tests {
     }
 
     #[test]
+    fn smart_death_recovery_filters_lava_void_tnt_despawn_and_cheap_gear() {
+        use crate::baritone::{RecoveryDecision, evaluate_death_recovery};
+        let spawn = BlockPos { x: 0, y: 64, z: 0 };
+        let near = BlockPos { x: 30, y: 55, z: -20 };
+        let deep_far = BlockPos { x: 90, y: -35, z: 60 };
+
+        // Lava / Void / TNT -> Skip immediately
+        assert!(matches!(
+            evaluate_death_recovery(spawn, near, "Player tried to swim in lava", 5, true),
+            RecoveryDecision::Skip { .. }
+        ));
+        assert!(matches!(
+            evaluate_death_recovery(spawn, near, "Player fell out of the world", 5, true),
+            RecoveryDecision::Skip { .. }
+        ));
+        assert!(matches!(
+            evaluate_death_recovery(spawn, near, "Player was blown up by TNT", 5, true),
+            RecoveryDecision::Skip { .. }
+        ));
+        // Only basic tools lost -> Skip
+        assert!(matches!(
+            evaluate_death_recovery(spawn, near, "Player was slain by Zombie", 5, false),
+            RecoveryDecision::Skip { .. }
+        ));
+        // Elapsed too close to 300s despawn -> Skip
+        assert!(matches!(
+            evaluate_death_recovery(spawn, near, "Player was slain by Zombie", 260, true),
+            RecoveryDecision::Skip { .. }
+        ));
+        // Deep far cave -> Skip
+        assert!(matches!(
+            evaluate_death_recovery(spawn, deep_far, "Player was blown up by Creeper", 10, true),
+            RecoveryDecision::Skip { .. }
+        ));
+        // Nearby surface/shallow cave with valuable gear & fresh timer -> Recover!
+        assert!(matches!(
+            evaluate_death_recovery(spawn, near, "Player was blown up by Creeper", 10, true),
+            RecoveryDecision::Recover { .. }
+        ));
+    }
+
+    #[test]
     fn dragon_run_phase_detection_from_scratch_to_end() {
         let ow = base_state("overworld");
         let nether = base_state("the_nether");

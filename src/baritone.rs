@@ -98,6 +98,63 @@ impl BaritonePrefix {
     }
 }
 
+/// Outcome of the smart death-loot recovery evaluator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecoveryDecision {
+    Recover { est_travel_s: u64 },
+    Skip { reason: &'static str },
+}
+
+/// Evaluate whether death loot is actually worth recovering vs clearing the death waypoint and re-gearing.
+/// Accounts for: lava/fire/void/cactus destruction, TNT/secondary blast risk, 300s despawn timer,
+/// deep-cave vertical depth (`y < 0`), and lost gear value.
+pub fn evaluate_death_recovery(
+    spawn_pos: BlockPos,
+    death_pos: BlockPos,
+    death_msg: &str,
+    elapsed_s: u64,
+    lost_valuable_gear: bool,
+) -> RecoveryDecision {
+    let msg = death_msg.to_lowercase();
+    if msg.contains("lava")
+        || msg.contains("burned")
+        || msg.contains("flames")
+        || msg.contains("fire")
+        || msg.contains("out of the world")
+        || msg.contains("void")
+        || msg.contains("cactus")
+    {
+        return RecoveryDecision::Skip {
+            reason: "items destroyed by lava/fire/void/cactus",
+        };
+    }
+    if msg.contains("tnt") || msg.contains("intentional game design") {
+        return RecoveryDecision::Skip {
+            reason: "items destroyed by TNT/bed explosion",
+        };
+    }
+    if !lost_valuable_gear {
+        return RecoveryDecision::Skip {
+            reason: "only basic tools lost; faster to re-gear cleanly",
+        };
+    }
+    let horiz = (spawn_pos.x - death_pos.x).abs() + (spawn_pos.z - death_pos.z).abs();
+    let vert_drop = (spawn_pos.y - death_pos.y).max(0);
+    // Deep caves (y < 0) require tunneling + tool durability when naked (~1.8s per vertical block).
+    let est_travel_s = ((horiz as f64 / 4.2) + (vert_drop as f64 * 1.8)).ceil() as u64;
+    if elapsed_s + est_travel_s >= 270 {
+        return RecoveryDecision::Skip {
+            reason: "would despawn before arrival (300s limit)",
+        };
+    }
+    if death_pos.y < 0 && horiz + vert_drop > 110 {
+        return RecoveryDecision::Skip {
+            reason: "deep underground cave too risky/slow to recover naked",
+        };
+    }
+    RecoveryDecision::Recover { est_travel_s }
+}
+
 /// High-level client that drives an in-game Horizon Baritone native mod via `horizon-ctl`.
 #[derive(Debug, Clone, Copy)]
 pub struct BaritoneClient {
@@ -227,26 +284,38 @@ impl BaritoneClient {
         record_event(ctl, "wp_clear", "Cleared Baritone death waypoints");
     }
 
-    /// Auto-respawn and decide whether to sprint back to `death_pos` (`allowBreak false` so empty hands walk existing
-    /// tunnels instead of punching stone) or skip recovery if too far (>150 blocks) so we don't waste time past despawn.
-    pub fn recover_from_death(&self, ctl: &dyn CtlClient, death_pos: BlockPos) -> CtlResult<bool> {
+    /// Auto-respawn and decide whether to sprint back to `death_pos` using `evaluate_death_recovery()`
+    /// (checks lava/void/TNT destruction, 300s despawn timer, deep-cave risk, and gear value).
+    /// Always clears Baritone `death` waypoints when skipped or finished.
+    pub fn recover_from_death(
+        &self,
+        ctl: &dyn CtlClient,
+        death_pos: BlockPos,
+        death_msg: &str,
+        elapsed_s: u64,
+        lost_valuable_gear: bool,
+    ) -> CtlResult<bool> {
         let _ = self.stop(ctl);
         ctl.respawn()?;
         std::thread::sleep(Duration::from_millis(600));
         let spawn = ctl.state()?.block_pos;
-        let dist = spawn.manhattan(death_pos);
-        if dist > 150 {
-            println!(
-                "[DeathRecovery] Death pos ({},{},{}) is {dist} blocks away (>150); skipping recovery and clearing death waypoint.",
-                death_pos.x, death_pos.y, death_pos.z
-            );
-            self.clear_death_waypoints(ctl);
-            return Ok(false);
+        match evaluate_death_recovery(spawn, death_pos, death_msg, elapsed_s, lost_valuable_gear) {
+            RecoveryDecision::Skip { reason } => {
+                println!(
+                    "[DeathRecovery] Skipping recovery for ({},{},{}) — {reason}. Clearing death waypoints.",
+                    death_pos.x, death_pos.y, death_pos.z
+                );
+                record_event(ctl, "recovery_skip", reason);
+                self.clear_death_waypoints(ctl);
+                return Ok(false);
+            }
+            RecoveryDecision::Recover { est_travel_s } => {
+                println!(
+                    "[DeathRecovery] Respawned at ({},{},{}); recovering ({},{},{}) (est ~{est_travel_s}s)...",
+                    spawn.x, spawn.y, spawn.z, death_pos.x, death_pos.y, death_pos.z
+                );
+            }
         }
-        println!(
-            "[DeathRecovery] Respawned at ({},{},{}); walking back {dist} blocks to ({},{},{}) with allowBreak=false...",
-            spawn.x, spawn.y, spawn.z, death_pos.x, death_pos.y, death_pos.z
-        );
         let _ = self.exec(ctl, "set avoidance true");
         let _ = self.exec(ctl, "set mobAvoidanceCoefficient 5.0");
         let _ = self.exec(ctl, "set allowBreak false");
