@@ -245,6 +245,7 @@ impl BaritoneClient {
             ("allowBreak", if can_break { "true" } else { "false" }),
             ("allowPlace", "true"),
             ("allowParkour", "true"),
+            ("allowDiagonalAscend", "false"),
             ("allowWaterBucketFall", if has_water_bucket { "true" } else { "false" }),
             ("maxFallHeightNoWater", "3"),
             ("avoidance", "true"),
@@ -424,9 +425,14 @@ impl BaritoneClient {
         let start = Instant::now();
         let timeout = Duration::from_secs(timeout_s.max(5));
         let step = Duration::from_millis(poll_ms.max(250));
-        let mut last_pos: Option<BlockPos> = None;
+        let mut anchor_xz: Option<(i32, i32)> = None;
+        let mut last_inv_total: i32 = ctl
+            .inventory()
+            .map(|(s, _, _)| s.iter().map(|x| x.count).sum())
+            .unwrap_or(0);
         let mut last_hp: Option<f64> = None;
         let mut stall_polls: u32 = 0;
+        let mut unstuck_tried = false;
         let mut skip_mobs: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
 
         loop {
@@ -632,7 +638,18 @@ impl BaritoneClient {
                 )));
             }
 
-            if last_pos == Some(st.block_pos) {
+            let cur_inv_total: i32 = ctl
+                .inventory()
+                .map(|(s, _, _)| s.iter().map(|x| x.count).sum())
+                .unwrap_or(last_inv_total);
+            let inv_changed = cur_inv_total != last_inv_total;
+            last_inv_total = cur_inv_total;
+
+            let near_anchor = anchor_xz
+                .map(|(ax, az)| (st.block_pos.x - ax).abs() <= 1 && (st.block_pos.z - az).abs() <= 1)
+                .unwrap_or(false);
+
+            if near_anchor && !inv_changed {
                 stall_polls += 1;
                 // Fail fast after 4s if Baritone immediately rejected the command in chat.
                 if stall_polls == 4 {
@@ -648,17 +665,51 @@ impl BaritoneClient {
                         }
                     }
                 }
-                if stall_polls >= 20 {
+                // Auto-unstick at 8 polls (catches water-bobbing / dirt-corner jump loops where Y oscillates!).
+                if stall_polls == 8 && !unstuck_tried {
+                    unstuck_tried = true;
+                    println!(
+                        "[Unstick] Stuck near ({},{},{}) — clearing blocking dirt/leaves & stepping back...",
+                        st.block_pos.x, st.block_pos.y, st.block_pos.z
+                    );
+                    record_event(
+                        ctl,
+                        "auto_unstick",
+                        format!("Stuck near ({},{},{}); breaking soft corner block + backing up", st.block_pos.x, st.block_pos.y, st.block_pos.z),
+                    );
+                    let _ = self.pause(ctl);
+                    // Break any soft block right in front at eye/head level so we can climb out of riverbanks/corners.
+                    let yaw_rad = st.yaw.to_radians();
+                    let fx = (-yaw_rad.sin()).round() as i32;
+                    let fz = yaw_rad.cos().round() as i32;
+                    for dy in [1_i32, 0, 2] {
+                        let target = BlockPos {
+                            x: st.block_pos.x + fx,
+                            y: st.block_pos.y + dy,
+                            z: st.block_pos.z + fz,
+                        };
+                        let blk = ctl.block(target).unwrap_or_default();
+                        if blk.ends_with("_leaves")
+                            || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "snow" | "clay")
+                        {
+                            let _ = ctl.break_block(target);
+                        }
+                    }
+                    let _ = ctl.run_raw(&["move", "back", "0.8"]);
+                    let _ = self.resume(ctl);
+                }
+                if stall_polls >= 18 {
                     let _ = self.stop(ctl);
-                    record_event(ctl, "stalled", format!("Stalled 20s at ({},{},{})", st.block_pos.x, st.block_pos.y, st.block_pos.z));
+                    record_event(ctl, "stalled", format!("Stalled 18 polls near ({},{},{})", st.block_pos.x, st.block_pos.y, st.block_pos.z));
                     return Err(CtlError(format!(
-                        "Baritone stalled at ({}, {}, {})",
+                        "Baritone stalled near ({}, {}, {})",
                         st.block_pos.x, st.block_pos.y, st.block_pos.z
                     )));
                 }
             } else {
                 stall_polls = 0;
-                last_pos = Some(st.block_pos);
+                unstuck_tried = false;
+                anchor_xz = Some((st.block_pos.x, st.block_pos.z));
             }
 
             std::thread::sleep(step);
