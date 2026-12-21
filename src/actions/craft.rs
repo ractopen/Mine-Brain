@@ -413,6 +413,11 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
             (103, STONE_MATS), (105, STONE_MATS),
             (106, STONE_MATS), (107, STONE_MATS), (108, STONE_MATS),
         ],
+        "chest" => vec![
+            (100, PLANKS), (101, PLANKS), (102, PLANKS),
+            (103, PLANKS), (105, PLANKS),
+            (106, PLANKS), (107, PLANKS), (108, PLANKS),
+        ],
         "bed" | "white_bed" => vec![
             (103, WOOLS), (104, WOOLS), (105, WOOLS),
             (106, PLANKS), (107, PLANKS), (108, PLANKS),

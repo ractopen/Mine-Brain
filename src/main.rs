@@ -25,6 +25,9 @@ fn print_usage() {
          \tminebrain bgoto <x> <y> <z>\n\
          \tminebrain craft <recipe>\n\
          \tminebrain smelt <item> [wait_seconds]\n\
+         \tminebrain stash [medium|high|extreme] [label]\n\
+         \tminebrain withdraw <item> [count]\n\
+         \tminebrain chests\n\
          \tminebrain tasks\n\
          \tminebrain task <name>\n\
          \tminebrain run-task <id> [--no-cheat]\n\
@@ -427,6 +430,77 @@ fn main() {
                     1
                 }
             }
+        }
+        "stash" => {
+            let risk_raw = args.get(2).map(String::as_str).unwrap_or("high");
+            let label = args.get(3).map(String::as_str).unwrap_or("base");
+            let risk = horizon_mine_rs::storage::RiskLevel::parse(risk_raw);
+            let world = ctl
+                .run_raw(&["state"])
+                .ok()
+                .and_then(|v| v.get("world").and_then(|x| x.as_str()).map(str::to_string))
+                .unwrap_or_else(|| "DragonRun".into());
+            match horizon_mine_rs::storage::stash_valuables_for_risk(&ctl, &world, risk, label) {
+                Ok(msg) => {
+                    println!("{msg}");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Stash error: {e}");
+                    1
+                }
+            }
+        }
+        "withdraw" => {
+            let Some(item) = args.get(2) else {
+                eprintln!("Usage: minebrain withdraw <item> [count]");
+                std::process::exit(2);
+            };
+            let count = args.get(3).and_then(|s| s.parse::<i32>().ok()).unwrap_or(64);
+            let world = ctl
+                .run_raw(&["state"])
+                .ok()
+                .and_then(|v| v.get("world").and_then(|x| x.as_str()).map(str::to_string))
+                .unwrap_or_else(|| "DragonRun".into());
+            match horizon_mine_rs::storage::withdraw_item_from_chests(&ctl, &world, item, count) {
+                Ok(got) => {
+                    println!("Withdrew {got}x {item} from tracked chest(s)");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Withdraw error: {e}");
+                    1
+                }
+            }
+        }
+        "chests" => {
+            let world = ctl
+                .run_raw(&["state"])
+                .ok()
+                .and_then(|v| v.get("world").and_then(|x| x.as_str()).map(str::to_string))
+                .unwrap_or_else(|| "DragonRun".into());
+            if let Some(w) = memory.worlds.get(&world) {
+                if w.chests.is_empty() {
+                    println!("No tracked chests recorded for world '{world}' yet.");
+                } else {
+                    println!("Tracked Chests in '{world}' ({}):", w.chests.len());
+                    for c in &w.chests {
+                        let summary: Vec<String> = c.items.iter().map(|(k, v)| format!("{v}x {k}")).collect();
+                        println!(
+                            "  - [{}] ({},{},{}) [{}]: {}",
+                            c.label,
+                            c.pos[0],
+                            c.pos[1],
+                            c.pos[2],
+                            c.dimension,
+                            if summary.is_empty() { "empty".into() } else { summary.join(", ") }
+                        );
+                    }
+                }
+            } else {
+                println!("No tracked chests recorded for world '{world}' yet.");
+            }
+            0
         }
         "dragon-run" => {
             let mut cfg = DragonRunConfig::default();

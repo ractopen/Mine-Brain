@@ -236,12 +236,16 @@ impl BaritoneClient {
     /// Tunes mining loiter & break penalties for human-speed mining and sleeps 150ms so Baritone commits them.
     pub fn configure_survival(&self, ctl: &dyn CtlClient, legit_mine: bool) -> CtlResult<()> {
         let can_break = has_any_pickaxe(ctl);
+        let has_water_bucket = ctl
+            .inventory()
+            .map(|(slots, _, _)| slots.iter().any(|s| s.item == "water_bucket"))
+            .unwrap_or(false);
         let settings = [
             ("allowSprint", "true"),
             ("allowBreak", if can_break { "true" } else { "false" }),
             ("allowPlace", "true"),
             ("allowParkour", "true"),
-            ("allowWaterBucketFall", "true"),
+            ("allowWaterBucketFall", if has_water_bucket { "true" } else { "false" }),
             ("maxFallHeightNoWater", "3"),
             ("avoidance", "true"),
             ("autoTool", "true"),

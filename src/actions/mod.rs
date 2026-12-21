@@ -4,5 +4,6 @@ pub mod baritone;
 pub mod craft;
 pub mod dragon_run;
 pub mod inventory;
+pub mod storage;
 pub mod tasks;
 pub mod tools;
