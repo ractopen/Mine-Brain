@@ -307,40 +307,37 @@ impl BaritoneClient {
                 return Err(CtlError("Player died while Baritone was active".into()));
             }
 
-            // Auto-fight nearby reachable hostile mobs (<= 6.5m if armed, <= 3.5m if bare-handed).
-            let has_weapon = ctl
-                .inventory()
-                .ok()
-                .map(|(s, _, _)| {
-                    pick_best_tool_in_hotbar(&s, "sword").is_some()
-                        || pick_best_tool_in_hotbar(&s, "axe").is_some()
-                })
-                .unwrap_or(false);
-            let fight_radius = if has_weapon { 6.5 } else { 3.5 };
-            if let Some((mob_id, mob, dist)) = find_nearby_hostile(ctl, st.pos.1, fight_radius, &skip_mobs) {
-                println!("[Combat] Hostile '{mob}' (id={mob_id}) detected ({dist:.1}m away); pausing Baritone to fight...");
-                record_event(ctl, "auto_fight", format!("Engaging hostile '{mob}' id={mob_id} at {dist:.1}m"));
-                let _ = self.pause(ctl);
-                if let Ok((slots, _, _)) = ctl.inventory() {
-                    if let Some(weapon) = pick_best_tool_in_hotbar(&slots, "sword")
-                        .or_else(|| pick_best_tool_in_hotbar(&slots, "axe"))
-                    {
-                        let _ = ctl.select(weapon);
+            // Auto-fight nearby reachable hostile mobs ONLY when armed (sword/axe).
+            // Never waste 15s punching a 20 HP zombie bare-handed — flee briefly instead!
+            let weapon_name = ctl.inventory().ok().and_then(|(s, _, _)| {
+                pick_best_tool_in_hotbar(&s, "sword")
+                    .or_else(|| pick_best_tool_in_hotbar(&s, "axe"))
+                    .map(str::to_string)
+            });
+            if let Some(weapon) = weapon_name {
+                if let Some((mob_id, mob, dist)) = find_nearby_hostile(ctl, st.pos.1, 6.5, &skip_mobs) {
+                    println!("[Combat] Armed ({weapon}) vs '{mob}' (id={mob_id}, {dist:.1}m); pausing Baritone to fight...");
+                    record_event(ctl, "auto_fight", format!("Armed ({weapon}) engaging '{mob}' id={mob_id} at {dist:.1}m"));
+                    let _ = self.pause(ctl);
+                    let _ = ctl.select(&weapon);
+                    match ctl.hunt(&mob_id, 25) {
+                        Ok(_) => {
+                            record_event(ctl, "hunt_ok", format!("Killed/cleared '{mob}' id={mob_id}"));
+                            let _ = ctl.collect(6);
+                        }
+                        Err(e) => {
+                            record_event(ctl, "hunt_err", format!("Failed hunt '{mob}' id={mob_id}: {e}"));
+                            skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(15));
+                        }
                     }
+                    let _ = self.resume(ctl);
+                    stall_polls = 0;
+                    continue;
                 }
-                match ctl.hunt(&mob_id, 15) {
-                    Ok(_) => {
-                        record_event(ctl, "hunt_ok", format!("Killed/cleared '{mob}' id={mob_id}"));
-                        let _ = ctl.collect(6);
-                    }
-                    Err(e) => {
-                        record_event(ctl, "hunt_err", format!("Failed hunt '{mob}' id={mob_id}: {e}"));
-                        skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(15));
-                    }
-                }
-                let _ = self.resume(ctl);
-                stall_polls = 0;
-                continue;
+            } else if let Some((mob_id, mob, dist)) = find_nearby_hostile(ctl, st.pos.1, 4.5, &skip_mobs) {
+                println!("[Combat] Unarmed near '{mob}' ({dist:.1}m); skipping bare-hand fight and repositioning...");
+                record_event(ctl, "flee_unarmed", format!("Unarmed near '{mob}' id={mob_id} at {dist:.1}m; avoiding melee"));
+                skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(8));
             }
 
             if st.food <= 12 || (st.health <= 14.0 && st.food < 20) {
