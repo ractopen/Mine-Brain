@@ -12,6 +12,34 @@
   "steps": [
     { "action": "close_screen" },
     {
+      "if": { "not": { "has_offhand": "shield" } },
+      "then": [
+        {
+          "if": { "item_sum_lt": { "items": ["shield"], "count": 1 } },
+          "then": [{ "action": "craft", "recipe": "shield", "repeat": 1 }]
+        },
+        { "action": "organize" }
+      ]
+    },
+    {
+      "if": {
+        "item_sum_lt": {
+          "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "baked_potato", "golden_carrot"],
+          "count": 8
+        }
+      },
+      "then": [
+        { "action": "surface", "min_y": 63, "timeout_s": 180 },
+        {
+          "action": "hunt_until",
+          "mobs": ["cow", "pig", "sheep", "chicken"],
+          "count_items": ["beef", "porkchop", "mutton", "chicken", "cooked_beef", "cooked_porkchop", "cooked_mutton"],
+          "target_count": 12,
+          "max_attempts": 12
+        }
+      ]
+    },
+    {
       "if": {
         "all": [
           { "item_sum_lt": { "items": ["diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },

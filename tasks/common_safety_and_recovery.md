@@ -31,3 +31,7 @@ Cross-cutting rules enforced automatically in `horizon-mine-rs` (`src/baritone.r
 ## 6. Wood-Aware Station Pickup (`src/craft.rs::wood_plank_equivalents`)
 - When wood is plentiful (`logs * 4 + planks >= 16`), leaving a temporary `crafting_table` during batch crafting saves time.
 - When wood is low (`< 16` plank equivalents), any newly placed `crafting_table` is automatically broken and collected with the best axe right after crafting.
+
+## 7. No-Deep-Cave-Without-Food-And-Shield Gate (`tasks/04_diamonds_and_obsidian.json`)
+- Never descend to deep caves (`Y < 0`) with `0` cooked food or without a `shield` in offhand (`504`): winning 3+ consecutive fights without food leaves HP unable to regenerate and leads to avoidable deaths.
+- Always secure `shield` + `>= 8` cooked food + `water_bucket` before deep diamond/obsidian runs or entering the Nether.
