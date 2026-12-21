@@ -173,6 +173,7 @@ fn main() {
                             Ok(count >= target)
                         });
                         let _ = ctl.collect(8);
+                        let _ = organize_inventory(&ctl);
                         match res {
                             Ok(()) => {
                                 println!("Target reached: {:?} >= {target}", inv_items);
@@ -209,6 +210,7 @@ fn main() {
                             Ok(s.block_pos.manhattan(pos) <= 4)
                         }) {
                             Ok(()) => {
+                                let _ = organize_inventory(&ctl);
                                 println!("Arrived near ({x}, {y}, {z})");
                                 0
                             }
@@ -233,6 +235,7 @@ fn main() {
             match craft_3x3(&ctl, recipe) {
                 Ok(msg) => {
                     record_event(&ctl, "craft", &msg);
+                    let _ = organize_inventory(&ctl);
                     println!("{msg}");
                     0
                 }

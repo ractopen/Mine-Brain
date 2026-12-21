@@ -354,6 +354,7 @@ impl TaskEngine {
                     Ok(sum >= *target_count)
                 });
                 let _ = ctl.collect(8);
+                let _ = organize_inventory(ctl);
                 res
             }
             ActionStep::Bgoto { x, y, z, timeout_s } => {
@@ -432,6 +433,7 @@ impl TaskEngine {
             }
             ActionStep::Collect { radius } => {
                 let _ = ctl.collect(*radius);
+                let _ = organize_inventory(ctl);
                 Ok(())
             }
             ActionStep::UseItem { item } => {
@@ -460,6 +462,7 @@ impl TaskEngine {
         for step in &spec.steps {
             self.run_step(ctl, step)?;
         }
+        let _ = organize_inventory(ctl);
         println!("[TaskEngine] Completed {} — {}", spec.id, spec.name);
         record_event(ctl, "task_done", format!("{} — {}", spec.id, spec.name));
         Ok(true)
