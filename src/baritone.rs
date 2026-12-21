@@ -1,6 +1,6 @@
 //! Baritone native-mod bridge over `horizon-ctl` (`Mors` `/b ...` and `luhnox`/`presto` `#...`).
 
-use crate::combat::{BLOCK_OFF_ITEMS, CombatAction, RANGED_OR_BLAST_THREATS, best_hotbar_weapon, count_hostiles_nearby, decide_combat_action, engage_crit_or_hunt, has_shield_equipped, raise_shield_against, try_block_off};
+use crate::combat::{BLOCK_OFF_ITEMS, CombatAction, RANGED_OR_BLAST_THREATS, best_hotbar_weapon, engage_crit_or_hunt, evaluate_tactical_threat, has_shield_equipped, raise_shield_against, try_block_off};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::runlog::record_event;
 use crate::tools::{FOODS, PICKAXES};
@@ -451,34 +451,52 @@ impl BaritoneClient {
                 return Err(CtlError("Player died while Baritone was active".into()));
             }
 
-            // Tactical Combat Engine: Decide CritFight vs BlockOff vs Avoid using weapon, armor pieces, HP, headroom & horde count.
+            // Tactical Threat Engine: Evaluates ALL visible/aggroing mobs within 16m vs player HP/weapon/armor/shield!
             if let Some((mob_id, mob, dist, mpos)) = find_nearby_hostile(ctl, st.pos.1, 6.5, &skip_mobs) {
                 let (slots, armor, _) = ctl.inventory().unwrap_or_default();
                 let armor_pieces = armor.iter().filter(|(_, it)| it.is_some()).count();
                 let weapon_opt = best_hotbar_weapon(&slots);
+                let shielded = has_shield_equipped(ctl);
                 let has_blocks = BLOCK_OFF_ITEMS
                     .iter()
                     .any(|&b| slots.iter().any(|s| (0..=8).contains(&s.slot) && s.item == b && s.count >= 2));
-                let horde = count_hostiles_nearby(ctl, st.pos.1, 12.0);
-                // Never stop to melee a mob if a Creeper is lurking within 13m and we lack a shield!
-                let creeper_nearby = ctl
-                    .entities(14)
-                    .ok()
-                    .and_then(|v| v.get("entities").and_then(|a| a.as_array()).cloned())
-                    .map(|arr| {
-                        arr.iter().any(|e| {
-                            e.get("type")
-                                .and_then(|x| x.as_str())
-                                .map(|t| strip_mc_prefix(t) == "creeper")
-                                .unwrap_or(false)
-                                && e.get("distance").and_then(|x| x.as_f64()).unwrap_or(99.0) <= 13.0
-                        })
-                    })
-                    .unwrap_or(false);
-                let mut decision = decide_combat_action(&mob, st.health, weapon_opt.is_some(), armor_pieces, horde, has_blocks);
-                if decision == CombatAction::CritFight && creeper_nearby && !has_shield_equipped(ctl) {
-                    decision = CombatAction::Avoid;
+
+                let mut threat_list: Vec<(String, f64)> = Vec::new();
+                if let Ok(ents) = ctl.entities(18) {
+                    if let Some(arr) = ents.get("entities").and_then(|x| x.as_array()) {
+                        for e in arr {
+                            if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
+                                continue;
+                            }
+                            let y_ok = e
+                                .get("pos")
+                                .and_then(|p| p.as_array())
+                                .and_then(|a| a.get(1))
+                                .and_then(|v| v.as_f64())
+                                .map(|my| (my - st.pos.1).abs() <= 4.0)
+                                .unwrap_or(true);
+                            if !y_ok {
+                                continue;
+                            }
+                            let d = e.get("distance").and_then(|x| x.as_f64()).unwrap_or(99.0);
+                            if d <= 16.0 {
+                                if let Some(t) = e.get("type").and_then(|x| x.as_str()) {
+                                    threat_list.push((strip_mc_prefix(t).to_string(), d));
+                                }
+                            }
+                        }
+                    }
                 }
+                let refs: Vec<(&str, f64)> = threat_list.iter().map(|(m, d)| (m.as_str(), *d)).collect();
+                let horde = refs.len();
+                let decision = evaluate_tactical_threat(
+                    &refs,
+                    st.health,
+                    weapon_opt.as_deref(),
+                    armor_pieces,
+                    shielded,
+                    has_blocks,
+                );
 
                 match decision {
                     CombatAction::CritFight => {

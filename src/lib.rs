@@ -82,6 +82,24 @@ mod tests {
         assert_eq!(decide_combat_action("skeleton", 9.0, true, 4, 1, false), CombatAction::Avoid);
         // Creeper / Warden -> Avoid
         assert_eq!(decide_combat_action("creeper", 20.0, true, 4, 1, true), CombatAction::Avoid);
+
+        // Tactical threat-score (16m aggro sight):
+        use crate::combat::evaluate_tactical_threat;
+        // Spider + skeleton@7.7m + creeper@11.9m unarmored -> Avoid (never lock into 1v1!)
+        assert_eq!(
+            evaluate_tactical_threat(&[("spider", 4.9), ("skeleton", 7.7), ("creeper", 11.9)], 20.0, Some("stone_sword"), 0, false, true),
+            CombatAction::Avoid
+        );
+        // 3 zombies closing in while unarmored with cobble -> BlockOff!
+        assert_eq!(
+            evaluate_tactical_threat(&[("zombie", 4.0), ("zombie", 6.0), ("zombie", 9.0)], 20.0, Some("stone_sword"), 0, false, true),
+            CombatAction::BlockOff
+        );
+        // Full diamond armor + shield + diamond_sword vs 2 zombies -> CritFight!
+        assert_eq!(
+            evaluate_tactical_threat(&[("zombie", 4.0), ("zombie", 7.0)], 20.0, Some("diamond_sword"), 4, true, true),
+            CombatAction::CritFight
+        );
     }
 
     #[test]
