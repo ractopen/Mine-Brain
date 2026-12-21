@@ -589,8 +589,10 @@ impl BaritoneClient {
                         record_event(ctl, "auto_eat", format!("Eating {} (HP={:.1}, Food={})", food.item, st.health, st.food));
                         let _ = self.pause(ctl);
                         let _ = ctl.select(&food.item);
-                        let _ = ctl.use_item();
-                        std::thread::sleep(Duration::from_millis(1800));
+                        // Eating in Horizon requires holding right-click for ~32 ticks (1.8s), not a single use-item tap!
+                        let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                        std::thread::sleep(Duration::from_millis(1850));
+                        let _ = ctl.run_raw(&["mouse", "right", "up"]);
                         let _ = self.resume(ctl);
                     }
                 }
