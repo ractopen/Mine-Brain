@@ -57,9 +57,10 @@ cargo test
 python3 -m unittest discover -s tests -v
 ```
 
-## Project Vision & Git Branch Naming Convention
+## Project Vision, Architecture & Git Branch Naming Convention
 
-See [GOAL.md](GOAL.md) for what we are building and the end-to-end Ender Dragon milestones.
+- [GOAL.md](GOAL.md) — Project objective and Ender Dragon milestones.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Future-proof 4-layer Hybrid Game-AI architecture (**Hardline JSON Rules + Reflex Arbiter + Utility AI + GOAP & HTN Planners**).
 
 Branches follow the scheme **`<mc_version><d|r>`**:
 - `main` — stable trunk

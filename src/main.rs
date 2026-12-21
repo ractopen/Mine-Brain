@@ -29,6 +29,7 @@ fn print_usage() {
          \thorizon-mine-rs task <name>\n\
          \thorizon-mine-rs run-task <id> [--no-cheat]\n\
          \thorizon-mine-rs run-chain [start_id] [--no-cheat]\n\
+         \thorizon-mine-rs goap <goal> [count]\n\
          \thorizon-mine-rs log [count]\n\
          \thorizon-mine-rs dragon-plan\n\
          \thorizon-mine-rs dragon-run [--prefix /b|#] [--no-cheat] [--dry-run]\n\
@@ -359,6 +360,40 @@ fn main() {
                 }
                 None => {
                     eprintln!("Task '{query}' not found in {}", tasks_dir.display());
+                    1
+                }
+            }
+        }
+        "goap" => {
+            let Some(goal) = args.get(2) else {
+                eprintln!("Usage: horizon-mine-rs goap <goal_item> [count] (e.g. iron_armor, diamond_pickaxe, obsidian, dragon_defeated)");
+                std::process::exit(2);
+            };
+            let count: i32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
+            match horizon_mine_rs::goap::GoapLibrary::load_default() {
+                Ok(lib) => {
+                    let state = match ctl.inventory() {
+                        Ok((slots, armor, offhand)) => {
+                            horizon_mine_rs::goap::GoapLibrary::state_from_inventory(&slots, &armor, offhand.as_deref())
+                        }
+                        Err(_) => std::collections::BTreeMap::new(),
+                    };
+                    match lib.plan(&state, goal, count) {
+                        Ok(plan) => {
+                            println!("GOAP Plan for '{}' (est ~{}s, {} step(s)):", plan.goal, plan.total_cost_s, plan.steps.len());
+                            for (idx, step) in plan.steps.iter().enumerate() {
+                                println!("  {:>2}. {:<24} x{:<2} (~{}s)", idx + 1, step.action_id, step.repeat, step.total_cost_s);
+                            }
+                            0
+                        }
+                        Err(e) => {
+                            eprintln!("GOAP error: {e}");
+                            1
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("GOAP load error: {e}");
                     1
                 }
             }
