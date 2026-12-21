@@ -189,14 +189,15 @@ pub fn format_eta(seconds: u64) -> String {
 }
 
 /// Score-based pickaxe decision calculator: balances mining speed against durability & material scarcity.
-/// - Never drops down to slow `stone_pickaxe` when a healthy `iron_pickaxe` or `diamond_pickaxe` is available.
-/// - Uses `diamond_pickaxe` freely (speed 8.0, 1561 uses) unless it is running low (`<= 120` uses) AND `spare_diamonds < 3`.
-/// - Only falls back to `stone_pickaxe` on cheap stone when higher-tier picks are critically scarce.
+/// - In X-Ray / fast-burn mode (`xray_fast_burn = true`), iron & diamonds are cheap to replenish, so ALWAYS use
+///   the fastest valid pickaxe (`diamond_pickaxe` -> `iron_pickaxe`) with zero scarcity penalty!
+/// - In legit mode (`xray_fast_burn = false`), preserves nearly-worn diamond/iron picks when replacement mats are scarce.
 pub fn pick_economical_pickaxe<'a>(
     slots: &'a [InventorySlot],
     block_name: &str,
     spare_iron: i32,
     spare_diamonds: i32,
+    xray_fast_burn: bool,
 ) -> Option<&'a str> {
     let clean = strip_mc_prefix(block_name);
     let min_tier: u8 = if matches!(clean, "obsidian" | "crying_obsidian" | "ancient_debris" | "respawn_anchor") {
@@ -239,12 +240,15 @@ pub fn pick_economical_pickaxe<'a>(
             .map(|(_, lvl)| (*lvl * *lvl + 1) as f64 * 0.4)
             .sum();
 
-        // Scarcity penalty ONLY when the higher-tier pick is actually low AND we lack replacement materials.
-        let scarcity_penalty = match s.item.as_str() {
-            "diamond_pickaxe" | "netherite_pickaxe" if min_tier < 4 && dur <= 120 && spare_diamonds < 3 => 6.0,
-            "iron_pickaxe" if min_tier < 3 && dur <= 40 && spare_iron < 3 => 3.5,
-            "golden_pickaxe" => 10.0, // terrible 32 durability
-            _ => 0.0,
+        let scarcity_penalty = if xray_fast_burn {
+            if s.item == "golden_pickaxe" { 10.0 } else { 0.0 }
+        } else {
+            match s.item.as_str() {
+                "diamond_pickaxe" | "netherite_pickaxe" if min_tier < 4 && dur <= 120 && spare_diamonds < 3 => 6.0,
+                "iron_pickaxe" if min_tier < 3 && dur <= 40 && spare_iron < 3 => 3.5,
+                "golden_pickaxe" => 10.0,
+                _ => 0.0,
+            }
         };
 
         let score = speed + ench_speed - scarcity_penalty;

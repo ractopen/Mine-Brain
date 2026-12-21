@@ -359,10 +359,10 @@ impl BaritoneClient {
                         continue;
                     }
                     CombatAction::Avoid => {
-                        // Fast directional shield block against imminent Creeper blast (<=4.5m) or ranged volley (<=12m)!
+                        // Fast directional shield block OR active Creeper blast-shield + backpedal!
                         if has_shield_equipped(ctl)
                             && RANGED_OR_BLAST_THREATS.contains(&mob.as_str())
-                            && ((mob == "creeper" && dist <= 4.5) || (mob != "creeper" && dist <= 12.0))
+                            && ((mob == "creeper" && dist <= 5.0) || (mob != "creeper" && dist <= 12.0))
                         {
                             let hold = if mob == "creeper" { 1500 } else { 700 };
                             println!("[Combat] Fast Shield Block vs '{mob}' ({dist:.1}m, {hold}ms)!");
@@ -370,6 +370,21 @@ impl BaritoneClient {
                             raise_shield_against(ctl, &mob, mpos, hold);
                             let _ = self.resume(ctl);
                             skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(4));
+                            continue;
+                        }
+                        if mob == "creeper" && dist <= 5.5 {
+                            println!("[Combat] Creeper at {dist:.1}m (no shield)! Placing blast block & backing away...");
+                            let _ = self.pause(ctl);
+                            let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
+                            let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);
+                            let _ = ctl.run_raw(&["move", "back", "1.4"]);
+                            record_event(
+                                ctl,
+                                "creeper_evade",
+                                format!("Evaded creeper id={mob_id} at {dist:.1}m (blast_block={placed})"),
+                            );
+                            let _ = self.resume(ctl);
+                            skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(3));
                             continue;
                         }
                         if dist <= 5.0 {
