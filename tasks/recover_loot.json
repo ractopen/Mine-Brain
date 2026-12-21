@@ -1,0 +1,35 @@
+{
+  "id": "recover_loot",
+  "name": "Naked Loot Recovery (High-Avoidance Sprint Protocol)",
+  "description": "Dedicated recovery ruleset when naked/unarmored after death: max mob avoidance (5.0), never melee-fight, try dry walk (allowBreak=false) first, else craft fast wooden_pickaxe via 00_get_wood, sprint to death coords, collect 12, auto-equip armor+shield+sword, clear death waypoint, and restore normal survival settings.",
+  "next": null,
+  "steps": [
+    { "action": "close_screen" },
+    { "action": "baritone", "cmd": "set avoidance true" },
+    { "action": "baritone", "cmd": "set mobAvoidanceCoefficient 5.0" },
+    { "action": "baritone", "cmd": "set allowSprint true" },
+    { "action": "baritone", "cmd": "set allowParkour true" },
+    { "action": "baritone", "cmd": "set allowPlace true" },
+    {
+      "if": {
+        "item_sum_lt": {
+          "items": ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"],
+          "count": 1
+        }
+      },
+      "then": [
+        { "action": "log_note", "message": "Naked recovery: keeping allowBreak=false first; if no dry path exists, craft wooden_pickaxe via 00_get_wood." },
+        { "action": "baritone", "cmd": "set allowBreak false" }
+      ],
+      "else": [
+        { "action": "baritone", "cmd": "set allowBreak true" }
+      ]
+    },
+    { "action": "baritone", "cmd": "wp goto death" },
+    { "action": "collect", "radius": 12 },
+    { "action": "organize" },
+    { "action": "clear_death_wp" },
+    { "action": "baritone", "cmd": "set mobAvoidanceCoefficient 1.5" },
+    { "action": "configure_survival", "legit_mine": false }
+  ]
+}

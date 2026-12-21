@@ -247,6 +247,8 @@ impl BaritoneClient {
             "[DeathRecovery] Respawned at ({},{},{}); walking back {dist} blocks to ({},{},{}) with allowBreak=false...",
             spawn.x, spawn.y, spawn.z, death_pos.x, death_pos.y, death_pos.z
         );
+        let _ = self.exec(ctl, "set avoidance true");
+        let _ = self.exec(ctl, "set mobAvoidanceCoefficient 5.0");
         let _ = self.exec(ctl, "set allowBreak false");
         let _ = self.exec(ctl, "set allowPlace true");
         self.goto_xyz(ctl, death_pos)?;
@@ -264,7 +266,9 @@ impl BaritoneClient {
             std::thread::sleep(Duration::from_secs(1));
         }
         let _ = self.stop(ctl);
-        let _ = ctl.collect(10);
+        let _ = ctl.collect(12);
+        let _ = crate::inventory::organize_inventory(ctl);
+        let _ = self.exec(ctl, "set mobAvoidanceCoefficient 1.5");
         let _ = self.exec(ctl, "set allowBreak true");
         let _ = self.exec(ctl, "set allowPlace true");
         self.clear_death_waypoints(ctl);
@@ -322,15 +326,16 @@ impl BaritoneClient {
                 return Err(CtlError("Player died while Baritone was active".into()));
             }
 
-            // Tactical Combat Engine: Decide CritFight vs BlockOff vs Avoid using weapon, HP, headroom & horde count.
+            // Tactical Combat Engine: Decide CritFight vs BlockOff vs Avoid using weapon, armor pieces, HP, headroom & horde count.
             if let Some((mob_id, mob, dist, mpos)) = find_nearby_hostile(ctl, st.pos.1, 6.5, &skip_mobs) {
-                let slots = ctl.inventory().ok().map(|(s, _, _)| s).unwrap_or_default();
+                let (slots, armor, _) = ctl.inventory().unwrap_or_default();
+                let armor_pieces = armor.iter().filter(|(_, it)| it.is_some()).count();
                 let weapon_opt = best_hotbar_weapon(&slots);
                 let has_blocks = BLOCK_OFF_ITEMS
                     .iter()
                     .any(|&b| slots.iter().any(|s| (0..=8).contains(&s.slot) && s.item == b && s.count >= 2));
                 let horde = count_hostiles_nearby(ctl, st.pos.1, 7.0);
-                let decision = decide_combat_action(&mob, st.health, weapon_opt.is_some(), horde, has_blocks);
+                let decision = decide_combat_action(&mob, st.health, weapon_opt.is_some(), armor_pieces, horde, has_blocks);
 
                 match decision {
                     CombatAction::CritFight => {

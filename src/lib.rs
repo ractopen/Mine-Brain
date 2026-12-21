@@ -68,17 +68,20 @@ mod tests {
 
     #[test]
     fn tactical_combat_decision_crit_vs_block_vs_avoid() {
-        // Armed + healthy 1v1 against zombie -> CritFight
-        assert_eq!(decide_combat_action("zombie", 20.0, true, 1, true), CombatAction::CritFight);
+        // Armed + armored + healthy 1v1 against zombie -> CritFight
+        assert_eq!(decide_combat_action("zombie", 20.0, true, 3, 1, true), CombatAction::CritFight);
         // Unarmed + healthy -> Avoid (never bare-hand a 20 HP zombie)
-        assert_eq!(decide_combat_action("zombie", 20.0, false, 1, false), CombatAction::Avoid);
+        assert_eq!(decide_combat_action("zombie", 20.0, false, 0, 1, false), CombatAction::Avoid);
+        // Naked (0 armor) vs skeleton or 2+ mobs -> BlockOff (if blocks) or Avoid (never rush naked!)
+        assert_eq!(decide_combat_action("skeleton", 20.0, true, 0, 1, true), CombatAction::BlockOff);
+        assert_eq!(decide_combat_action("zombie", 20.0, true, 0, 2, false), CombatAction::Avoid);
         // Outnumbered (3+ hostiles) with blocks -> BlockOff
-        assert_eq!(decide_combat_action("zombie", 18.0, true, 3, true), CombatAction::BlockOff);
+        assert_eq!(decide_combat_action("zombie", 18.0, true, 4, 3, true), CombatAction::BlockOff);
         // Low HP with blocks -> BlockOff; without blocks -> Avoid
-        assert_eq!(decide_combat_action("skeleton", 9.0, true, 1, true), CombatAction::BlockOff);
-        assert_eq!(decide_combat_action("skeleton", 9.0, true, 1, false), CombatAction::Avoid);
+        assert_eq!(decide_combat_action("skeleton", 9.0, true, 4, 1, true), CombatAction::BlockOff);
+        assert_eq!(decide_combat_action("skeleton", 9.0, true, 4, 1, false), CombatAction::Avoid);
         // Creeper / Warden -> Avoid
-        assert_eq!(decide_combat_action("creeper", 20.0, true, 1, true), CombatAction::Avoid);
+        assert_eq!(decide_combat_action("creeper", 20.0, true, 4, 1, true), CombatAction::Avoid);
     }
 
     #[test]

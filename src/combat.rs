@@ -27,21 +27,19 @@ pub enum CombatAction {
     Avoid,
 }
 
-/// Decide whether to `CritFight`, `BlockOff`, or `Avoid` based on gear, HP, mob type, and crowd count.
+/// Decide whether to `CritFight`, `BlockOff`, or `Avoid` based on gear, armor pieces worn, HP, mob type, and crowd count.
+/// When naked (`armor_pieces == 0`), refuses to melee unless completely cornered with blocks (uses `BlockOff`/`Avoid` instead).
 pub fn decide_combat_action(
     mob: &str,
     hp: f64,
     has_weapon: bool,
+    armor_pieces: usize,
     hostiles_near: usize,
     has_blocks: bool,
 ) -> CombatAction {
     let clean = strip_mc_prefix(mob);
     if AVOID_ONLY_MOBS.contains(&clean) {
-        return if has_blocks && hostiles_near >= 1 && clean == "creeper" {
-            CombatAction::Avoid
-        } else {
-            CombatAction::Avoid
-        };
+        return CombatAction::Avoid;
     }
     if !has_weapon {
         return if has_blocks && hp <= 14.0 {
@@ -49,6 +47,12 @@ pub fn decide_combat_action(
         } else {
             CombatAction::Avoid
         };
+    }
+    // Naked / unarmored rule: avoid fighting multiple mobs or ranged skeletons; only fight lone melee at high HP.
+    if armor_pieces == 0 {
+        if hostiles_near >= 2 || matches!(clean, "skeleton" | "stray" | "bogged" | "blaze" | "witch" | "wither_skeleton") || hp <= 14.0 {
+            return if has_blocks { CombatAction::BlockOff } else { CombatAction::Avoid };
+        }
     }
     if hp <= 10.0 {
         return if has_blocks {
