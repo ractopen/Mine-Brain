@@ -80,25 +80,61 @@ pub fn organize_inventory(ctl: &dyn CtlClient) -> CtlResult<usize> {
         (4, &foods),
         (5, &["torch"]),
         (6, &blocks),
-        (7, &["water_bucket"]),
+        (7, &["water_bucket", "bucket"]),
+        (8, &["flint_and_steel", "bow", "ender_eye"]),
     ];
 
+    // Upgrade hotbar slots to the STRICTLY BEST-RANKED candidate across 0..35 (never leave diamond tools in main bag!).
     let mut swaps: Vec<(i32, i32)> = Vec::new();
     let mut used: Vec<i32> = Vec::new();
     for &(dst, cands) in layout {
-        if let Some(&(cur, _)) = slot_map.get(&dst) {
-            if cands.contains(&cur) {
-                used.push(dst);
-                continue;
+        let cur_rank = slot_map
+            .get(&dst)
+            .and_then(|&(cur, _)| cands.iter().position(|&c| c == cur))
+            .unwrap_or(999);
+        let mut best_hit: Option<(usize, i32)> = None;
+        for (rank, &cand) in cands.iter().enumerate() {
+            if rank >= cur_rank {
+                break;
+            }
+            if let Some((&sid, _)) = slot_map
+                .iter()
+                .find(|&(&sid, &(item, _))| !used.contains(&sid) && sid != dst && item == cand)
+            {
+                best_hit = Some((rank, sid));
+                break;
             }
         }
-        'outer: for &cand in cands {
-            for (&sid, &(item, _)) in &slot_map {
-                if !used.contains(&sid) && sid != dst && item == cand {
-                    swaps.push((sid, dst));
-                    used.push(sid);
-                    break 'outer;
-                }
+        if let Some((_, sid)) = best_hit {
+            swaps.push((sid, dst));
+            used.push(sid);
+            used.push(dst);
+            // Update local shadow map so subsequent slots don't re-pick swapped slots.
+            let src_val = slot_map.remove(&sid);
+            let dst_val = slot_map.remove(&dst);
+            if let Some(v) = src_val {
+                slot_map.insert(dst, v);
+            }
+            if let Some(v) = dst_val {
+                slot_map.insert(sid, v);
+            }
+        } else if cur_rank < 999 {
+            used.push(dst);
+        }
+    }
+
+    // Evict obsolete wooden_pickaxe from hotbar (0..8) when a better pickaxe is already in slot 1.
+    let slot1_is_better_pick = slot_map
+        .get(&1)
+        .map(|&(it, _)| PICKAXES.contains(&it) && it != "wooden_pickaxe")
+        .unwrap_or(false);
+    if slot1_is_better_pick {
+        if let Some((&bad_slot, _)) = slot_map
+            .iter()
+            .find(|&(&sid, &(item, _))| (0..=8).contains(&sid) && sid != 1 && item == "wooden_pickaxe")
+        {
+            if let Some(free_main) = (9..=35).find(|m| !slot_map.contains_key(m)) {
+                swaps.push((bad_slot, free_main));
             }
         }
     }
@@ -117,9 +153,8 @@ pub fn organize_inventory(ctl: &dyn CtlClient) -> CtlResult<usize> {
     for (src, dst) in swaps {
         ctl.click_slot(src, false, false)?;
         ctl.click_slot(dst, false, false)?;
-        if slot_map.contains_key(&dst) {
-            ctl.click_slot(src, false, false)?;
-        }
+        // Return any displaced item from dst back into src.
+        ctl.click_slot(src, false, false)?;
         moves += 1;
     }
     let _ = ctl.close_screen();

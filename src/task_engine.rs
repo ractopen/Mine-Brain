@@ -320,6 +320,7 @@ impl TaskEngine {
                         || blk.ends_with("_leaves")
                         || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "clay")
                 });
+                let _ = organize_inventory(ctl);
                 if soft_only {
                     let _ = self.baritone.exec(ctl, "set allowBreak true");
                     let _ = self.baritone.exec(ctl, "set allowPlace true");

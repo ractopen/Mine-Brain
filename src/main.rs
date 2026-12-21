@@ -145,6 +145,7 @@ fn main() {
                         || matches!(*blk, "dirt" | "grass_block" | "sand" | "gravel" | "clay")
                 });
                 let b = BaritoneClient::default();
+                let _ = organize_inventory(&ctl);
                 if soft_only {
                     let _ = b.exec(&ctl, "set allowBreak true");
                     let _ = b.exec(&ctl, "set allowPlace true");
