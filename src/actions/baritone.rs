@@ -232,8 +232,8 @@ impl BaritoneClient {
         Ok(formatted)
     }
 
-    /// Apply safe survival defaults inside Baritone.
-    /// Sends only essential settings and sleeps 150ms (3 ticks) so Baritone commits them before any `/b mine` or `/b goto`.
+    /// Apply safe, fast survival defaults inside Baritone.
+    /// Tunes mining loiter & break penalties for human-speed mining and sleeps 150ms so Baritone commits them.
     pub fn configure_survival(&self, ctl: &dyn CtlClient, legit_mine: bool) -> CtlResult<()> {
         let can_break = has_any_pickaxe(ctl);
         let settings = [
@@ -242,9 +242,13 @@ impl BaritoneClient {
             ("allowPlace", "true"),
             ("allowParkour", "true"),
             ("allowWaterBucketFall", "true"),
+            ("maxFallHeightNoWater", "3"),
             ("avoidance", "true"),
             ("autoTool", "true"),
             ("enterPortal", "false"),
+            ("antiCheatCompatibility", "false"),
+            ("blockBreakAdditionalPenalty", "0.5"),
+            ("mineDropLoiterDurationMSThanksLouca", "50"),
             ("legitMine", if legit_mine { "true" } else { "false" }),
         ];
         for (k, v) in settings {

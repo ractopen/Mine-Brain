@@ -432,4 +432,15 @@ mod tests {
         // For only 3 blocks left, crafting iron_pickaxe is slower than finishing with stone_pickaxe
         assert!(!should_upgrade_to_iron(3, "exposed_only", Some("stone_pickaxe"), 3, 0, true));
     }
+
+    #[test]
+    fn station_reuse_distance_scales_with_abundance() {
+        use crate::craft::max_station_reuse_distance;
+        assert_eq!(max_station_reuse_distance("crafting_table", true, 0, 0), 6.0);
+        assert_eq!(max_station_reuse_distance("crafting_table", false, 24, 0), 10.0);
+        assert_eq!(max_station_reuse_distance("crafting_table", false, 8, 0), 16.0);
+        assert_eq!(max_station_reuse_distance("crafting_table", false, 0, 0), 28.0);
+        assert_eq!(max_station_reuse_distance("furnace", false, 0, 32), 12.0);
+        assert_eq!(max_station_reuse_distance("furnace", false, 0, 4), 28.0);
+    }
 }

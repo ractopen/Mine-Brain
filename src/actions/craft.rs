@@ -218,21 +218,62 @@ fn is_station_dry(ctl: &dyn CtlClient, pos: BlockPos) -> bool {
     })
 }
 
-/// Ensure a `crafting_table` or `furnace` is within reach:
-/// 1. Actively scans up to 28 blocks for an existing station (preferring dry, closest ones).
-/// 2. Walks directly (`ctl.goto`) or pathfinds around obstacles via Baritone (`goto_xyz`) to reuse it.
-/// 3. Only crafts & places a new station if no reachable one exists nearby.
+/// Cost-benefit max distance (blocks) to walk to an existing placed station instead of crafting/placing one here.
+/// Compares travel time (~d / 4.3 s) against crafting/placing cost (~1.5 s) weighted by resource scarcity.
+pub fn max_station_reuse_distance(
+    station: &str,
+    has_station_in_inv: bool,
+    wood_planks: i32,
+    stone_count: i32,
+) -> f64 {
+    if has_station_in_inv {
+        // Placing a station we already hold takes ~0.5s; only walk if one is right next to us.
+        return 6.0;
+    }
+    match station {
+        "crafting_table" => {
+            if wood_planks >= 16 {
+                10.0 // Abundant wood: crafting right here (~1.5s) beats a >10m detour.
+            } else if wood_planks >= 4 {
+                16.0 // Moderate wood: worth a short walk to avoid burning 4 planks.
+            } else {
+                28.0 // Low/zero wood: saves chopping a tree.
+            }
+        }
+        "furnace" => {
+            if stone_count >= 24 {
+                12.0 // Abundant cobble: craft locally if farther than 12m.
+            } else {
+                28.0 // Conserve cobble.
+            }
+        }
+        _ => 12.0,
+    }
+}
+
+/// Ensure a `crafting_table` or `furnace` is within reach using cost-benefit distance budgeting:
+/// 1. Compute `max_dist` from current inventory abundance (if we have abundant wood/stone or already hold
+///    the station, don't waste time walking far — craft/place right here instead!).
+/// 2. Scan within `max_dist` for an existing DRY station and walk/pathfind to it only if faster.
+/// 3. Otherwise craft & place a new station on dry ground.
 /// Returns `(pos, placed_new)`.
 pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos, bool)> {
     let cur_pos = ctl.state().map(|s| s.block_pos).unwrap_or(BlockPos { x: 0, y: 64, z: 0 });
-    if let Ok(mut found) = ctl.find_block(station, 28) {
+    let has_in_inv = ctl
+        .inventory()
+        .map(|(slots, _, _)| slots.iter().any(|s| s.item == station && s.count > 0))
+        .unwrap_or(false);
+    let wood_planks = wood_plank_equivalents(ctl);
+    let stone_count = total_matching(ctl, STONE_MATS).unwrap_or(0);
+    let max_dist = max_station_reuse_distance(station, has_in_inv, wood_planks, stone_count);
+    let scan_radius = (max_dist.ceil() as i32).clamp(6, 28);
+
+    if let Ok(mut found) = ctl.find_block(station, scan_radius) {
+        // Keep only dry stations within our cost-benefit distance budget.
+        found.retain(|p| cur_pos.dist2(*p).sqrt() <= max_dist && is_station_dry(ctl, *p));
         if !found.is_empty() {
-            // Sort by (dry first, then nearest squared distance).
-            found.sort_by_key(|p| {
-                let dry_rank = if is_station_dry(ctl, *p) { 0_i32 } else { 1_i32 };
-                (dry_rank, (cur_pos.dist2(*p) * 10.0) as i64)
-            });
-            for &pos in found.iter().take(3) {
+            found.sort_by_key(|p| (cur_pos.dist2(*p) * 10.0) as i64);
+            for &pos in found.iter().take(2) {
                 let dist = cur_pos.dist2(pos).sqrt();
                 let _ = ctl.goto(pos, 2.5, false, 10);
                 if let Ok(st) = ctl.state() {
@@ -240,11 +281,11 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
                         return Ok((pos, false));
                     }
                 }
-                // Terrain/ledge blocked straight-line goto: use Baritone pathfinding if within 24 blocks!
-                if dist <= 24.0 {
+                // Terrain/ledge blocked straight-line goto: use Baritone pathfinding only if still within budget.
+                if dist <= max_dist {
                     let b = crate::baritone::BaritoneClient::default();
                     let _ = b.goto_xyz(ctl, pos);
-                    let wait_res = b.wait_while(ctl, 18, 500, 6.0, |c| {
+                    let wait_res = b.wait_while(ctl, 15, 500, 6.0, |c| {
                         let st = c.state()?;
                         Ok(st.block_pos.dist2(pos).sqrt() <= 4.0)
                     });
