@@ -201,15 +201,62 @@ pub fn pickup_station(ctl: &dyn CtlClient, pos: BlockPos, station: &str) {
     }
 }
 
-/// Ensure a `crafting_table` or `furnace` is within reach (finds nearby within 20 blocks, else places one from inventory,
-/// auto-crafting a `crafting_table` if wood is available). Returns `(pos, placed_new)`.
+/// Check whether a station block position has water directly on top or at player standing level.
+fn is_station_dry(ctl: &dyn CtlClient, pos: BlockPos) -> bool {
+    let above = ctl
+        .block(BlockPos { x: pos.x, y: pos.y + 1, z: pos.z })
+        .unwrap_or_default();
+    if above == "water" || above == "flowing_water" {
+        return false;
+    }
+    // Check if at least one adjacent horizontal standing spot is dry.
+    [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)].iter().any(|(dx, dy, dz)| {
+        let b = ctl
+            .block(BlockPos { x: pos.x + dx, y: pos.y + dy, z: pos.z + dz })
+            .unwrap_or_default();
+        b != "water" && b != "flowing_water"
+    })
+}
+
+/// Ensure a `crafting_table` or `furnace` is within reach:
+/// 1. Actively scans up to 28 blocks for an existing station (preferring dry, closest ones).
+/// 2. Walks directly (`ctl.goto`) or pathfinds around obstacles via Baritone (`goto_xyz`) to reuse it.
+/// 3. Only crafts & places a new station if no reachable one exists nearby.
+/// Returns `(pos, placed_new)`.
 pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos, bool)> {
-    if let Ok(found) = ctl.find_block(station, 20) {
-        if let Some(&pos) = found.first() {
-            let _ = ctl.goto(pos, 2.5, false, 20);
-            if let Ok(st) = ctl.state() {
-                if st.block_pos.dist2(pos).sqrt() <= 4.2 {
-                    return Ok((pos, false));
+    let cur_pos = ctl.state().map(|s| s.block_pos).unwrap_or(BlockPos { x: 0, y: 64, z: 0 });
+    if let Ok(mut found) = ctl.find_block(station, 28) {
+        if !found.is_empty() {
+            // Sort by (dry first, then nearest squared distance).
+            found.sort_by_key(|p| {
+                let dry_rank = if is_station_dry(ctl, *p) { 0_i32 } else { 1_i32 };
+                (dry_rank, (cur_pos.dist2(*p) * 10.0) as i64)
+            });
+            for &pos in found.iter().take(3) {
+                let dist = cur_pos.dist2(pos).sqrt();
+                let _ = ctl.goto(pos, 2.5, false, 10);
+                if let Ok(st) = ctl.state() {
+                    if st.block_pos.dist2(pos).sqrt() <= 4.2 {
+                        return Ok((pos, false));
+                    }
+                }
+                // Terrain/ledge blocked straight-line goto: use Baritone pathfinding if within 24 blocks!
+                if dist <= 24.0 {
+                    let b = crate::baritone::BaritoneClient::default();
+                    let _ = b.goto_xyz(ctl, pos);
+                    let wait_res = b.wait_while(ctl, 18, 500, 6.0, |c| {
+                        let st = c.state()?;
+                        Ok(st.block_pos.dist2(pos).sqrt() <= 4.0)
+                    });
+                    let _ = b.stop(ctl);
+                    if wait_res.is_ok() {
+                        return Ok((pos, false));
+                    }
+                    if let Ok(st) = ctl.state() {
+                        if st.block_pos.dist2(pos).sqrt() <= 4.2 {
+                            return Ok((pos, false));
+                        }
+                    }
                 }
             }
         }

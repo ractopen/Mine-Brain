@@ -381,7 +381,7 @@ impl BaritoneClient {
         let mut recovered = false;
         while start.elapsed() < Duration::from_secs(90) {
             let st = ctl.state()?;
-            if st.health <= 0.0 || st.screen.contains("death") {
+            if st.health <= 0.0 || st.screen.contains("dead") || st.screen.contains("death") {
                 break;
             }
             if st.block_pos.manhattan(death_pos) <= 4 {
@@ -445,7 +445,7 @@ impl BaritoneClient {
             }
             last_hp = Some(st.health);
 
-            if st.health <= 0.0 || st.screen.contains("death") {
+            if st.health <= 0.0 || st.screen.contains("dead") || st.screen.contains("death") {
                 let _ = self.stop(ctl);
                 record_event(ctl, "player_death", "Player died while Baritone was active");
                 return Err(CtlError("Player died while Baritone was active".into()));
@@ -503,10 +503,20 @@ impl BaritoneClient {
                     )
                 });
                 if let Some(crate::brain::ReflexDecision::LeaveImmediately { reason }) = &reflex {
-                    println!("[Reflex] LEAVE IMMEDIATELY: {reason} -> /b invert (3s)");
+                    println!("[Reflex] LEAVE IMMEDIATELY: {reason} -> /b invert (3s) -> restore goal");
                     record_event(ctl, "reflex_leave", reason.clone());
                     let _ = self.exec(ctl, "invert");
-                    std::thread::sleep(Duration::from_secs(3));
+                    for _ in 0..6 {
+                        std::thread::sleep(Duration::from_millis(500));
+                        if let Ok(cur) = ctl.state() {
+                            if cur.health <= 0.0 || cur.screen.contains("dead") || cur.screen.contains("death") {
+                                break;
+                            }
+                        }
+                    }
+                    // Toggle invert a second time so Baritone restores the exact original goal
+                    // (GoalInverted{Goal} -> Goal) instead of walking away indefinitely.
+                    let _ = self.exec(ctl, "invert");
                     skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(6));
                     stall_polls = 0;
                     continue;
@@ -600,6 +610,13 @@ impl BaritoneClient {
 
             if st.health <= min_hp {
                 let _ = self.stop(ctl);
+                // Place an emergency barrier if a hostile mob is right next to us so we don't die frozen.
+                if let Some((_, mob, _, mpos)) = find_nearby_hostile(ctl, st.pos.1, 6.0, &std::collections::HashMap::new()) {
+                    if let Ok((slots, _, _)) = ctl.inventory() {
+                        let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
+                        record_event(ctl, "safety_barrier", format!("Emergency block-off vs '{mob}' (placed={placed})"));
+                    }
+                }
                 record_event(ctl, "safety_stop", format!("HP {:.1} <= {:.1}", st.health, min_hp));
                 return Err(CtlError(format!(
                     "Stopped Baritone for safety: HP {:.1} <= {:.1}",
