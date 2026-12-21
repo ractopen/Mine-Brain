@@ -1,6 +1,6 @@
 //! Baritone native-mod bridge over `horizon-ctl` (`Mors` `/b ...` and `luhnox`/`presto` `#...`).
 
-use crate::combat::{BLOCK_OFF_ITEMS, CombatAction, best_hotbar_weapon, count_hostiles_nearby, decide_combat_action, engage_crit_or_hunt, try_block_off};
+use crate::combat::{BLOCK_OFF_ITEMS, CombatAction, RANGED_OR_BLAST_THREATS, best_hotbar_weapon, count_hostiles_nearby, decide_combat_action, engage_crit_or_hunt, has_shield_equipped, raise_shield_against, try_block_off};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::runlog::record_event;
 use crate::tools::{FOODS, PICKAXES};
@@ -359,6 +359,19 @@ impl BaritoneClient {
                         continue;
                     }
                     CombatAction::Avoid => {
+                        // Fast directional shield block against imminent Creeper blast (<=4.5m) or ranged volley (<=12m)!
+                        if has_shield_equipped(ctl)
+                            && RANGED_OR_BLAST_THREATS.contains(&mob.as_str())
+                            && ((mob == "creeper" && dist <= 4.5) || (mob != "creeper" && dist <= 12.0))
+                        {
+                            let hold = if mob == "creeper" { 1500 } else { 700 };
+                            println!("[Combat] Fast Shield Block vs '{mob}' ({dist:.1}m, {hold}ms)!");
+                            let _ = self.pause(ctl);
+                            raise_shield_against(ctl, &mob, mpos, hold);
+                            let _ = self.resume(ctl);
+                            skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(4));
+                            continue;
+                        }
                         if dist <= 5.0 {
                             record_event(ctl, "avoid_mob", format!("Avoiding '{mob}' id={mob_id} at {dist:.1}m (armed={}, hp={:.1})", weapon_opt.is_some(), st.health));
                             skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(8));

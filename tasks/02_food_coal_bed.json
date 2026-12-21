@@ -24,10 +24,6 @@
       ]
     },
     {
-      "if": { "item_sum_lt": { "items": ["torch"], "count": 8 } },
-      "then": [{ "action": "craft", "recipe": "torch", "repeat": 2 }]
-    },
-    {
       "if": { "item_sum_lt": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "beef", "porkchop", "mutton"], "count": 12 } },
       "then": [
         { "action": "surface", "min_y": 63, "timeout_s": 180 },

@@ -15,11 +15,38 @@
   "steps": [
     { "action": "close_screen" },
     {
-      "if": { "item_sum_lt": { "items": ["raw_iron", "iron_ingot"], "count": 30 } },
+      "if": {
+        "all": [
+          { "not": { "has_offhand": "shield" } },
+          { "item_sum_lt": { "items": ["shield"], "count": 1 } },
+          { "item_sum_lt": { "items": ["iron_ingot"], "count": 4 } }
+        ]
+      },
+      "then": [
+        {
+          "if": { "item_sum_lt": { "items": ["raw_iron"], "count": 4 } },
+          "then": [
+            {
+              "action": "bmine",
+              "target_count": 4,
+              "count_items": ["raw_iron"],
+              "blocks": ["iron_ore", "deepslate_iron_ore"],
+              "timeout_s": 180
+            }
+          ]
+        },
+        { "action": "smelt", "item": "raw_iron", "wait_s": 42 },
+        { "action": "craft", "recipe": "shield", "repeat": 1 },
+        { "action": "craft", "recipe": "iron_pickaxe", "repeat": 1 },
+        { "action": "organize" }
+      ]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["raw_iron", "iron_ingot"], "count": 26 } },
       "then": [
         {
           "action": "bmine",
-          "target_count": 30,
+          "target_count": 26,
           "count_items": ["raw_iron", "iron_ingot"],
           "blocks": ["iron_ore", "deepslate_iron_ore"],
           "timeout_s": 480

@@ -8,8 +8,11 @@ use crate::tools::pick_best_tool_in_hotbar;
 use crate::types::{BlockPos, InventorySlot, strip_mc_prefix};
 use std::time::Duration;
 
-/// Mobs that should NEVER be blindly melee-rushed (prefer avoid/flee or block-off).
+/// Mobs that should NEVER be blindly melee-rushed (prefer avoid/flee or shield-block).
 pub const AVOID_ONLY_MOBS: &[&str] = &["creeper", "warden", "creaking", "ghast"];
+
+/// Ranged/explosive threats that warrant an instant directional shield raise when offhand has a shield.
+pub const RANGED_OR_BLAST_THREATS: &[&str] = &["skeleton", "stray", "bogged", "pillager", "blaze", "creeper"];
 
 /// Building blocks usable for emergency mob block-off walls.
 pub const BLOCK_OFF_ITEMS: &[&str] = &["cobblestone", "cobbled_deepslate", "dirt", "netherrack", "oak_planks"];
@@ -102,8 +105,37 @@ pub fn try_block_off(ctl: &dyn CtlClient, player: BlockPos, mob_pos: (f64, f64, 
     r1 || r2
 }
 
+/// Face `target_pos` and raise offhand shield (`mouse right down`) for `hold_ms` milliseconds to absorb
+/// incoming arrows, fireballs, melee swings, or creeper blasts, then release cleanly.
+pub fn raise_shield_against(
+    ctl: &dyn CtlClient,
+    mob_name: &str,
+    target_pos: (f64, f64, f64),
+    hold_ms: u64,
+) {
+    let _ = ctl.look_at(target_pos.0, target_pos.1 + 1.0, target_pos.2);
+    if ctl.run_raw(&["mouse", "right", "down"]).is_ok() {
+        record_event(
+            ctl,
+            "shield_block",
+            format!("Raised shield against '{mob_name}' for {hold_ms}ms"),
+        );
+        std::thread::sleep(Duration::from_millis(hold_ms));
+        let _ = ctl.run_raw(&["mouse", "right", "up"]);
+    }
+}
+
+/// Check if player currently has a `shield` equipped in offhand (`504`).
+pub fn has_shield_equipped(ctl: &dyn CtlClient) -> bool {
+    ctl.inventory()
+        .ok()
+        .and_then(|(_, _, offhand)| offhand)
+        .as_deref()
+        == Some("shield")
+}
+
 /// Perform up to 2 headroom-aware jump-crit strikes if mob is within melee reach (`<= 3.4m`),
-/// then finish cleanly with `ctl.hunt(mob_id, 20)`.
+/// raising the offhand shield during weapon cooldown (zero DPS loss!), then finish with `ctl.hunt(mob_id, 20)`.
 pub fn engage_crit_or_hunt(
     ctl: &dyn CtlClient,
     mob_id: &str,
@@ -113,13 +145,19 @@ pub fn engage_crit_or_hunt(
     player_pos: BlockPos,
     weapon: &str,
 ) -> Result<(), String> {
+    let shielded = has_shield_equipped(ctl);
+    if shielded && RANGED_OR_BLAST_THREATS.contains(&strip_mc_prefix(mob_name)) && dist > 3.4 {
+        // Block the opening arrow/fireball volley before closing distance!
+        raise_shield_against(ctl, mob_name, mob_pos, 650);
+    }
+
     let _ = ctl.select(weapon);
     let can_crit = dist <= 3.4 && has_crit_headroom(ctl, player_pos);
     if can_crit {
         record_event(
             ctl,
             "crit_attack",
-            format!("Jump-crit opening on '{mob_name}' id={mob_id} ({dist:.1}m, headroom=clear)"),
+            format!("Jump-crit opening on '{mob_name}' id={mob_id} ({dist:.1}m, headroom=clear, shield={shielded})"),
         );
         for _ in 0..2 {
             let _ = ctl.look_at(mob_pos.0, mob_pos.1 + 1.0, mob_pos.2);
@@ -128,7 +166,15 @@ pub fn engage_crit_or_hunt(
             let _ = ctl.run_raw(&["key", "space", "up"]);
             // Strike on the downward fall arc for 1.5x critical damage.
             let _ = ctl.attack(Some(mob_id));
-            std::thread::sleep(Duration::from_millis(580));
+            if shielded {
+                // Raise shield during the 550ms attack recharge so we block counter-hits with zero DPS loss!
+                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                std::thread::sleep(Duration::from_millis(520));
+                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                std::thread::sleep(Duration::from_millis(60));
+            } else {
+                std::thread::sleep(Duration::from_millis(580));
+            }
         }
     }
     // Finish off any remaining HP & collect drops.
