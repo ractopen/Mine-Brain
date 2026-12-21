@@ -100,19 +100,33 @@ mod tests {
 
     #[test]
     fn economical_pickaxe_conserves_iron_and_diamond() {
-        let slots = vec![
-            make_slot(1, "stone_pickaxe", 1),
-            make_slot(2, "iron_pickaxe", 1),
-            make_slot(3, "diamond_pickaxe", 1),
+        // Healthy diamond + iron + stone -> uses diamond_pickaxe (8.0 speed, 1561 dur) instead of slow stone!
+        let healthy = vec![
+            InventorySlot { slot: 1, item: "stone_pickaxe".into(), count: 1, damage: 0, remaining_durability: Some(131), enchantments: vec![] },
+            InventorySlot { slot: 2, item: "iron_pickaxe".into(), count: 1, damage: 0, remaining_durability: Some(250), enchantments: vec![] },
+            InventorySlot { slot: 3, item: "diamond_pickaxe".into(), count: 1, damage: 0, remaining_durability: Some(1561), enchantments: vec![] },
         ];
-        // Cheap stone/iron_ore -> uses stone_pickaxe first, conserving iron & diamond!
-        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "stone"), Some("stone_pickaxe"));
-        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "iron_ore"), Some("stone_pickaxe"));
-        // Diamonds/gold -> uses iron_pickaxe instead of burning diamond_pickaxe!
-        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "deepslate_diamond_ore"), Some("iron_pickaxe"));
-        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "gold_ore"), Some("iron_pickaxe"));
-        // Obsidian -> uses diamond_pickaxe!
-        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "obsidian"), Some("diamond_pickaxe"));
+        assert_eq!(crate::tools::pick_economical_pickaxe(&healthy, "stone", 0, 0), Some("diamond_pickaxe"));
+        assert_eq!(crate::tools::pick_economical_pickaxe(&healthy, "obsidian", 0, 0), Some("diamond_pickaxe"));
+
+        // Nearly-worn diamond (80 uses left, 0 spare diamonds) + healthy iron -> switches to iron_pickaxe for stone, saves diamond for obsidian!
+        let low_dia = vec![
+            InventorySlot { slot: 1, item: "stone_pickaxe".into(), count: 1, damage: 0, remaining_durability: Some(131), enchantments: vec![] },
+            InventorySlot { slot: 2, item: "iron_pickaxe".into(), count: 1, damage: 0, remaining_durability: Some(200), enchantments: vec![] },
+            InventorySlot { slot: 3, item: "diamond_pickaxe".into(), count: 1, damage: 1481, remaining_durability: Some(80), enchantments: vec![] },
+        ];
+        assert_eq!(crate::tools::pick_economical_pickaxe(&low_dia, "stone", 0, 0), Some("iron_pickaxe"));
+        assert_eq!(crate::tools::pick_economical_pickaxe(&low_dia, "obsidian", 0, 0), Some("diamond_pickaxe"));
+        // With >= 3 spare diamonds, still uses diamond_pickaxe freely!
+        assert_eq!(crate::tools::pick_economical_pickaxe(&low_dia, "stone", 0, 6), Some("diamond_pickaxe"));
+
+        // Nearly-worn iron (30 uses, 0 spare iron) + healthy stone -> saves iron for diamonds, uses stone for stone!
+        let low_iron = vec![
+            InventorySlot { slot: 1, item: "stone_pickaxe".into(), count: 1, damage: 0, remaining_durability: Some(131), enchantments: vec![] },
+            InventorySlot { slot: 2, item: "iron_pickaxe".into(), count: 1, damage: 220, remaining_durability: Some(30), enchantments: vec![] },
+        ];
+        assert_eq!(crate::tools::pick_economical_pickaxe(&low_iron, "stone", 0, 0), Some("stone_pickaxe"));
+        assert_eq!(crate::tools::pick_economical_pickaxe(&low_iron, "diamond_ore", 0, 0), Some("iron_pickaxe"));
     }
 
     #[test]

@@ -188,33 +188,71 @@ pub fn format_eta(seconds: u64) -> String {
     }
 }
 
-/// Economical tier-conservation pickaxe selector:
-/// - `obsidian` / `crying_obsidian` / `ancient_debris` -> requires `diamond_pickaxe` or `netherite_pickaxe`.
-/// - `diamond_ore` / `gold_ore` / `emerald_ore` / `redstone_ore` -> requires `iron_pickaxe` (saves diamond durability!).
-/// - `iron_ore` / `coal_ore` / `stone` / `deepslate` / `netherrack` -> prefers `stone_pickaxe` or `iron_pickaxe`
-///   over burning a `diamond_pickaxe` when a lower valid pickaxe is available in the hotbar.
-pub fn pick_economical_pickaxe<'a>(slots: &'a [InventorySlot], block_name: &str) -> Option<&'a str> {
+/// Score-based pickaxe decision calculator: balances mining speed against durability & material scarcity.
+/// - Never drops down to slow `stone_pickaxe` when a healthy `iron_pickaxe` or `diamond_pickaxe` is available.
+/// - Uses `diamond_pickaxe` freely (speed 8.0, 1561 uses) unless it is running low (`<= 120` uses) AND `spare_diamonds < 3`.
+/// - Only falls back to `stone_pickaxe` on cheap stone when higher-tier picks are critically scarce.
+pub fn pick_economical_pickaxe<'a>(
+    slots: &'a [InventorySlot],
+    block_name: &str,
+    spare_iron: i32,
+    spare_diamonds: i32,
+) -> Option<&'a str> {
     let clean = strip_mc_prefix(block_name);
-    let order: &[&str] = if matches!(clean, "obsidian" | "crying_obsidian" | "ancient_debris" | "respawn_anchor") {
-        &["diamond_pickaxe", "netherite_pickaxe"]
+    let min_tier: u8 = if matches!(clean, "obsidian" | "crying_obsidian" | "ancient_debris" | "respawn_anchor") {
+        4 // diamond+
     } else if clean.contains("diamond_ore")
         || clean.contains("gold_ore")
         || clean.contains("emerald_ore")
         || clean.contains("redstone_ore")
     {
-        &["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"]
+        3 // iron+
+    } else if clean.contains("iron_ore") || clean.contains("copper_ore") || clean.contains("lapis_ore") {
+        2 // stone+
     } else {
-        &["stone_pickaxe", "copper_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe", "wooden_pickaxe"]
+        1 // wooden+
     };
-    for &tier in order {
-        if let Some(hit) = slots
+
+    let mut best: Option<(f64, &'a str)> = None;
+    for s in slots.iter().filter(|s| (0..=8).contains(&s.slot) && PICKAXES.contains(&s.item.as_str())) {
+        let (tier, speed): (u8, f64) = match s.item.as_str() {
+            "netherite_pickaxe" => (5, 9.0),
+            "diamond_pickaxe" => (4, 8.0),
+            "iron_pickaxe" => (3, 6.0),
+            "copper_pickaxe" => (2, 5.0),
+            "stone_pickaxe" => (2, 4.0),
+            "golden_pickaxe" => (1, 12.0),
+            "wooden_pickaxe" => (1, 2.0),
+            _ => continue,
+        };
+        if tier < min_tier {
+            continue;
+        }
+        let dur = effective_durability(s).unwrap_or(999);
+        if dur <= 2 {
+            continue;
+        }
+        let ench_speed: f64 = s
+            .enchantments
             .iter()
-            .find(|s| (0..=8).contains(&s.slot) && s.item == tier && effective_durability(s).unwrap_or(999) > 2)
-        {
-            return Some(hit.item.as_str());
+            .filter(|(n, _)| strip_mc_prefix(n) == "efficiency")
+            .map(|(_, lvl)| (*lvl * *lvl + 1) as f64 * 0.4)
+            .sum();
+
+        // Scarcity penalty ONLY when the higher-tier pick is actually low AND we lack replacement materials.
+        let scarcity_penalty = match s.item.as_str() {
+            "diamond_pickaxe" | "netherite_pickaxe" if min_tier < 4 && dur <= 120 && spare_diamonds < 3 => 6.0,
+            "iron_pickaxe" if min_tier < 3 && dur <= 40 && spare_iron < 3 => 3.5,
+            "golden_pickaxe" => 10.0, // terrible 32 durability
+            _ => 0.0,
+        };
+
+        let score = speed + ench_speed - scarcity_penalty;
+        if best.map_or(true, |(bs, _)| score > bs) {
+            best = Some((score, s.item.as_str()));
         }
     }
-    pick_best_tool_in_hotbar(slots, "pickaxe")
+    best.map(|(_, name)| name).or_else(|| pick_best_tool_in_hotbar(slots, "pickaxe"))
 }
 
 /// Return true if upgrading/crafting an iron tool is estimated faster than finishing with `current_tool`.
