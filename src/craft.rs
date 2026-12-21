@@ -244,7 +244,9 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
             }
         }
     }
-    // Fallback: clear one adjacent soft block at eye/foot level and place there.
+    // Fallback: clear one adjacent block (soft block, or stone/deepslate when holding a pickaxe) into a wall alcove.
+    let slots = ctl.inventory().ok().map(|(s, _, _)| s).unwrap_or_default();
+    let pick_opt = crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe").map(str::to_string);
     for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)] {
         let pos = BlockPos {
             x: st.block_pos.x + dx,
@@ -252,10 +254,24 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
             z: st.block_pos.z + dz,
         };
         let blk = ctl.block(pos).unwrap_or_default();
-        if blk.ends_with("_leaves") || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "netherrack") {
-            if ctl.break_block(pos).is_ok() && ctl.place(pos, Some(station), false).is_ok() {
-                std::thread::sleep(Duration::from_millis(150));
-                return Ok((pos, true));
+        let is_soft = blk.ends_with("_leaves")
+            || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "netherrack");
+        let is_stone = matches!(
+            blk.as_str(),
+            "stone" | "deepslate" | "andesite" | "diorite" | "granite" | "tuff" | "cobblestone"
+        );
+        if is_soft || (is_stone && pick_opt.is_some()) {
+            if is_stone {
+                if let Some(ref p) = pick_opt {
+                    let _ = ctl.select(p);
+                }
+            }
+            if ctl.break_block(pos).is_ok() {
+                let _ = ensure_in_hotbar(ctl, station);
+                if ctl.place(pos, Some(station), false).is_ok() {
+                    std::thread::sleep(Duration::from_millis(150));
+                    return Ok((pos, true));
+                }
             }
         }
     }
