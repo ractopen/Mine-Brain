@@ -221,6 +221,12 @@ impl BaritoneClient {
         self.exec(ctl, "stop")
     }
 
+    /// Clear Baritone's auto-created `death` waypoints when they are no longer needed.
+    pub fn clear_death_waypoints(&self, ctl: &dyn CtlClient) {
+        let _ = self.exec(ctl, "wp clear death");
+        record_event(ctl, "wp_clear", "Cleared Baritone death waypoints");
+    }
+
     /// Auto-respawn and decide whether to sprint back to `death_pos` (`allowBreak false` so empty hands walk existing
     /// tunnels instead of punching stone) or skip recovery if too far (>150 blocks) so we don't waste time past despawn.
     pub fn recover_from_death(&self, ctl: &dyn CtlClient, death_pos: BlockPos) -> CtlResult<bool> {
@@ -231,9 +237,10 @@ impl BaritoneClient {
         let dist = spawn.manhattan(death_pos);
         if dist > 150 {
             println!(
-                "[DeathRecovery] Death pos ({},{},{}) is {dist} blocks away (>150); skipping recovery to re-gear faster.",
+                "[DeathRecovery] Death pos ({},{},{}) is {dist} blocks away (>150); skipping recovery and clearing death waypoint.",
                 death_pos.x, death_pos.y, death_pos.z
             );
+            self.clear_death_waypoints(ctl);
             return Ok(false);
         }
         println!(
@@ -260,6 +267,7 @@ impl BaritoneClient {
         let _ = ctl.collect(10);
         let _ = self.exec(ctl, "set allowBreak true");
         let _ = self.exec(ctl, "set allowPlace true");
+        self.clear_death_waypoints(ctl);
         Ok(recovered)
     }
 

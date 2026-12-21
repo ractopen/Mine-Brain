@@ -174,12 +174,12 @@ pub fn pickup_station(ctl: &dyn CtlClient, pos: BlockPos, station: &str) {
     }
 }
 
-/// Ensure a `crafting_table` or `furnace` is within reach (finds nearby or places one from inventory).
-/// Returns `(pos, placed_new)`. Only reuses a found station if `goto` brings us within reach (`<= 4.2` blocks).
+/// Ensure a `crafting_table` or `furnace` is within reach (finds nearby within 20 blocks, else places one from inventory,
+/// auto-crafting a `crafting_table` if wood is available). Returns `(pos, placed_new)`.
 pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos, bool)> {
-    if let Ok(found) = ctl.find_block(station, 8) {
+    if let Ok(found) = ctl.find_block(station, 20) {
         if let Some(&pos) = found.first() {
-            let _ = ctl.goto(pos, 2.5, false, 15);
+            let _ = ctl.goto(pos, 2.5, false, 20);
             if let Ok(st) = ctl.state() {
                 if st.block_pos.dist2(pos).sqrt() <= 4.2 {
                     return Ok((pos, false));
@@ -187,7 +187,13 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
             }
         }
     }
-    let _ = ensure_in_hotbar(ctl, station);
+    if ensure_in_hotbar(ctl, station).is_err() && station == "crafting_table" {
+        if find_slot_matching(ctl, PLANKS, 4)?.is_none() && find_slot_matching(ctl, LOGS, 1)?.is_some() {
+            let _ = craft_2x2(ctl, "planks");
+        }
+        let _ = craft_2x2(ctl, "crafting_table");
+        let _ = ensure_in_hotbar(ctl, station);
+    }
     let st = ctl.state()?;
     let mut candidates = Vec::new();
     for dy in [0_i32, 1, -1] {
