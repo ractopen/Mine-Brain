@@ -1,6 +1,7 @@
 //! `horizon-mine-rs`: Modular Rust automation core for Horizon (Minecraft 26.3).
 
 pub mod baritone;
+pub mod brain;
 pub mod combat;
 pub mod craft;
 pub mod ctl;
@@ -217,6 +218,44 @@ mod tests {
         assert!(matches!(
             evaluate_stuck_vs_reset(false, 0, 25, true),
             StuckDecision::Unstick { .. }
+        ));
+    }
+
+    #[test]
+    fn hardline_game_rules_json_blocks_illegal_harvest_and_arbitrates_reflex() {
+        use crate::brain::{GameRules, ReflexDecision, arbitrate_combat_reflex};
+        let rules = GameRules::load_default().expect("rules/minecraft_26_3.json must load");
+
+        // Hardline harvest law: cannot mine diamond_ore with wooden/stone pickaxe or bare hands!
+        assert!(rules.check_can_harvest("diamond_ore", &[]).is_err());
+        assert!(rules.check_can_harvest("diamond_ore", &[make_slot(1, "wooden_pickaxe", 1)]).is_err());
+        assert!(rules.check_can_harvest("diamond_ore", &[make_slot(1, "stone_pickaxe", 1)]).is_err());
+        assert!(rules.check_can_harvest("diamond_ore", &[make_slot(1, "iron_pickaxe", 1)]).is_ok());
+        // Cannot mine obsidian with iron_pickaxe; requires diamond_pickaxe!
+        assert!(rules.check_can_harvest("obsidian", &[make_slot(1, "iron_pickaxe", 1)]).is_err());
+        assert!(rules.check_can_harvest("obsidian", &[make_slot(1, "diamond_pickaxe", 1)]).is_ok());
+        // Cannot mine iron_ore with wooden_pickaxe; requires stone+!
+        assert!(rules.check_can_harvest("iron_ore", &[make_slot(1, "wooden_pickaxe", 1)]).is_err());
+        assert!(rules.check_can_harvest("iron_ore", &[make_slot(1, "stone_pickaxe", 1)]).is_ok());
+        // Soft logs always legal bare-handed!
+        assert!(rules.check_can_harvest("oak_log", &[]).is_ok());
+
+        // Layer-1 Reflex Arbiter:
+        let hist = std::collections::HashMap::new();
+        // Spider + skeleton + creeper unshielded -> LeaveImmediately!
+        assert!(matches!(
+            arbitrate_combat_reflex(&rules, &[("spider", 4.9), ("skeleton", 7.7), ("creeper", 11.9)], 20.0, Some("stone_sword"), 0, false, true, &hist),
+            ReflexDecision::LeaveImmediately { .. }
+        ));
+        // Full iron armor + shield + iron_sword vs lone skeleton -> EngageWin!
+        assert!(matches!(
+            arbitrate_combat_reflex(&rules, &[("skeleton", 5.0)], 20.0, Some("iron_sword"), 4, true, true, &hist),
+            ReflexDecision::EngageWin { .. }
+        ));
+        // Creeper at 4m unshielded -> ImmediateEvade!
+        assert!(matches!(
+            arbitrate_combat_reflex(&rules, &[("creeper", 4.0)], 20.0, Some("iron_sword"), 4, false, true, &hist),
+            ReflexDecision::ImmediateEvade { .. }
         ));
     }
 

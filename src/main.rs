@@ -146,6 +146,17 @@ fn main() {
                 });
                 let b = BaritoneClient::default();
                 let _ = organize_inventory(&ctl);
+                // Enforce hardline Minecraft harvest-tier rules from rules/minecraft_26_3.json!
+                if let Ok(rules) = horizon_mine_rs::brain::GameRules::load_default() {
+                    if let Ok((slots, _, _)) = ctl.inventory() {
+                        for blk in &blocks {
+                            if let Err(reason) = rules.check_can_harvest(blk, &slots) {
+                                eprintln!("{reason}");
+                                std::process::exit(1);
+                            }
+                        }
+                    }
+                }
                 if soft_only {
                     let _ = b.exec(&ctl, "set allowBreak true");
                     let _ = b.exec(&ctl, "set allowPlace true");

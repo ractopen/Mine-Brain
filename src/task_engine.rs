@@ -331,6 +331,16 @@ impl TaskEngine {
                         || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "clay")
                 });
                 let _ = organize_inventory(ctl);
+                // Enforce hardline Minecraft harvest-tier rules from rules/minecraft_26_3.json BEFORE starting Baritone!
+                if let Ok(rules) = crate::brain::GameRules::load_default() {
+                    if let Ok((slots, _, _)) = ctl.inventory() {
+                        for blk in blocks {
+                            if let Err(reason) = rules.check_can_harvest(blk, &slots) {
+                                return Err(CtlError(reason));
+                            }
+                        }
+                    }
+                }
                 if soft_only {
                     let _ = self.baritone.exec(ctl, "set allowBreak true");
                     let _ = self.baritone.exec(ctl, "set allowPlace true");

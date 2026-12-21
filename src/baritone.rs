@@ -489,6 +489,28 @@ impl BaritoneClient {
                 }
                 let refs: Vec<(&str, f64)> = threat_list.iter().map(|(m, d)| (m.as_str(), *d)).collect();
                 let horde = refs.len();
+                let rules_opt = crate::brain::GameRules::load_default().ok();
+                let reflex = rules_opt.as_ref().map(|r| {
+                    crate::brain::arbitrate_combat_reflex(
+                        r,
+                        &refs,
+                        st.health,
+                        weapon_opt.as_deref(),
+                        armor_pieces,
+                        shielded,
+                        has_blocks,
+                        &std::collections::HashMap::new(),
+                    )
+                });
+                if let Some(crate::brain::ReflexDecision::LeaveImmediately { reason }) = &reflex {
+                    println!("[Reflex] LEAVE IMMEDIATELY: {reason} -> /b invert (3s)");
+                    record_event(ctl, "reflex_leave", reason.clone());
+                    let _ = self.exec(ctl, "invert");
+                    std::thread::sleep(Duration::from_secs(3));
+                    skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(6));
+                    stall_polls = 0;
+                    continue;
+                }
                 let decision = evaluate_tactical_threat(
                     &refs,
                     st.health,

@@ -130,6 +130,14 @@ pub fn craft_2x2(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
         _ => return Err(CtlError(format!("Unknown 2x2 recipe '{recipe_name}'"))),
     };
 
+    // Auto-convert logs -> planks in 2x2 if recipe needs planks and we have raw logs in inventory!
+    let needs_planks = recipe.iter().filter(|(_, c)| *c == PLANKS).count() as i32;
+    if needs_planks > 0 && total_matching(ctl, PLANKS)? < needs_planks && total_matching(ctl, LOGS)? > 0 {
+        while total_matching(ctl, PLANKS)? < needs_planks && total_matching(ctl, LOGS)? > 0 {
+            let _ = craft_2x2(ctl, "planks");
+        }
+    }
+
     ensure_playing(ctl);
     ctl.open_inventory()?;
     std::thread::sleep(Duration::from_millis(120));
@@ -337,6 +345,14 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
         ],
         _ => return craft_2x2(ctl, recipe_name),
     };
+
+    // Auto-convert logs -> planks in 2x2 if recipe needs planks and we have raw logs in inventory!
+    let needs_planks = recipe.iter().filter(|(_, c)| *c == PLANKS).count() as i32;
+    if needs_planks > 0 && total_matching(ctl, PLANKS)? < needs_planks && total_matching(ctl, LOGS)? > 0 {
+        while total_matching(ctl, PLANKS)? < needs_planks && total_matching(ctl, LOGS)? > 0 {
+            let _ = craft_2x2(ctl, "planks");
+        }
+    }
 
     ensure_playing(ctl);
     let (table, placed_new) = ensure_station(ctl, "crafting_table")?;
