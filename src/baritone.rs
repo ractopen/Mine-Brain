@@ -459,8 +459,26 @@ impl BaritoneClient {
                 let has_blocks = BLOCK_OFF_ITEMS
                     .iter()
                     .any(|&b| slots.iter().any(|s| (0..=8).contains(&s.slot) && s.item == b && s.count >= 2));
-                let horde = count_hostiles_nearby(ctl, st.pos.1, 7.0);
-                let decision = decide_combat_action(&mob, st.health, weapon_opt.is_some(), armor_pieces, horde, has_blocks);
+                let horde = count_hostiles_nearby(ctl, st.pos.1, 12.0);
+                // Never stop to melee a mob if a Creeper is lurking within 13m and we lack a shield!
+                let creeper_nearby = ctl
+                    .entities(14)
+                    .ok()
+                    .and_then(|v| v.get("entities").and_then(|a| a.as_array()).cloned())
+                    .map(|arr| {
+                        arr.iter().any(|e| {
+                            e.get("type")
+                                .and_then(|x| x.as_str())
+                                .map(|t| strip_mc_prefix(t) == "creeper")
+                                .unwrap_or(false)
+                                && e.get("distance").and_then(|x| x.as_f64()).unwrap_or(99.0) <= 13.0
+                        })
+                    })
+                    .unwrap_or(false);
+                let mut decision = decide_combat_action(&mob, st.health, weapon_opt.is_some(), armor_pieces, horde, has_blocks);
+                if decision == CombatAction::CritFight && creeper_nearby && !has_shield_equipped(ctl) {
+                    decision = CombatAction::Avoid;
+                }
 
                 match decision {
                     CombatAction::CritFight => {
