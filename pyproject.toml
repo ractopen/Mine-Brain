@@ -8,8 +8,8 @@ version = "0.2.0"
 description = "Interactive GTK4/TUI auto-miner, farmer, and waypoint assistant for Horizon (Minecraft 26.3 in Rust) via horizon-ctl"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = { file = "LICENSE" }
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/Cyberpunk-Kazu/horizon-mine"
+Homepage = "https://github.com/ractopen/horizon-mine"

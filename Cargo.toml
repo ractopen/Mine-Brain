@@ -3,7 +3,7 @@ name = "horizon-mine-rs"
 version = "0.1.0"
 edition = "2024"
 description = "Modular, future-proof Rust automation core for Horizon (Minecraft: Java Edition 26.3)"
-license = "MIT"
+license-file = "LICENSE"
 
 [[bin]]
 name = "horizon-mine-rs"
