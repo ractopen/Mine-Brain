@@ -214,12 +214,17 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
             }
         }
     }
-    if ensure_in_hotbar(ctl, station).is_err() && station == "crafting_table" {
-        if find_slot_matching(ctl, PLANKS, 4)?.is_none() && find_slot_matching(ctl, LOGS, 1)?.is_some() {
-            let _ = craft_2x2(ctl, "planks");
+    if ensure_in_hotbar(ctl, station).is_err() {
+        if station == "crafting_table" {
+            if find_slot_matching(ctl, PLANKS, 4)?.is_none() && find_slot_matching(ctl, LOGS, 1)?.is_some() {
+                let _ = craft_2x2(ctl, "planks");
+            }
+            let _ = craft_2x2(ctl, "crafting_table");
+            let _ = ensure_in_hotbar(ctl, station);
+        } else if station == "furnace" && total_matching(ctl, STONE_MATS)? >= 8 {
+            let _ = craft_3x3(ctl, "furnace");
+            let _ = ensure_in_hotbar(ctl, station);
         }
-        let _ = craft_2x2(ctl, "crafting_table");
-        let _ = ensure_in_hotbar(ctl, station);
     }
     let st = ctl.state()?;
     let mut candidates = Vec::new();
