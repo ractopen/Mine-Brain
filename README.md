@@ -37,10 +37,12 @@ Both installers automatically enable `noAi:false`, `agentControl:true`, and `pau
 ## Usage
 
 - **Launch Horizon with Native Baritone (Precompiled Mors + Baritone 0.3.3):** `horizon-baritone launch --world DragonRun --wait`
-- **Baritone & Dragon Run CLI (`horizon-mine-rs`):**
-  - `horizon-mine-rs baritone help` / `horizon-mine-rs baritone mine 28 iron_ore deepslate_iron_ore` / `horizon-mine-rs baritone stop`
-  - `horizon-mine-rs craft <recipe>` (`planks`, `sticks`, `crafting_table`, `stone_pickaxe`, `iron_pickaxe`, `shield`, `bucket`, `iron_helmet`, `ender_eye`, etc.) & `horizon-mine-rs smelt <item> [seconds]`
-  - `horizon-mine-rs dragon-plan` & `horizon-mine-rs dragon-run [--cheat-locate|--no-cheat]` (full `G0`–`G11` guide in `DRAGON_RUN_LOG.md`)
+- **Baritone & JSON Task Engine CLI (`horizon-mine-rs` — Linux, macOS & Windows CMD/PowerShell):**
+  - `horizon-mine-rs tasks` — list all executable JSON tasks (`tasks/00_get_wood.json` .. `tasks/09_end_crystals_and_dragon.json`)
+  - `horizon-mine-rs run-task 00_get_wood` — parse & execute a single JSON task with `if`/`else` branching and `skip_if` guards
+  - `horizon-mine-rs run-chain 00_get_wood` (`--no-cheat` for pure legit) — run the entire Survival -> Ender Dragon JSON chain
+  - `horizon-mine-rs log 20` — inspect live structured telemetry (pos, HP, food, nearby mobs/attackers, combat & craft events)
+  - `horizon-mine-rs baritone help` / `horizon-mine-rs bmine 30 raw_iron iron_ore deepslate_iron_ore` / `horizon-mine-rs craft <recipe>` / `horizon-mine-rs smelt <item> [seconds]`
 - **Launch GUI:** `horizon-mine` (uses native **GTK4 + Libadwaita** on Linux when available, and automatically falls back to **Tkinter** on Windows, macOS, or minimal Linux)
 - **In-Game Chat Control (Any OS):** Enable **Listen In-Game Chat** in the GUI (or run `horizon-mine --listen`) and type `!mine <preset>`, `!pause`, `!resume`, `!stop`, or `!wp <name>` in Minecraft chat
 - **Hyprland Overlay Toggle (Optional):** `horizon-mine --toggle`

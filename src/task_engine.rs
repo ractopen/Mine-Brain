@@ -67,6 +67,12 @@ pub enum ActionStep {
     Baritone {
         cmd: String,
     },
+    Surface {
+        #[serde(default = "default_surface_y")]
+        min_y: i32,
+        #[serde(default = "default_timeout")]
+        timeout_s: u64,
+    },
     Bmine {
         target_count: i32,
         count_items: Vec<String>,
@@ -117,6 +123,7 @@ pub enum ActionStep {
 }
 
 fn default_timeout() -> u64 { 360 }
+fn default_surface_y() -> i32 { 63 }
 fn default_one() -> usize { 1 }
 fn default_smelt_wait() -> u64 { 45 }
 fn default_attempts() -> usize { 15 }
@@ -290,6 +297,17 @@ impl TaskEngine {
                 println!("[TaskEngine] Baritone: {sent}");
                 record_event(ctl, "baritone_cmd", sent);
                 Ok(())
+            }
+            ActionStep::Surface { min_y, timeout_s } => {
+                if ctl.state()?.block_pos.y >= *min_y {
+                    return Ok(());
+                }
+                let sent = self.baritone.surface(ctl)?;
+                println!("[TaskEngine] Surfacing (y >= {min_y}): {sent}");
+                record_event(ctl, "surface_start", format!("min_y={min_y}"));
+                self.baritone.wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
+                    Ok(c.state()?.block_pos.y >= *min_y)
+                })
             }
             ActionStep::Bmine {
                 target_count,

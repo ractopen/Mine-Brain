@@ -30,7 +30,7 @@
     {
       "if": { "item_sum_lt": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "beef", "porkchop", "mutton"], "count": 12 } },
       "then": [
-        { "action": "baritone", "cmd": "surface" },
+        { "action": "surface", "min_y": 63, "timeout_s": 180 },
         {
           "action": "hunt_until",
           "mobs": ["cow", "pig", "sheep", "chicken"],
