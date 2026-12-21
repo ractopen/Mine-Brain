@@ -37,6 +37,22 @@
       "then": [{ "action": "craft", "recipe": "diamond_sword", "repeat": 1 }]
     },
     {
+      "if": { "item_sum_gte": { "items": ["diamond"], "count": 8 } },
+      "then": [{ "action": "craft", "recipe": "diamond_chestplate", "repeat": 1 }]
+    },
+    {
+      "if": { "item_sum_gte": { "items": ["diamond"], "count": 7 } },
+      "then": [{ "action": "craft", "recipe": "diamond_leggings", "repeat": 1 }]
+    },
+    {
+      "if": { "item_sum_gte": { "items": ["diamond"], "count": 5 } },
+      "then": [{ "action": "craft", "recipe": "diamond_helmet", "repeat": 1 }]
+    },
+    {
+      "if": { "item_sum_gte": { "items": ["diamond"], "count": 4 } },
+      "then": [{ "action": "craft", "recipe": "diamond_boots", "repeat": 1 }]
+    },
+    {
       "if": { "item_sum_lt": { "items": ["golden_boots", "gold_ingot", "raw_gold"], "count": 4 } },
       "then": [
         {

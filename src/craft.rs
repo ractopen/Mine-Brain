@@ -318,6 +318,18 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
         "golden_boots" => vec![(103, &["gold_ingot"]), (105, &["gold_ingot"]), (106, &["gold_ingot"]), (108, &["gold_ingot"])],
         "diamond_pickaxe" => vec![(100, &["diamond"]), (101, &["diamond"]), (102, &["diamond"]), (104, &["stick"]), (107, &["stick"])],
         "diamond_sword" => vec![(101, &["diamond"]), (104, &["diamond"]), (107, &["stick"])],
+        "diamond_helmet" => vec![(100, &["diamond"]), (101, &["diamond"]), (102, &["diamond"]), (103, &["diamond"]), (105, &["diamond"])],
+        "diamond_chestplate" => vec![
+            (100, &["diamond"]), (102, &["diamond"]),
+            (103, &["diamond"]), (104, &["diamond"]), (105, &["diamond"]),
+            (106, &["diamond"]), (107, &["diamond"]), (108, &["diamond"]),
+        ],
+        "diamond_leggings" => vec![
+            (100, &["diamond"]), (101, &["diamond"]), (102, &["diamond"]),
+            (103, &["diamond"]), (105, &["diamond"]),
+            (106, &["diamond"]), (108, &["diamond"]),
+        ],
+        "diamond_boots" => vec![(103, &["diamond"]), (105, &["diamond"]), (106, &["diamond"]), (108, &["diamond"])],
         "bow" => vec![
             (101, &["stick"]), (102, &["string"]),
             (103, &["stick"]), (105, &["string"]),
