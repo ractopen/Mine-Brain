@@ -59,10 +59,23 @@ python3 -m unittest discover -s tests -v
 
 ## Project Vision, Architecture & Git Branch Naming Convention
 
-- [GOAL.md](GOAL.md) — Project objective and Ender Dragon milestones.
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Future-proof 4-layer Hybrid Game-AI architecture (**Hardline JSON Rules + Reflex Arbiter + Utility AI + GOAP & HTN Planners**).
+- [docs/GOAL.md](docs/GOAL.md) — Project objective and Ender Dragon milestones.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Future-proof 4-layer Hybrid Game-AI architecture (**Hardline JSON Rules + Reflex Arbiter + Utility AI + GOAP & HTN Planners**).
+- [docs/DRAGON_RUN_LOG.md](docs/DRAGON_RUN_LOG.md) — Full Survival -> Ender Dragon runbook & verified live findings.
 
-Branches follow the scheme **`<mc_version><d|r>`**:
-- `main` — stable trunk
-- `<mc_version>d` (e.g. **`26.3d`**) — active **development** branch for Minecraft `<mc_version>`
-- `<mc_version>r` (e.g. **`26.3r`**) — verified **release** branch for Minecraft `<mc_version>`
+### Repository Layout
+```text
+docs/          Design, architecture & runbook documentation
+rules/mc-26.3/ Versioned hardline MC rules & GOAP action DB (JSON)
+tasks/         Executable HTN JSON workflows (00_get_wood..09_dragon, recover_loot)
+src/core/      Types, horizon-ctl IPC client, world memory, JSONL telemetry
+src/ai/        Hardline rules loader, Reflex Arbiter, tactical combat, GOAP & HTN engine
+src/actions/   Baritone bridge, craft/smelt, inventory organizer, tool economics, Dragon Run
+bin/ & tests/  Optional GTK4/Tkinter GUI wrappers and Python test suite
+```
+
+### Git Branching Strategy (Scalable per Minecraft Version)
+- **`main`** — Always stable trunk.
+- **`dev/mc-<version>`** (e.g. **`dev/mc-26.3`**, future `dev/mc-26.4`) — Active development branch for a Minecraft version.
+- **`release/mc-<version>`** (e.g. **`release/mc-26.3`**) — Verified release branch for a Minecraft version (tagged `vX.Y.Z-mc26.3`).
+- **`feat/<topic>`** / **`fix/<topic>`** — Short-lived feature or bugfix branches off `dev/mc-<version>`.

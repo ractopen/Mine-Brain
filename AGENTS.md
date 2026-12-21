@@ -2,14 +2,14 @@
 
 Optimized, scalable rules for developing `horizon-mine-rs` (Rust) and `horizon-mine` (Python/GTK4).
 
-## Architecture & Scalability (Rust-First)
+## Architecture & Scalability (Rust-First, 4-Layer Modular Layout)
 - **Target `horizon-mine-rs` for all new automation logic:**
-  - `src/types.rs` — Core structs (`BlockPos`, `PlayerState`, `InventorySlot`, `Preset`), durability math.
-  - `src/ctl.rs` — `CtlClient` trait + `HorizonCtlCli`. Never hardcode raw subprocesses inside tasks; always go through `CtlClient` so tasks stay mockable and testable.
-  - `src/memory.rs` — Persistent per-world `WorldMemory` (`~/.local/state/horizon-mine/world_memory.json`) for break stats and station coordinates.
-  - `src/tools.rs` — `ToolSet` block-to-tool mapping, durability-aware selection, and cost-benefit `should_craft_tool()`.
-  - `src/inventory.rs` — `auto_equip_gear()` (`500..504`) and `organize_inventory()`.
-  - `src/tasks.rs` — Implement new goals as `Task` trait structs and chain them via `GoalRunner` (with 5s `check_once` health/stuck monitoring). Split into `src/tasks/<domain>.rs` as modules grow.
+  - `src/core/` — `types.rs`, `ctl.rs` (`CtlClient` trait + `HorizonCtlCli`), `memory.rs`, `runlog.rs` (JSONL telemetry).
+  - `src/ai/` — `brain.rs` (hardline JSON rules + Layer-1 Reflex Arbiter), `combat.rs` (crit/shield/block-off), `goap.rs` (GOAP planner), `task_engine.rs` (HTN JSON runner).
+  - `src/actions/` — `baritone.rs`, `craft.rs`, `inventory.rs`, `tools.rs`, `tasks.rs`, `dragon_run.rs`.
+  - `rules/mc-26.3/` — Versioned `rules.json` & `goap_actions.json`.
+  - `tasks/` — Pure executable JSON workflows (`00_get_wood.json` .. `09_end_crystals_and_dragon.json`, `recover_loot.json`).
+  - `docs/` — `GOAL.md`, `ARCHITECTURE.md`, `AUTOMATION_GUIDE.md`, `DRAGON_RUN_LOG.md`.
 - **Keep `bin/horizon-mine-gui` thin:** UI/UX only; delegate heavy logic to `horizon-mine-rs` / `horizon-mine`.
 
 ## Horizon-CTL Protocol Invariants (Verified Live)

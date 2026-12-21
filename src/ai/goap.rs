@@ -45,13 +45,14 @@ pub struct GoapPlan {
 
 impl GoapLibrary {
     pub fn load_default() -> Result<Self, String> {
+        let rel = "rules/mc-26.3/goap_actions.json";
         let candidates = [
-            PathBuf::from("rules/goap_actions.json"),
+            PathBuf::from(rel),
             std::env::current_exe()
                 .ok()
-                .and_then(|p| p.parent().map(|d| d.join("rules/goap_actions.json")))
+                .and_then(|p| p.parent().map(|d| d.join(rel)))
                 .unwrap_or_default(),
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("rules/goap_actions.json"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel),
         ];
         for p in candidates {
             if p.is_file() {
@@ -59,7 +60,7 @@ impl GoapLibrary {
                 return serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", p.display()));
             }
         }
-        Err("rules/goap_actions.json not found".into())
+        Err(format!("{rel} not found"))
     }
 
     /// Build normalized GOAP world state from live `InventorySlot`s + armor + offhand.

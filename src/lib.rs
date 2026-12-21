@@ -1,19 +1,13 @@
-//! `horizon-mine-rs`: Modular Rust automation core for Horizon (Minecraft 26.3).
+//! `horizon-mine-rs`: Modular, layered Rust Game-AI & automation core for Horizon (Minecraft 26.3).
 
-pub mod baritone;
-pub mod brain;
-pub mod combat;
-pub mod craft;
-pub mod ctl;
-pub mod dragon_run;
-pub mod goap;
-pub mod inventory;
-pub mod memory;
-pub mod runlog;
-pub mod task_engine;
-pub mod tasks;
-pub mod tools;
-pub mod types;
+pub mod actions;
+pub mod ai;
+pub mod core;
+
+// Clean crate-root re-exports for ergonomic imports.
+pub use actions::{baritone, craft, dragon_run, inventory, tasks, tools};
+pub use ai::{brain, combat, goap, task_engine};
+pub use core::{ctl, memory, runlog, types};
 
 #[cfg(test)]
 mod tests {

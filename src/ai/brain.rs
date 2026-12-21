@@ -54,15 +54,16 @@ pub struct GameRules {
 }
 
 impl GameRules {
-    /// Load hardline rules from `rules/minecraft_26_3.json` (checks `./rules`, exe sibling, and crate dir).
+    /// Load hardline rules from `rules/mc-26.3/rules.json` (checks `./rules`, exe sibling, and crate dir).
     pub fn load_default() -> Result<Self, String> {
+        let rel = "rules/mc-26.3/rules.json";
         let candidates = [
-            PathBuf::from("rules/minecraft_26_3.json"),
+            PathBuf::from(rel),
             std::env::current_exe()
                 .ok()
-                .and_then(|p| p.parent().map(|d| d.join("rules/minecraft_26_3.json")))
+                .and_then(|p| p.parent().map(|d| d.join(rel)))
                 .unwrap_or_default(),
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("rules/minecraft_26_3.json"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel),
         ];
         for p in candidates {
             if p.is_file() {
@@ -70,7 +71,7 @@ impl GameRules {
                 return serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", p.display()));
             }
         }
-        Err("rules/minecraft_26_3.json not found".into())
+        Err(format!("{rel} not found"))
     }
 
     pub fn tier_rank(&self, tier_name: &str) -> u8 {
