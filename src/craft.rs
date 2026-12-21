@@ -345,7 +345,17 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
     let res = fill_grid(ctl, &recipe, true);
     let _ = ctl.close_screen();
     if placed_new && wood_plank_equivalents(ctl) < 16 {
-        pickup_station(ctl, table, "crafting_table");
+        // NEVER waste time breaking a crafting_table if a hostile mob is within 10m — leave it and fight/move!
+        let hostile_near = ctl
+            .state()
+            .ok()
+            .and_then(|st| {
+                crate::baritone::find_nearby_hostile(ctl, st.pos.1, 10.0, &std::collections::HashMap::new())
+            })
+            .is_some();
+        if !hostile_near {
+            pickup_station(ctl, table, "crafting_table");
+        }
     }
     res?;
     Ok(format!("Crafted {recipe_name} at crafting_table ({},{},{})", table.x, table.y, table.z))

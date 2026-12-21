@@ -45,6 +45,7 @@ mod tests {
             screen: "playing".into(),
             held: None,
             busy: None,
+            time_of_day: 6000,
         }
     }
 

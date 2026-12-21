@@ -167,6 +167,11 @@ impl CtlClient for HorizonCtlCli {
                 .and_then(|x| x.as_str())
                 .map(|s| strip_mc_prefix(s).to_string()),
             busy: v.get("busy").and_then(|x| x.as_str()).map(str::to_string),
+            time_of_day: v
+                .get("time")
+                .and_then(|t| t.get("time_of_day"))
+                .and_then(|x| x.as_i64())
+                .unwrap_or(6000),
         })
     }
 

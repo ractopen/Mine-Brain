@@ -35,6 +35,8 @@ pub enum Condition {
     HasFullArmorTier(String),
     BlockNearby { block: String, radius: i32 },
     CheatLocateEnabled(bool),
+    IsDaytime,
+    IsNighttime,
     All(Vec<Condition>),
     Any(Vec<Condition>),
     Not(Box<Condition>),
@@ -195,6 +197,14 @@ impl TaskEngine {
     pub fn eval_condition(&self, ctl: &dyn CtlClient, cond: &Condition) -> CtlResult<bool> {
         match cond {
             Condition::CheatLocateEnabled(want) => Ok(self.allow_cheat_locate == *want),
+            Condition::IsDaytime => {
+                let tod = ctl.state()?.time_of_day;
+                Ok(!(12500..=23500).contains(&tod))
+            }
+            Condition::IsNighttime => {
+                let tod = ctl.state()?.time_of_day;
+                Ok((12500..=23500).contains(&tod))
+            }
             Condition::DimensionIs(dim) => {
                 let st = ctl.state()?;
                 Ok(st.dimension.contains(dim.as_str()))

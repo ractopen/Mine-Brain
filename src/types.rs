@@ -53,6 +53,7 @@ pub struct PlayerState {
     pub screen: String,
     pub held: Option<String>,
     pub busy: Option<String>,
+    pub time_of_day: i64,
 }
 
 /// Normalized inventory slot with durability and enchantment calculation.
