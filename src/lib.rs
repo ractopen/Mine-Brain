@@ -99,6 +99,23 @@ mod tests {
     }
 
     #[test]
+    fn economical_pickaxe_conserves_iron_and_diamond() {
+        let slots = vec![
+            make_slot(1, "stone_pickaxe", 1),
+            make_slot(2, "iron_pickaxe", 1),
+            make_slot(3, "diamond_pickaxe", 1),
+        ];
+        // Cheap stone/iron_ore -> uses stone_pickaxe first, conserving iron & diamond!
+        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "stone"), Some("stone_pickaxe"));
+        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "iron_ore"), Some("stone_pickaxe"));
+        // Diamonds/gold -> uses iron_pickaxe instead of burning diamond_pickaxe!
+        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "deepslate_diamond_ore"), Some("iron_pickaxe"));
+        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "gold_ore"), Some("iron_pickaxe"));
+        // Obsidian -> uses diamond_pickaxe!
+        assert_eq!(crate::tools::pick_economical_pickaxe(&slots, "obsidian"), Some("diamond_pickaxe"));
+    }
+
+    #[test]
     fn dragon_run_phase_detection_from_scratch_to_end() {
         let ow = base_state("overworld");
         let nether = base_state("the_nether");

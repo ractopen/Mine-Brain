@@ -188,6 +188,35 @@ pub fn format_eta(seconds: u64) -> String {
     }
 }
 
+/// Economical tier-conservation pickaxe selector:
+/// - `obsidian` / `crying_obsidian` / `ancient_debris` -> requires `diamond_pickaxe` or `netherite_pickaxe`.
+/// - `diamond_ore` / `gold_ore` / `emerald_ore` / `redstone_ore` -> requires `iron_pickaxe` (saves diamond durability!).
+/// - `iron_ore` / `coal_ore` / `stone` / `deepslate` / `netherrack` -> prefers `stone_pickaxe` or `iron_pickaxe`
+///   over burning a `diamond_pickaxe` when a lower valid pickaxe is available in the hotbar.
+pub fn pick_economical_pickaxe<'a>(slots: &'a [InventorySlot], block_name: &str) -> Option<&'a str> {
+    let clean = strip_mc_prefix(block_name);
+    let order: &[&str] = if matches!(clean, "obsidian" | "crying_obsidian" | "ancient_debris" | "respawn_anchor") {
+        &["diamond_pickaxe", "netherite_pickaxe"]
+    } else if clean.contains("diamond_ore")
+        || clean.contains("gold_ore")
+        || clean.contains("emerald_ore")
+        || clean.contains("redstone_ore")
+    {
+        &["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"]
+    } else {
+        &["stone_pickaxe", "copper_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe", "wooden_pickaxe"]
+    };
+    for &tier in order {
+        if let Some(hit) = slots
+            .iter()
+            .find(|s| (0..=8).contains(&s.slot) && s.item == tier && effective_durability(s).unwrap_or(999) > 2)
+        {
+            return Some(hit.item.as_str());
+        }
+    }
+    pick_best_tool_in_hotbar(slots, "pickaxe")
+}
+
 /// Return true if upgrading/crafting an iron tool is estimated faster than finishing with `current_tool`.
 pub fn should_upgrade_to_iron(
     remaining_blocks: i32,

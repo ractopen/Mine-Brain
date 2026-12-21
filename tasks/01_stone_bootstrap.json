@@ -1,26 +1,31 @@
 {
   "id": "01_stone_bootstrap",
-  "name": "3-Cobble Fast Upgrade & Stone Kit",
-  "description": "Mine only 3 cobble with wooden_pickaxe -> immediately upgrade to stone_pickaxe -> mine 20 cobble -> craft stone_sword, stone_axe, furnace.",
+  "name": "Stone Axe + Stone Pickaxe -> Fast Wood -> Furnace",
+  "description": "Mine 6 cobble with wooden_pickaxe -> craft stone_axe + stone_pickaxe -> chop 8 logs 3x faster with stone_axe -> mine cobble for furnace + stone_sword.",
   "next": "02_food_coal_bed",
   "skip_if": {
     "all": [
       { "item_sum_gte": { "items": ["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
-      { "item_sum_gte": { "items": ["stone_sword", "iron_sword", "diamond_sword", "netherite_sword"], "count": 1 } },
+      { "item_sum_gte": { "items": ["stone_axe", "iron_axe", "diamond_axe", "netherite_axe"], "count": 1 } },
       { "item_sum_gte": { "items": ["furnace"], "count": 1 } }
     ]
   },
   "steps": [
     { "action": "close_screen" },
     {
-      "if": { "item_sum_lt": { "items": ["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe"], "count": 1 } },
+      "if": {
+        "any": [
+          { "item_sum_lt": { "items": ["stone_axe", "iron_axe", "diamond_axe"], "count": 1 } },
+          { "item_sum_lt": { "items": ["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe"], "count": 1 } }
+        ]
+      },
       "then": [
         {
-          "if": { "item_sum_lt": { "items": ["cobblestone", "cobbled_deepslate"], "count": 3 } },
+          "if": { "item_sum_lt": { "items": ["cobblestone", "cobbled_deepslate"], "count": 6 } },
           "then": [
             {
               "action": "bmine",
-              "target_count": 3,
+              "target_count": 6,
               "count_items": ["cobblestone", "cobbled_deepslate"],
               "blocks": ["stone"],
               "timeout_s": 120
@@ -31,44 +36,54 @@
           "if": { "item_sum_lt": { "items": ["stick"], "count": 4 } },
           "then": [
             {
-              "if": { "item_sum_lt": { "items": ["oak_planks", "birch_planks", "spruce_planks", "dark_oak_planks"], "count": 4 } },
+              "if": { "item_sum_lt": { "items": ["oak_planks", "birch_planks", "spruce_planks", "dark_oak_planks"], "count": 2 } },
               "then": [{ "action": "craft", "recipe": "planks", "repeat": 1 }]
             },
             { "action": "craft", "recipe": "sticks", "repeat": 1 }
           ]
         },
-        { "action": "craft", "recipe": "stone_pickaxe", "repeat": 1 }
-      ]
-    },
-    {
-      "if": { "item_sum_lt": { "items": ["cobblestone", "cobbled_deepslate"], "count": 16 } },
-      "then": [
         {
-          "action": "bmine",
-          "target_count": 16,
-          "count_items": ["cobblestone", "cobbled_deepslate"],
-          "blocks": ["stone"],
-          "timeout_s": 180
+          "if": { "item_sum_lt": { "items": ["stone_axe", "iron_axe", "diamond_axe"], "count": 1 } },
+          "then": [{ "action": "craft", "recipe": "stone_axe", "repeat": 1 }]
+        },
+        {
+          "if": { "item_sum_lt": { "items": ["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe"], "count": 1 } },
+          "then": [{ "action": "craft", "recipe": "stone_pickaxe", "repeat": 1 }]
         }
       ]
     },
     {
-      "if": { "item_sum_lt": { "items": ["stick"], "count": 4 } },
+      "if": {
+        "item_sum_lt": {
+          "items": ["oak_log", "birch_log", "spruce_log", "dark_oak_log", "acacia_log", "jungle_log", "poplar_log"],
+          "count": 8
+        }
+      },
       "then": [
         {
-          "if": { "item_sum_lt": { "items": ["oak_planks", "birch_planks", "spruce_planks", "dark_oak_planks"], "count": 4 } },
-          "then": [{ "action": "craft", "recipe": "planks", "repeat": 1 }]
-        },
-        { "action": "craft", "recipe": "sticks", "repeat": 1 }
+          "action": "bmine",
+          "target_count": 8,
+          "count_items": ["oak_log", "birch_log", "spruce_log", "dark_oak_log", "acacia_log", "jungle_log", "poplar_log"],
+          "blocks": ["oak_log", "birch_log", "spruce_log", "dark_oak_log"],
+          "timeout_s": 120
+        }
+      ]
+    },
+    {
+      "if": { "item_sum_lt": { "items": ["cobblestone", "cobbled_deepslate"], "count": 12 } },
+      "then": [
+        {
+          "action": "bmine",
+          "target_count": 12,
+          "count_items": ["cobblestone", "cobbled_deepslate"],
+          "blocks": ["stone"],
+          "timeout_s": 150
+        }
       ]
     },
     {
       "if": { "item_sum_lt": { "items": ["stone_sword", "iron_sword", "diamond_sword"], "count": 1 } },
       "then": [{ "action": "craft", "recipe": "stone_sword", "repeat": 1 }]
-    },
-    {
-      "if": { "item_sum_lt": { "items": ["stone_axe", "iron_axe", "diamond_axe"], "count": 1 } },
-      "then": [{ "action": "craft", "recipe": "stone_axe", "repeat": 1 }]
     },
     {
       "if": { "item_sum_lt": { "items": ["furnace"], "count": 1 } },
