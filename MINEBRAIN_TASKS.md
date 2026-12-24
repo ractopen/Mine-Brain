@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-011
+- Current Next Task: TASK-012
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -80,7 +80,7 @@ Remove bin/horizon-mine, bin/horizon-mine-gui, bin/horizon-mine-tk, pyproject.to
 Verify: cargo test --workspace passes and zero .py runtime files remain.
 
 Phase 4 — Clean-Room Pure-Rust Physics, Pathfinder & Combat (100% Owned)
-[ ] TASK-011: Build crates/mb-physics — Core Tick Kinematics & AABB Collision
+[x] TASK-011: Build crates/mb-physics — Core Tick Kinematics & AABB Collision
 Goal: Original clean-room Rust implementation of Minecraft's public player physics (gravity -0.08/tick, air drag 0.98, ground friction 0.6, jump impulse 0.42, sprint speed, 0.6x1.8 player AABB).
 Files: crates/mb-physics/src/{lib.rs, kinematics.rs, aabb.rs, world_grid.rs} (all <= 350 lines).
 Verify: Unit tests verifying jump apex height (~1.252 blocks), sprint-jump horizontal distance (~4 blocks), and step-up/collision resolution.

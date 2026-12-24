@@ -18,6 +18,7 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 - `[ai]` Extracted `crates/mb-ai` (ai + actions modules, which are mutually dependent), split `task_engine` into `htn_*` modules and `combat` into `combat`/`combat_exec`, replaced blocking sleeps in `ai/` with interruptible `tick::wait` preempted by the reflex arbiter; root crate is now a thin `horizon_mine_rs` facade (TASK-008).
 - `[ai]` Split all action modules (baritone, craft, dragon_run, tasks, storage, tools) into files of 350 lines or fewer; added `crates/mb-cli` (`minebrain` binary) with `--backend socket|cli|mcp` and new `bench`, `deaths`, `mcp` commands (TASK-009).
 - `[core]` Removed the Python monolith (`bin/horizon-mine*`, `pyproject.toml`, Python tests); ported protocol-parsing tests to `crates/mb-ai/tests/parity.rs`; `looking-at` now falls back to the `state` field; legacy source kept at git tag `legacy-python-v0.3.0`; unported Python-only features listed in `docs/PYTHON_PARITY_GAP.md` (TASK-010).
+- `[core]` Added clean-room `crates/mb-physics` (gravity, drag, friction, jump, sprint-jump, AABB collision, step-up) with tests for jump apex (about 1.252 blocks) and sprint-jump distance (about 4 blocks) (TASK-011).
 
 ---
 
