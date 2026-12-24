@@ -5,9 +5,12 @@
 
 pub mod astar;
 pub mod costs;
+pub mod dig;
+pub mod mining;
 pub mod moves;
 pub mod terrain;
 
 pub use astar::{Path, PathError, PathStep, SearchConfig, find_path};
+pub use mining::MiningPolicy;
 pub use moves::{MoveConfig, MoveKind};
 pub use terrain::{PathGrid, Pos, Terrain};

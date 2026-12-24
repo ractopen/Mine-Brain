@@ -407,7 +407,9 @@ version = "0.4.0"
 name = "mb-pathfinder"
 version = "0.4.0"
 dependencies = [
+ "mb-core",
  "mb-physics",
+ "mb-rules",
 ]
 
 [[package]]

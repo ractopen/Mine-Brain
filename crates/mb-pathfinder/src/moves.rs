@@ -11,6 +11,12 @@ pub enum MoveKind {
     StepUp,
     Jump,
     Fall,
+    /// Break blocks to advance (tunnel or dig down).
+    Mine,
+    /// Jump and place a block underfoot.
+    Pillar,
+    /// Place a block ahead and walk onto it.
+    Bridge,
 }
 
 /// Directed edge to a neighbouring standing cell.
@@ -19,16 +25,26 @@ pub struct Edge {
     pub to: Pos,
     pub cost: f64,
     pub kind: MoveKind,
+    /// Blocks broken along this edge.
+    pub mined: u8,
+    /// Blocks placed along this edge.
+    pub placed: u8,
 }
 
 /// Movement limits.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct MoveConfig {
     /// Largest gap (in blocks) the player may jump across.
     pub max_gap: i32,
     /// Largest drop allowed.
     pub max_fall: i32,
     pub allow_diagonals: bool,
+    /// Enable breaking blocks, using this policy for costs and legality.
+    pub mining: Option<crate::mining::MiningPolicy>,
+    /// Allow pillaring up by placing blocks underfoot.
+    pub pillar: bool,
+    /// Allow bridging across gaps by placing blocks ahead.
+    pub bridge: bool,
 }
 
 impl Default for MoveConfig {
@@ -37,6 +53,9 @@ impl Default for MoveConfig {
             max_gap: 3,
             max_fall: 12,
             allow_diagonals: true,
+            mining: None,
+            pillar: false,
+            bridge: false,
         }
     }
 }
@@ -73,6 +92,8 @@ pub fn neighbors(t: &dyn Terrain, p: Pos, cfg: &MoveConfig, out: &mut Vec<Edge>)
             to,
             cost: base + hazard_penalty(t, to),
             kind,
+            mined: 0,
+            placed: 0,
         });
     };
 
@@ -120,6 +141,7 @@ pub fn neighbors(t: &dyn Terrain, p: Pos, cfg: &MoveConfig, out: &mut Vec<Edge>)
             }
         }
     }
+    crate::dig::extra_moves(t, p, cfg, out);
 }
 
 fn jump_moves(

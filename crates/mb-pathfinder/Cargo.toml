@@ -8,4 +8,6 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+mb-core = { path = "../mb-core" }
 mb-physics = { path = "../mb-physics" }
+mb-rules = { path = "../mb-rules" }

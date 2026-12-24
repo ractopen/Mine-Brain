@@ -8,6 +8,10 @@ pub const DIAGONAL: f64 = std::f64::consts::SQRT_2;
 pub const STEP_UP: f64 = 2.0;
 /// Fixed overhead of a running jump over a gap.
 pub const JUMP_OVERHEAD: f64 = 1.5;
+/// Place a block underfoot and jump (pillaring up).
+pub const PILLAR: f64 = 3.0;
+/// Place a block ahead and walk onto it (bridging).
+pub const BRIDGE: f64 = 2.5;
 /// Extra cost for ending next to a hazard such as lava.
 pub const NEAR_HAZARD: f64 = 3.0;
 

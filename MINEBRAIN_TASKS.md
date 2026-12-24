@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-013
+- Current Next Task: TASK-014
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -88,7 +88,7 @@ Verify: Unit tests verifying jump apex height (~1.252 blocks), sprint-jump horiz
 Goal: Fast binary-heap A* over mb-physics supporting walking, 1-block step-up, 1-3 block jumps, lava/void avoidance, and fall-damage cost weighting.
 Files: crates/mb-pathfinder/src/{lib.rs, astar.rs, moves.rs, costs.rs}.
 Verify: Benchmark test solving a 64-block 3D obstacle grid in < 10 ms.
-[ ] TASK-013: Extend mb-pathfinder — Mining, Pillaring & Bridging Moves
+[x] TASK-013: Extend mb-pathfinder — Mining, Pillaring & Bridging Moves
 Goal: Add block-break cost (tool-tier aware via mb-rules), vertical pillaring, and edge bridging moves to A* node expansion.
 Verify: Unit tests for tunnel mining, vertical pillar-up, and 10-block chasm bridge plans.
 [ ] TASK-014: Build Clean-Room Combat & Aim Module (mb-ai/src/aim_windmouse.rs & mlg.rs)

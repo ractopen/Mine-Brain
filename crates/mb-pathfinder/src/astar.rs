@@ -22,6 +22,8 @@ pub enum PathError {
 pub struct PathStep {
     pub pos: Pos,
     pub kind: MoveKind,
+    pub mined: u8,
+    pub placed: u8,
 }
 
 /// A planned path (excludes the start cell).
@@ -32,8 +34,20 @@ pub struct Path {
     pub expanded: usize,
 }
 
+impl Path {
+    /// Total blocks that must be broken along the path.
+    pub fn blocks_mined(&self) -> u32 {
+        self.steps.iter().map(|s| u32::from(s.mined)).sum()
+    }
+
+    /// Total blocks that must be placed along the path.
+    pub fn blocks_placed(&self) -> u32 {
+        self.steps.iter().map(|s| u32::from(s.placed)).sum()
+    }
+}
+
 /// Search limits and goal tolerance.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct SearchConfig {
     pub moves: MoveConfig,
     pub max_nodes: usize,
@@ -100,6 +114,8 @@ struct Node {
     g: f64,
     parent: Option<Pos>,
     kind: MoveKind,
+    mined: u8,
+    placed: u8,
 }
 
 /// Admissible heuristic: octile horizontal distance plus one unit per block of ascent.
@@ -137,6 +153,8 @@ pub fn find_path(
             g: 0.0,
             parent: None,
             kind: MoveKind::Walk,
+            mined: 0,
+            placed: 0,
         },
     );
     open.push(Entry {
@@ -171,6 +189,8 @@ pub fn find_path(
                         g,
                         parent: Some(cur.pos),
                         kind: e.kind,
+                        mined: e.mined,
+                        placed: e.placed,
                     },
                 );
                 open.push(Entry {
@@ -193,6 +213,8 @@ fn rebuild(nodes: &PosMap<Node>, end: Pos, expanded: usize) -> Path {
         steps.push(PathStep {
             pos: cur,
             kind: n.kind,
+            mined: n.mined,
+            placed: n.placed,
         });
         cur = parent;
     }
