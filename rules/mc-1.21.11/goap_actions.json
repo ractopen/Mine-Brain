@@ -1,0 +1,213 @@
+{
+  "schema_version": 1,
+  "mc_version": "1.21.11",
+  "description": "GOAP (Goal-Oriented Action Planning) action library for Minecraft 26.3 Survival -> Ender Dragon. Each action specifies preconditions, produced items/states, time cost (seconds), and executable task/command.",
+  "actions": [
+    {
+      "id": "chop_wood",
+      "cost_s": 12,
+      "requires": {},
+      "produces": { "oak_log": 4 },
+      "exec": { "kind": "bmine", "target": 4, "count_items": ["oak_log", "birch_log", "spruce_log"], "blocks": ["oak_log", "birch_log", "spruce_log"] }
+    },
+    {
+      "id": "craft_planks",
+      "cost_s": 1,
+      "requires": { "oak_log": 1 },
+      "consumes": { "oak_log": 1 },
+      "produces": { "oak_planks": 4 },
+      "exec": { "kind": "craft", "recipe": "planks" }
+    },
+    {
+      "id": "craft_sticks",
+      "cost_s": 1,
+      "requires": { "oak_planks": 2 },
+      "consumes": { "oak_planks": 2 },
+      "produces": { "stick": 4 },
+      "exec": { "kind": "craft", "recipe": "sticks" }
+    },
+    {
+      "id": "craft_crafting_table",
+      "cost_s": 2,
+      "requires": { "oak_planks": 4 },
+      "consumes": { "oak_planks": 4 },
+      "produces": { "crafting_table": 1 },
+      "exec": { "kind": "craft", "recipe": "crafting_table" }
+    },
+    {
+      "id": "craft_wooden_pickaxe",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "oak_planks": 3, "stick": 2 },
+      "consumes": { "oak_planks": 3, "stick": 2 },
+      "produces": { "wooden_pickaxe": 1, "pick_tier_1": 1 },
+      "exec": { "kind": "craft", "recipe": "wooden_pickaxe" }
+    },
+    {
+      "id": "mine_cobble",
+      "cost_s": 14,
+      "requires": { "pick_tier_1": 1 },
+      "produces": { "cobblestone": 12 },
+      "exec": { "kind": "bmine", "target": 12, "count_items": ["cobblestone", "cobbled_deepslate"], "blocks": ["stone"] }
+    },
+    {
+      "id": "craft_stone_pickaxe",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "cobblestone": 3, "stick": 2 },
+      "consumes": { "cobblestone": 3, "stick": 2 },
+      "produces": { "stone_pickaxe": 1, "pick_tier_1": 1, "pick_tier_2": 1 },
+      "exec": { "kind": "craft", "recipe": "stone_pickaxe" }
+    },
+    {
+      "id": "craft_stone_axe",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "cobblestone": 3, "stick": 2 },
+      "consumes": { "cobblestone": 3, "stick": 2 },
+      "produces": { "stone_axe": 1 },
+      "exec": { "kind": "craft", "recipe": "stone_axe" }
+    },
+    {
+      "id": "craft_stone_sword",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "cobblestone": 2, "stick": 1 },
+      "consumes": { "cobblestone": 2, "stick": 1 },
+      "produces": { "stone_sword": 1 },
+      "exec": { "kind": "craft", "recipe": "stone_sword" }
+    },
+    {
+      "id": "craft_furnace",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "cobblestone": 8 },
+      "consumes": { "cobblestone": 8 },
+      "produces": { "furnace": 1 },
+      "exec": { "kind": "craft", "recipe": "furnace" }
+    },
+    {
+      "id": "mine_coal",
+      "cost_s": 18,
+      "requires": { "pick_tier_1": 1 },
+      "produces": { "coal": 8 },
+      "exec": { "kind": "bmine", "target": 8, "count_items": ["coal"], "blocks": ["coal_ore", "deepslate_coal_ore"] }
+    },
+    {
+      "id": "mine_iron",
+      "cost_s": 24,
+      "requires": { "pick_tier_2": 1 },
+      "produces": { "raw_iron": 8 },
+      "exec": { "kind": "bmine", "target": 8, "count_items": ["raw_iron"], "blocks": ["iron_ore", "deepslate_iron_ore"] }
+    },
+    {
+      "id": "smelt_iron",
+      "cost_s": 40,
+      "requires": { "furnace": 1, "coal": 1, "raw_iron": 4 },
+      "consumes": { "coal": 1, "raw_iron": 4 },
+      "produces": { "iron_ingot": 4 },
+      "exec": { "kind": "smelt", "item": "raw_iron", "wait_s": 42 }
+    },
+    {
+      "id": "craft_shield",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "iron_ingot": 1, "oak_planks": 6 },
+      "consumes": { "iron_ingot": 1, "oak_planks": 6 },
+      "produces": { "shield": 1 },
+      "exec": { "kind": "craft", "recipe": "shield" }
+    },
+    {
+      "id": "craft_iron_pickaxe",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "iron_ingot": 3, "stick": 2 },
+      "consumes": { "iron_ingot": 3, "stick": 2 },
+      "produces": { "iron_pickaxe": 1, "pick_tier_1": 1, "pick_tier_2": 1, "pick_tier_3": 1 },
+      "exec": { "kind": "craft", "recipe": "iron_pickaxe" }
+    },
+    {
+      "id": "craft_bucket",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "iron_ingot": 3 },
+      "consumes": { "iron_ingot": 3 },
+      "produces": { "bucket": 1 },
+      "exec": { "kind": "craft", "recipe": "bucket" }
+    },
+    {
+      "id": "mine_flint",
+      "cost_s": 18,
+      "requires": {},
+      "produces": { "flint": 1 },
+      "exec": { "kind": "bmine", "target": 1, "count_items": ["flint"], "blocks": ["gravel"] }
+    },
+    {
+      "id": "craft_flint_and_steel",
+      "cost_s": 2,
+      "requires": { "iron_ingot": 1, "flint": 1 },
+      "consumes": { "iron_ingot": 1, "flint": 1 },
+      "produces": { "flint_and_steel": 1 },
+      "exec": { "kind": "craft", "recipe": "flint_and_steel" }
+    },
+    {
+      "id": "craft_iron_armor",
+      "cost_s": 12,
+      "requires": { "crafting_table": 1, "iron_ingot": 24 },
+      "consumes": { "iron_ingot": 24 },
+      "produces": { "iron_armor": 1 },
+      "exec": { "kind": "task", "id": "03_iron_age" }
+    },
+    {
+      "id": "mine_diamonds",
+      "cost_s": 40,
+      "requires": { "pick_tier_3": 1 },
+      "produces": { "diamond": 5 },
+      "exec": { "kind": "bmine", "target": 5, "count_items": ["diamond"], "blocks": ["diamond_ore", "deepslate_diamond_ore"] }
+    },
+    {
+      "id": "craft_diamond_pickaxe",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "diamond": 3, "stick": 2 },
+      "consumes": { "diamond": 3, "stick": 2 },
+      "produces": { "diamond_pickaxe": 1, "pick_tier_1": 1, "pick_tier_2": 1, "pick_tier_3": 1, "pick_tier_4": 1 },
+      "exec": { "kind": "craft", "recipe": "diamond_pickaxe" }
+    },
+    {
+      "id": "craft_diamond_sword",
+      "cost_s": 3,
+      "requires": { "crafting_table": 1, "diamond": 2, "stick": 1 },
+      "consumes": { "diamond": 2, "stick": 1 },
+      "produces": { "diamond_sword": 1 },
+      "exec": { "kind": "craft", "recipe": "diamond_sword" }
+    },
+    {
+      "id": "mine_obsidian",
+      "cost_s": 110,
+      "requires": { "pick_tier_4": 1 },
+      "produces": { "obsidian": 10 },
+      "exec": { "kind": "bmine", "target": 10, "count_items": ["obsidian"], "blocks": ["obsidian"] }
+    },
+    {
+      "id": "farm_blaze_rods",
+      "cost_s": 180,
+      "requires": { "obsidian": 10, "flint_and_steel": 1, "shield": 1 },
+      "produces": { "blaze_rod": 7 },
+      "exec": { "kind": "task", "id": "06_nether_fortress_and_blazes" }
+    },
+    {
+      "id": "gather_ender_pearls",
+      "cost_s": 180,
+      "requires": { "shield": 1 },
+      "produces": { "ender_pearl": 14 },
+      "exec": { "kind": "task", "id": "07_ender_pearls_and_eyes" }
+    },
+    {
+      "id": "craft_eyes_of_ender",
+      "cost_s": 10,
+      "requires": { "blaze_rod": 7, "ender_pearl": 14 },
+      "consumes": { "blaze_rod": 7, "ender_pearl": 14 },
+      "produces": { "ender_eye": 14 },
+      "exec": { "kind": "task", "id": "07_ender_pearls_and_eyes" }
+    },
+    {
+      "id": "kill_ender_dragon",
+      "cost_s": 240,
+      "requires": { "ender_eye": 14, "diamond_sword": 1, "shield": 1, "bucket": 1 },
+      "produces": { "dragon_defeated": 1 },
+      "exec": { "kind": "task", "id": "09_end_crystals_and_dragon" }
+    }
+  ]
+}

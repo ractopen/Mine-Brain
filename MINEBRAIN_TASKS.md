@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-005
+- Current Next Task: TASK-006
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -44,7 +44,7 @@ Phase 2 — Modular Core, Rules & Fast Persistent Transport
 Goal: Move src/core/{types.rs, memory.rs, runlog.rs} into crates/mb-core.
 Constraint: Every file <= 350 lines; zero .unwrap() outside tests.
 Verify: cargo test -p mb-core.
-[ ] TASK-005: Extract crates/mb-rules & Multi-Version Rule Packs
+[x] TASK-005: Extract crates/mb-rules & Multi-Version Rule Packs
 Goal: Create crates/mb-rules to load versioned Layer-0 JSON rules (rules/mc-26.3/ and rules/mc-1.21.11/).
 Actions: Support --mc-version 26.3 | 1.21.11, validate JSON schemas on load, and add unit tests for harvest-tier laws.
 Verify: cargo test -p mb-rules.

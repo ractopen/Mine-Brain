@@ -39,6 +39,11 @@ version = "0.4.0"
 [[package]]
 name = "mb-rules"
 version = "0.4.0"
+dependencies = [
+ "mb-core",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "mb-transport"
@@ -55,6 +60,7 @@ name = "minebrain"
 version = "0.3.0"
 dependencies = [
  "mb-core",
+ "mb-rules",
  "serde",
  "serde_json",
 ]

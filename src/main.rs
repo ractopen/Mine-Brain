@@ -4,6 +4,7 @@ use horizon_mine_rs::baritone::{BaritoneClient, BaritonePrefix};
 use horizon_mine_rs::craft::{craft_3x3, smelt_items};
 use horizon_mine_rs::ctl::{CtlClient, HorizonCtlCli};
 use horizon_mine_rs::dragon_run::{DragonRunConfig, DragonRunTask};
+use horizon_mine_rs::goap::GoapPlanner;
 use horizon_mine_rs::inventory::organize_inventory;
 use horizon_mine_rs::memory::WorldMemory;
 use horizon_mine_rs::runlog::{default_log_path, record_event, tail_formatted};
@@ -14,7 +15,7 @@ use horizon_mine_rs::types::{BlockPos, Preset};
 fn print_usage() {
     eprintln!(
         "minebrain (horizon-mine-rs): 4-Layer Autonomous Minecraft Game-AI (MC 26.3)\n\
-         Usage:\n\
+         Usage (global flag: --mc-version 26.3|1.21.11):\n\
          \tminebrain status\n\
          \tminebrain organize\n\
          \tminebrain watch [seconds]\n\
@@ -41,7 +42,18 @@ fn print_usage() {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--mc-version") {
+        let Some(raw) = args.get(i + 1).cloned() else {
+            eprintln!("Error: --mc-version requires a value (26.3 | 1.21.11)");
+            std::process::exit(2);
+        };
+        if let Err(e) = mb_rules::set_active_version(&raw) {
+            eprintln!("Error: {e}");
+            std::process::exit(2);
+        }
+        args.drain(i..=i + 1);
+    }
     if args.len() < 2 {
         print_usage();
         std::process::exit(2);

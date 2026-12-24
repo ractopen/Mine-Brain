@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn goap_planner_solves_iron_armor_and_dragon_from_scratch_and_skips_owned() {
-        use crate::goap::GoapLibrary;
+        use crate::goap::{GoapLibrary, GoapPlanner};
         let lib = GoapLibrary::load_default().expect("rules/goap_actions.json must load");
 
         // From empty hands -> iron_armor: must automatically plan wood -> planks -> sticks -> table -> wooden_pick -> cobble -> stone_pick -> furnace -> coal -> iron -> smelt -> iron_armor!

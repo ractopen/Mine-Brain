@@ -3,31 +3,9 @@
 //! dynamically computes the minimum-time-cost sequence of actions to reach the goal!
 
 use crate::types::InventorySlot;
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::path::PathBuf;
+use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GoapAction {
-    pub id: String,
-    pub cost_s: u32,
-    #[serde(default)]
-    pub requires: HashMap<String, i32>,
-    #[serde(default)]
-    pub consumes: HashMap<String, i32>,
-    #[serde(default)]
-    pub produces: HashMap<String, i32>,
-    #[serde(default)]
-    pub exec: serde_json::Value,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GoapLibrary {
-    pub schema_version: u32,
-    pub mc_version: String,
-    pub actions: Vec<GoapAction>,
-}
+pub use mb_rules::{GoapAction, GoapLibrary};
 
 #[derive(Debug, Clone)]
 pub struct PlannedStep {
@@ -43,30 +21,27 @@ pub struct GoapPlan {
     pub steps: Vec<PlannedStep>,
 }
 
-impl GoapLibrary {
-    pub fn load_default() -> Result<Self, String> {
-        let rel = "rules/mc-26.3/goap_actions.json";
-        let candidates = [
-            PathBuf::from(rel),
-            std::env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().map(|d| d.join(rel)))
-                .unwrap_or_default(),
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel),
-        ];
-        for p in candidates {
-            if p.is_file() {
-                let raw =
-                    fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
-                return serde_json::from_str(&raw)
-                    .map_err(|e| format!("parse {}: {e}", p.display()));
-            }
-        }
-        Err(format!("{rel} not found"))
-    }
+/// Planner operations over a [`GoapLibrary`] (data lives in `mb-rules`).
+pub trait GoapPlanner {
+    /// Build normalized GOAP world state from live inventory, armor, and offhand.
+    fn state_from_inventory(
+        slots: &[InventorySlot],
+        armor: &[(i32, Option<String>)],
+        offhand: Option<&str>,
+    ) -> BTreeMap<String, i32>;
 
+    /// Plan the lowest-cost action sequence reaching `goal_item >= goal_count`.
+    fn plan(
+        &self,
+        initial_state: &BTreeMap<String, i32>,
+        goal_item: &str,
+        goal_count: i32,
+    ) -> Result<GoapPlan, String>;
+}
+
+impl GoapPlanner for GoapLibrary {
     /// Build normalized GOAP world state from live `InventorySlot`s + armor + offhand.
-    pub fn state_from_inventory(
+    fn state_from_inventory(
         slots: &[InventorySlot],
         armor: &[(i32, Option<String>)],
         offhand: Option<&str>,
@@ -118,7 +93,7 @@ impl GoapLibrary {
     }
 
     /// Dynamically plan the lowest-cost sequence of actions from `initial_state` to satisfy `goal_item >= goal_count`.
-    pub fn plan(
+    fn plan(
         &self,
         initial_state: &BTreeMap<String, i32>,
         goal_item: &str,
@@ -128,7 +103,8 @@ impl GoapLibrary {
         let mut raw_steps: Vec<(String, u32)> = Vec::new();
         let mut guard = 0;
 
-        self.satisfy(
+        satisfy(
+            self,
             &mut state,
             goal_item,
             goal_count,
@@ -158,51 +134,51 @@ impl GoapLibrary {
             steps,
         })
     }
+}
 
-    fn satisfy(
-        &self,
-        state: &mut BTreeMap<String, i32>,
-        item: &str,
-        needed: i32,
-        out: &mut Vec<(String, u32)>,
-        guard: &mut usize,
-    ) -> Result<(), String> {
-        while state.get(item).copied().unwrap_or(0) < needed {
-            *guard += 1;
-            if *guard > 160 {
-                return Err(format!(
-                    "GOAP planner exceeded step budget solving '{item} >= {needed}'"
-                ));
-            }
-            // Pick the lowest-cost action that produces `item`.
-            let Some(best_action) = self
-                .actions
-                .iter()
-                .filter(|a| a.produces.get(item).copied().unwrap_or(0) > 0)
-                .min_by_key(|a| a.cost_s)
-            else {
-                return Err(format!("No GOAP action produces '{item}'"));
-            };
-
-            // Recursively satisfy all preconditions (ordered deterministically).
-            let mut reqs: Vec<(&String, &i32)> = best_action.requires.iter().collect();
-            reqs.sort_by_key(|(k, _)| *k);
-            for (req_item, &req_cnt) in reqs {
-                if state.get(req_item).copied().unwrap_or(0) < req_cnt {
-                    self.satisfy(state, req_item, req_cnt, out, guard)?;
-                }
-            }
-
-            // Apply consumes & produces to simulated state.
-            for (c_item, &c_cnt) in &best_action.consumes {
-                let entry = state.entry(c_item.clone()).or_insert(0);
-                *entry = (*entry - c_cnt).max(0);
-            }
-            for (p_item, &p_cnt) in &best_action.produces {
-                *state.entry(p_item.clone()).or_insert(0) += p_cnt;
-            }
-            out.push((best_action.id.clone(), best_action.cost_s));
+fn satisfy(
+    lib: &GoapLibrary,
+    state: &mut BTreeMap<String, i32>,
+    item: &str,
+    needed: i32,
+    out: &mut Vec<(String, u32)>,
+    guard: &mut usize,
+) -> Result<(), String> {
+    while state.get(item).copied().unwrap_or(0) < needed {
+        *guard += 1;
+        if *guard > 160 {
+            return Err(format!(
+                "GOAP planner exceeded step budget solving '{item} >= {needed}'"
+            ));
         }
-        Ok(())
+        // Pick the lowest-cost action that produces `item`.
+        let Some(best_action) = lib
+            .actions
+            .iter()
+            .filter(|a| a.produces.get(item).copied().unwrap_or(0) > 0)
+            .min_by_key(|a| a.cost_s)
+        else {
+            return Err(format!("No GOAP action produces '{item}'"));
+        };
+
+        // Recursively satisfy all preconditions (ordered deterministically).
+        let mut reqs: Vec<(&String, &i32)> = best_action.requires.iter().collect();
+        reqs.sort_by_key(|(k, _)| *k);
+        for (req_item, &req_cnt) in reqs {
+            if state.get(req_item).copied().unwrap_or(0) < req_cnt {
+                satisfy(lib, state, req_item, req_cnt, out, guard)?;
+            }
+        }
+
+        // Apply consumes & produces to simulated state.
+        for (c_item, &c_cnt) in &best_action.consumes {
+            let entry = state.entry(c_item.clone()).or_insert(0);
+            *entry = (*entry - c_cnt).max(0);
+        }
+        for (p_item, &p_cnt) in &best_action.produces {
+            *state.entry(p_item.clone()).or_insert(0) += p_cnt;
+        }
+        out.push((best_action.id.clone(), best_action.cost_s));
     }
+    Ok(())
 }

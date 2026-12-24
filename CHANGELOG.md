@@ -11,8 +11,9 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 - `[docs]` Relicensed from PolyForm Noncommercial 1.0.0 to **MIT** (TASK-001); added `MINEBRAIN_TASKS.md`, `PROGRESS.md`, and planning reports under `docs/planning/`.
 - `[core]` Added `rust-toolchain.toml` and converted the repo into a Cargo workspace with 8 scaffold crates under `crates/` (TASK-002).
 - `[scripts]` Added GitHub Actions CI (fmt, clippy, test on Linux/macOS/Windows) and made the codebase rustfmt/clippy clean (TASK-003).
-
 - `[core]` Extracted `crates/mb-core` (types, memory, runlog, `TelemetrySource` trait) (TASK-004).
+- `[rules]` Extracted `crates/mb-rules` with schema validation, added `rules/mc-1.21.11/` pack and `--mc-version 26.3|1.21.11` / `MINEBRAIN_MC_VERSION` (TASK-005).
+
 ---
 
 ## [0.3.0] - 2026-12-21 — Mine-Brain 4-Layer AI & Native Baritone (`dev/mc-26.3`)
