@@ -12,6 +12,7 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 - `[core]` Added `rust-toolchain.toml` and converted the repo into a Cargo workspace with 8 scaffold crates under `crates/` (TASK-002).
 - `[scripts]` Added GitHub Actions CI (fmt, clippy, test on Linux/macOS/Windows) and made the codebase rustfmt/clippy clean (TASK-003).
 
+- `[core]` Extracted `crates/mb-core` (types, memory, runlog, `TelemetrySource` trait) (TASK-004).
 ---
 
 ## [0.3.0] - 2026-12-21 — Mine-Brain 4-Layer AI & Native Baritone (`dev/mc-26.3`)

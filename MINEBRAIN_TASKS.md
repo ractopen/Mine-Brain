@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-004
+- Current Next Task: TASK-005
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -40,7 +40,7 @@ Actions: Create CI workflow running cargo fmt --all -- --check, cargo clippy --w
 Verify: Local cargo fmt --check && cargo clippy -- -D warnings && cargo test passes.
 
 Phase 2 — Modular Core, Rules & Fast Persistent Transport
-[ ] TASK-004: Extract crates/mb-core (Types, Memory, Runlog)
+[x] TASK-004: Extract crates/mb-core (Types, Memory, Runlog)
 Goal: Move src/core/{types.rs, memory.rs, runlog.rs} into crates/mb-core.
 Constraint: Every file <= 350 lines; zero .unwrap() outside tests.
 Verify: cargo test -p mb-core.
