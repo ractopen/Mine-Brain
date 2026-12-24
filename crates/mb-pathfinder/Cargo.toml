@@ -1,0 +1,10 @@
+[package]
+name = "mb-pathfinder"
+description = "Clean-room 3D A* pathfinder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]

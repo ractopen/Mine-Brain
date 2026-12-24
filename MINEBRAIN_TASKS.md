@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-002
+- Current Next Task: TASK-003
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -26,7 +26,7 @@ Replace LICENSE with standard MIT License text (Copyright (c) 2026 ractopen).
 Update Cargo.toml: replace license-file = "LICENSE" with license = "MIT".
 Update README.md license badge and footer from PolyForm Noncommercial 1.0.0 to MIT.
 Verify: grep -i "PolyForm" LICENSE Cargo.toml README.md returns 0 matches; cargo check passes.
-[ ] TASK-002: Pin Rust Toolchain & Create Cargo Workspace Root
+[x] TASK-002: Pin Rust Toolchain & Create Cargo Workspace Root
 Goal: Convert single-crate repo into a clean Cargo workspace with pinned Rust edition 2024 toolchain.
 Files: rust-toolchain.toml, root Cargo.toml, empty scaffold crates/mb-core/Cargo.toml.
 Actions:

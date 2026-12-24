@@ -9,6 +9,7 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 
 ### Changed
 - `[docs]` Relicensed from PolyForm Noncommercial 1.0.0 to **MIT** (TASK-001); added `MINEBRAIN_TASKS.md`, `PROGRESS.md`, and planning reports under `docs/planning/`.
+- `[core]` Added `rust-toolchain.toml` and converted the repo into a Cargo workspace with 8 scaffold crates under `crates/` (TASK-002).
 
 ---
 
