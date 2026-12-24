@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-a855f7?style=for-the-badge)](LICENSE)
 
 **An autonomous, 4-layer Minecraft Survival Game-AI built in Rust.**
-*Baritone is the legs. Mine-Brain is the brain — from empty-handed spawn to killing the Ender Dragon.*
+_Baritone is the legs. Mine-Brain is the brain — from empty-handed spawn to killing the Ender Dragon._
 
 [Goal & Roadmap](docs/GOAL.md) • [4-Layer Architecture](docs/ARCHITECTURE.md) • [Dragon Runbook](docs/DRAGON_RUN_LOG.md) • [Changelog](CHANGELOG.md)
 
@@ -18,6 +18,16 @@
 ---
 
 > **Fair-Play Notice:** Mine-Brain is an external automation brain designed for **singleplayer worlds and private SMPs where bots/automation are explicitly allowed**. It contains zero Mojang or Horizon source code or game assets.
+
+---
+
+## Future Plan Feature
+
+Autonomous Ender Spawn to Enderdragon [Testing]
+One Block Skyblock [On Hold]
+Auto Create Farm from schematics [On Hold]
+Presets [Testing]
+Add Macro [Testing]
 
 ---
 
@@ -42,30 +52,50 @@ flowchart LR
     L4 -->|JSONL Telemetry| L2
 ```
 
-| Layer | Responsibility | Key Capabilities |
-| :--- | :--- | :--- |
-| **Layer 0 — Hardline Laws** | [`rules/mc-26.3/rules.json`](rules/mc-26.3/rules.json) | Immutable harvest-tier gates (never mine diamond with wood/stone or obsidian without diamond), mob sight ranges, threat weights, and Nether/Piglin rules. |
-| **Layer 1 — Reflex Arbiter** | [`src/ai/brain.rs`](src/ai/brain.rs) | Sub-second preemption: Creeper foot-block + backpedal (`ImmediateEvade`), outmatched retreat via `/b invert` (`LeaveImmediately`), corridor `BlockOff`, zero-DPS-loss directional offhand `shield` blocking, and auto-eat. |
-| **Layer 2 — Utility AI** | [`src/ai/combat.rs`](src/ai/combat.rs) / [`src/actions/tools.rs`](src/actions/tools.rs) | 16m aggro-sight Threat Score vs Player Combat Power (with adaptive win/loss memory), headroom-checked jump-crits, speed-vs-scarcity pickaxe economics, smart death-loot recovery (lava/void/TNT/300s despawn filtering), and stuck-vs-reset math. |
-| **Layer 3 — GOAP + HTN** | [`src/ai/goap.rs`](src/ai/goap.rs) / [`src/ai/task_engine.rs`](src/ai/task_engine.rs) | Backward-chaining **GOAP** planner (`rules/mc-26.3/goap_actions.json`) solves any crafting/resource chain from live inventory; modular **HTN** workflows (`tasks/00_get_wood.json` .. `tasks/09_end_crystals_and_dragon.json`, `recover_loot.json`) drive major milestones. |
-| **Layer 4 — Motor & Logs** | [`src/actions/`](src/actions/) / [`src/core/runlog.rs`](src/core/runlog.rs) | Native Baritone bridge (`/b` & `#`), auto log-to-plank & station-alcove crafting, automatic hotbar/armor/stack hygiene after every action, and structured JSONL telemetry (`run_events.jsonl`). |
+| Layer                        | Responsibility                                                                          | Key Capabilities                                                                                                                                                                                                                                                            |
+| :--------------------------- | :-------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Layer 0 — Hardline Laws**  | [`rules/mc-26.3/rules.json`](rules/mc-26.3/rules.json)                                  | Immutable harvest-tier gates (never mine diamond with wood/stone or obsidian without diamond), mob sight ranges, threat weights, and Nether/Piglin rules.                                                                                                                   |
+| **Layer 1 — Reflex Arbiter** | [`src/ai/brain.rs`](src/ai/brain.rs)                                                    | Sub-second preemption: Creeper foot-block + backpedal (`ImmediateEvade`), outmatched retreat via `/b invert` (`LeaveImmediately`), corridor `BlockOff`, zero-DPS-loss directional offhand `shield` blocking, and auto-eat.                                                  |
+| **Layer 2 — Utility AI**     | [`src/ai/combat.rs`](src/ai/combat.rs) / [`src/actions/tools.rs`](src/actions/tools.rs) | 16m aggro-sight Threat Score vs Player Combat Power (with adaptive win/loss memory), headroom-checked jump-crits, speed-vs-scarcity pickaxe economics, smart death-loot recovery (lava/void/TNT/300s despawn filtering), and stuck-vs-reset math.                           |
+| **Layer 3 — GOAP + HTN**     | [`src/ai/goap.rs`](src/ai/goap.rs) / [`src/ai/task_engine.rs`](src/ai/task_engine.rs)   | Backward-chaining **GOAP** planner (`rules/mc-26.3/goap_actions.json`) solves any crafting/resource chain from live inventory; modular **HTN** workflows (`tasks/00_get_wood.json` .. `tasks/09_end_crystals_and_dragon.json`, `recover_loot.json`) drive major milestones. |
+| **Layer 4 — Motor & Logs**   | [`src/actions/`](src/actions/) / [`src/core/runlog.rs`](src/core/runlog.rs)             | Native Baritone bridge (`/b` & `#`), auto log-to-plank & station-alcove crafting, automatic hotbar/armor/stack hygiene after every action, and structured JSONL telemetry (`run_events.jsonl`).                                                                             |
 
 ---
 
-## Quick Start (Linux, macOS & Windows CMD/PowerShell)
+## Quick Start (One-Click Setup: Linux, macOS & Windows)
 
-### 1. Build the Rust Brain
+### 1. One-Click Install & Environment Check
+
+Both setup scripts check Rust, detect your Horizon Launcher + native Baritone build, inspect your Horizon account mode (Paid Microsoft vs Offline Singleplayer), verify hack-client cheats remain OFF, run tests, build the Rust release binary, and initialize your default singleton instance folder (`~/.config/minebrain/instances/default/`) + custom themes directory.
+
+**Linux / macOS:**
+
 ```bash
 git clone https://github.com/ractopen/Mine-Brain.git
 cd Mine-Brain
-cargo build --release
+./setup.sh
 ```
-- **Linux / macOS:** `./target/release/minebrain` (or symlink into `~/.local/bin/minebrain`)
-- **Windows (CMD / PowerShell):** `.\target\release\minebrain.exe` (automatically discovers `horizon-ctl.exe` in `%LOCALAPPDATA%` / `%APPDATA%` / `PATH`)
 
-### 2. Command Cheatsheet
+**Windows (PowerShell):**
+
+```powershell
+git clone https://github.com/ractopen/Mine-Brain.git
+cd Mine-Brain
+.\setup.ps1
+```
+
+### 2. Run Mine-Brain (GUI, Headless CLI, or MCP)
 
 ```bash
+# Launch the branded GTK4 control panel (cascading config, live hot-reload, customizable themes)
+minebrain-gui
+
+# Run fully autonomous headless Survival -> Ender Dragon
+minebrain dragon-run
+
+# Expose Mine-Brain as a headless JSON-RPC 2.0 MCP server for external AI agents
+minebrain mcp
+
 # Inspect live player state & auto-detected Dragon Run phase (G0..G11)
 minebrain status
 minebrain dragon-plan
@@ -75,25 +105,13 @@ minebrain goap iron_armor
 minebrain goap diamond_pickaxe
 minebrain goap dragon_defeated
 
-# List & execute modular HTN JSON tasks (if/else + skip_if guards)
-minebrain tasks
-minebrain run-task 00_get_wood
-minebrain run-chain 00_get_wood            # Full chain with /locate compass
-minebrain run-chain 00_get_wood --no-cheat # Pure legit survival mode
-
-# Direct combat-protected Baritone, crafting, smelting & inventory hygiene
-minebrain bmine 24 diamond diamond_ore deepslate_diamond_ore
-minebrain bgoto 100 64 -200
-minebrain craft shield
-minebrain smelt raw_iron 60
-minebrain organize
-minebrain baritone help
-
 # Inspect live JSONL telemetry (pos, HP, food, nearby mobs/attackers, events)
 minebrain log 20
+minebrain bench 10
+minebrain deaths 5
 ```
 
-*(Optional GTK4 / Tkinter GUI wrappers remain available via `bin/horizon-mine` and `bin/horizon-mine-gui`.)*
+_(Themes can be customized or imported as standard `.json` / `.css` files under `themes/` or `~/.config/minebrain/themes/`.)_
 
 ---
 
@@ -123,6 +141,7 @@ Mine-Brain/
 ## Git Branching Strategy
 
 Scalable per Minecraft version:
+
 - **`main`** — Always stable trunk.
 - **`dev/mc-<version>`** (e.g. **`dev/mc-26.3`**, future `dev/mc-26.4`) — Active development for a Minecraft version.
 - **`release/mc-<version>`** (e.g. **`release/mc-26.3`**) — Verified release branch for a Minecraft version (tagged `vX.Y.Z-mc26.3`).
