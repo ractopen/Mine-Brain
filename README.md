@@ -23,11 +23,11 @@ _Baritone is the legs. Mine-Brain is the brain — from empty-handed spawn to ki
 
 ## Future Plan Feature
 
-Autonomous Ender Spawn to Enderdragon [Testing]
-One Block Skyblock [On Hold]
-Auto Create Farm from schematics [On Hold]
-Presets [Testing]
-Add Macro [Testing]
+- Autonomous Ender Spawn to Enderdragon [Testing]
+- One Block Skyblock [On Hold]
+- Auto Create Farm from schematics [On Hold]
+- Presets [Testing]
+- Add Macro [Testing]
 
 ---
 
