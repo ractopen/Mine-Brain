@@ -372,6 +372,13 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "mb-ai"
 version = "0.4.0"
+dependencies = [
+ "mb-core",
+ "mb-rules",
+ "mb-transport",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "mb-cli"
@@ -425,6 +432,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 name = "minebrain"
 version = "0.3.0"
 dependencies = [
+ "mb-ai",
  "mb-core",
  "mb-rules",
  "mb-transport",

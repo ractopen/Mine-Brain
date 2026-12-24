@@ -1,0 +1,239 @@
+//! HTN action-step execution.
+
+use super::htn_runner::TaskEngine;
+use super::htn_steps::ActionStep;
+use crate::baritone::locate_structure;
+use crate::craft::{craft_3x3, smelt_items};
+use crate::ctl::{CtlClient, CtlError, CtlResult};
+use crate::inventory::organize_inventory;
+use crate::runlog::record_event;
+use crate::types::{BlockPos, strip_mc_prefix};
+use std::time::Duration;
+
+impl TaskEngine {
+    pub(super) fn run_action(&self, ctl: &dyn CtlClient, act: &ActionStep) -> CtlResult<()> {
+        match act {
+            ActionStep::CloseScreen => {
+                let _ = ctl.close_screen();
+                Ok(())
+            }
+            ActionStep::Organize => {
+                let moves = organize_inventory(ctl)?;
+                println!("[TaskEngine] Organized inventory ({moves} move(s))");
+                Ok(())
+            }
+            ActionStep::ClearDeathWp => {
+                self.baritone.clear_death_waypoints(ctl);
+                Ok(())
+            }
+            ActionStep::ConfigureSurvival { legit_mine } => {
+                self.baritone.configure_survival(ctl, *legit_mine)
+            }
+            ActionStep::ConfigureNether => self.baritone.configure_nether(ctl),
+            ActionStep::Baritone { cmd } => {
+                let sent = self.baritone.exec(ctl, cmd)?;
+                println!("[TaskEngine] Baritone: {sent}");
+                record_event(ctl, "baritone_cmd", sent);
+                Ok(())
+            }
+            ActionStep::Surface { min_y, timeout_s } => {
+                if ctl.state()?.block_pos.y >= *min_y {
+                    return Ok(());
+                }
+                let sent = self.baritone.surface(ctl)?;
+                println!("[TaskEngine] Surfacing (y >= {min_y}): {sent}");
+                record_event(ctl, "surface_start", format!("min_y={min_y}"));
+                self.baritone
+                    .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
+                        Ok(c.state()?.block_pos.y >= *min_y)
+                    })
+            }
+            ActionStep::Bmine {
+                target_count,
+                count_items,
+                blocks,
+                timeout_s,
+            } => {
+                let soft_only = blocks.iter().all(|blk| {
+                    blk.ends_with("_log")
+                        || blk.ends_with("_leaves")
+                        || matches!(
+                            blk.as_str(),
+                            "dirt" | "grass_block" | "sand" | "gravel" | "clay"
+                        )
+                });
+                let _ = organize_inventory(ctl);
+                // Enforce hardline Minecraft harvest-tier rules from rules/minecraft_26_3.json BEFORE starting Baritone!
+                if let Ok(rules) = crate::brain::GameRules::load_default()
+                    && let Ok((slots, _, _)) = ctl.inventory()
+                {
+                    for blk in blocks {
+                        if let Err(reason) = rules.check_can_harvest(blk, &slots) {
+                            return Err(CtlError(reason));
+                        }
+                    }
+                }
+                if soft_only {
+                    let _ = self.baritone.exec(ctl, "set allowBreak true");
+                    let _ = self.baritone.exec(ctl, "set allowPlace true");
+                    crate::tick::wait(Duration::from_millis(200));
+                } else {
+                    if !crate::baritone::has_any_pickaxe(ctl) {
+                        return Err(CtlError(format!(
+                            "Refusing to mine {:?} bare-handed! Craft a wooden_pickaxe first.",
+                            blocks
+                        )));
+                    }
+                    let _ = self.baritone.exec(ctl, "set allowBreak true");
+                    let _ = self.baritone.exec(ctl, "set autoTool true");
+                    crate::tick::wait(Duration::from_millis(200));
+                }
+                let blk_refs: Vec<&str> = blocks.iter().map(String::as_str).collect();
+                // For probabilistic drops (e.g., flint from gravel), don't cap Baritone's block count at target+4;
+                // let wait_while stop Baritone the instant inventory reaches target_count.
+                let probabilistic = count_items.iter().any(|it| it == "flint");
+                let baritone_qty = if probabilistic {
+                    None
+                } else {
+                    Some(*target_count + 4)
+                };
+                let sent = self.baritone.mine(ctl, baritone_qty, &blk_refs)?;
+                println!(
+                    "[TaskEngine] {sent} (target {:?} >= {target_count})",
+                    count_items
+                );
+                record_event(
+                    ctl,
+                    "bmine_start",
+                    format!("{sent} (target {count_items:?} >= {target_count})"),
+                );
+                let res = self
+                    .baritone
+                    .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
+                        let (slots, _, _) = c.inventory()?;
+                        let sum: i32 = slots
+                            .iter()
+                            .filter(|s| count_items.iter().any(|it| strip_mc_prefix(it) == s.item))
+                            .map(|s| s.count)
+                            .sum();
+                        Ok(sum >= *target_count)
+                    });
+                let _ = ctl.collect(8);
+                let _ = organize_inventory(ctl);
+                res
+            }
+            ActionStep::Bgoto { x, y, z, timeout_s } => {
+                let pos = BlockPos {
+                    x: *x,
+                    y: *y,
+                    z: *z,
+                };
+                let sent = self.baritone.goto_xyz(ctl, pos)?;
+                println!("[TaskEngine] {sent}");
+                self.baritone
+                    .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
+                        Ok(c.state()?.block_pos.manhattan(pos) <= 4)
+                    })
+            }
+            ActionStep::Craft { recipe, repeat } => {
+                for _ in 0..(*repeat) {
+                    let msg = craft_3x3(ctl, recipe)?;
+                    println!("[TaskEngine] {msg}");
+                    record_event(ctl, "craft", msg);
+                }
+                Ok(())
+            }
+            ActionStep::Smelt { item, wait_s } => {
+                let msg = smelt_items(ctl, item, *wait_s)?;
+                println!("[TaskEngine] {msg}");
+                record_event(ctl, "smelt", msg);
+                Ok(())
+            }
+            ActionStep::HuntUntil {
+                mobs,
+                count_items,
+                target_count,
+                max_attempts,
+            } => {
+                for _ in 0..(*max_attempts) {
+                    let (slots, _, _) = ctl.inventory()?;
+                    let sum: i32 = slots
+                        .iter()
+                        .filter(|s| count_items.iter().any(|it| strip_mc_prefix(it) == s.item))
+                        .map(|s| s.count)
+                        .sum();
+                    if sum >= *target_count {
+                        println!("[TaskEngine] Hunt target met: {:?} = {sum}", count_items);
+                        return Ok(());
+                    }
+                    if let Some(weapon) = crate::combat::best_hotbar_weapon(&slots) {
+                        let _ = ctl.select(&weapon);
+                    }
+                    let mut hunted = false;
+                    for m in mobs {
+                        if ctl.hunt(m, 25).is_ok() {
+                            hunted = true;
+                            let _ = ctl.collect(10);
+                            break;
+                        }
+                    }
+                    if !hunted {
+                        crate::tick::wait(Duration::from_secs(2));
+                    }
+                }
+                Ok(())
+            }
+            ActionStep::LocateAndGoto {
+                kind,
+                target,
+                timeout_s,
+            } => {
+                let coords = if kind == "biome" {
+                    let reply = ctl.command(&format!("locate biome {target}"))?;
+                    crate::baritone::parse_locate_coords(&reply.to_string())
+                } else {
+                    locate_structure(ctl, target)?
+                };
+                if let Some((x, _, z)) = coords {
+                    println!(
+                        "[TaskEngine] Located {target} at ({x}, {z}); routing via Baritone..."
+                    );
+                    record_event(ctl, "locate_hit", format!("{target} -> ({x}, {z})"));
+                    self.baritone.goto_xz(ctl, x, z)?;
+                    self.baritone
+                        .wait_while(ctl, *timeout_s, 1500, self.min_hp, |c| {
+                            let s = c.state()?;
+                            Ok((s.block_pos.x - x).abs() <= 24 && (s.block_pos.z - z).abs() <= 24)
+                        })?;
+                }
+                Ok(())
+            }
+            ActionStep::Collect { radius } => {
+                let _ = ctl.collect(*radius);
+                let _ = organize_inventory(ctl);
+                Ok(())
+            }
+            ActionStep::UseItem { item } => {
+                let _ = ctl.select(item);
+                ctl.use_item()
+            }
+            ActionStep::StashValuables { risk, label } => {
+                let r = crate::storage::RiskLevel::parse(risk);
+                let msg = crate::storage::stash_valuables_for_risk(ctl, "DragonRun", r, label)?;
+                println!("[TaskEngine] {msg}");
+                Ok(())
+            }
+            ActionStep::WithdrawItem { item, count } => {
+                let got =
+                    crate::storage::withdraw_item_from_chests(ctl, "DragonRun", item, *count)?;
+                println!("[TaskEngine] Withdrew {got}x {item} from tracked chest");
+                Ok(())
+            }
+            ActionStep::LogNote { message } => {
+                println!("[TaskEngine] {message}");
+                record_event(ctl, "note", message.clone());
+                Ok(())
+            }
+        }
+    }
+}

@@ -36,6 +36,7 @@ name = "minebrain"
 path = "src/main.rs"
 
 [dependencies]
+mb-ai = { path = "crates/mb-ai" }
 mb-core = { path = "crates/mb-core" }
 mb-rules = { path = "crates/mb-rules" }
 mb-transport = { path = "crates/mb-transport" }

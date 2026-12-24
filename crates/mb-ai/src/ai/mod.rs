@@ -2,5 +2,10 @@
 
 pub mod brain;
 pub mod combat;
+mod combat_exec;
 pub mod goap;
+mod htn_actions;
+mod htn_conditions;
+mod htn_runner;
+mod htn_steps;
 pub mod task_engine;

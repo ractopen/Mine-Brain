@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-008
+- Current Next Task: TASK-009
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -64,7 +64,7 @@ Add guardrails for block-break confirmation (retry if block still solid) and too
 Verify: cargo test -p mb-transport with local mock HTTP JSON-RPC server.
 
 Phase 3 — Modular Rust AI Brain & Retire Python Monolith
-[ ] TASK-008: Extract crates/mb-ai (Reflex, Utility, GOAP, HTN)
+[x] TASK-008: Extract crates/mb-ai (Reflex, Utility, GOAP, HTN)
 Goal: Move src/ai/{brain.rs, combat.rs, goap.rs, task_engine.rs} into crates/mb-ai, splitting any file > 350 lines (e.g., split task_engine.rs into htn_runner.rs + htn_steps.rs).
 Actions: Replace blocking thread::sleep loops with interruptible tick polling so Layer-1 Reflex Arbiter preempts immediately on Creeper/skeleton threats.
 Verify: cargo test -p mb-ai.

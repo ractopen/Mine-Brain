@@ -1,1 +1,16 @@
-//! Reflex, Utility, GOAP and HTN AI layers.
+//! Mine-Brain AI: Layer-1 reflex, Layer-2 utility, Layer-3 GOAP/HTN, and action modules.
+//!
+//! Depends on `mb-core` (types, memory), `mb-rules` (Layer-0 rules), and `mb-transport` (control).
+
+pub mod actions;
+pub mod ai;
+pub mod ctl;
+pub mod runlog;
+pub mod tick;
+
+pub use actions::{baritone, craft, dragon_run, inventory, storage, tasks, tools};
+pub use ai::{brain, combat, goap, task_engine};
+pub use mb_core::{memory, types};
+
+#[cfg(test)]
+mod tests;

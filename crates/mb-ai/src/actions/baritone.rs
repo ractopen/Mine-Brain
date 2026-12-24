@@ -575,6 +575,13 @@ impl BaritoneClient {
                         &std::collections::HashMap::new(),
                     )
                 });
+                // Layer-1 preemption: any non-ContinueGoal decision cuts short goal-level waits.
+                match &reflex {
+                    Some(d) if *d != crate::brain::ReflexDecision::ContinueGoal => {
+                        crate::tick::request_preempt()
+                    }
+                    _ => crate::tick::clear_preempt(),
+                }
                 if let Some(crate::brain::ReflexDecision::LeaveImmediately { reason }) = &reflex {
                     println!(
                         "[Reflex] LEAVE IMMEDIATELY: {reason} -> /b invert (3s) -> restore goal"
