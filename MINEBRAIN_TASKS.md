@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-007
+- Current Next Task: TASK-008
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -55,7 +55,7 @@ Actions:
 Move CtlClient trait into trait_ctl.rs.
 Implement persistent localhost TCP/Unix socket client (horizon_socket.rs, NDJSON line protocol, reconnect with backoff) while keeping horizon_cli.rs as fallback.
 Verify: cargo test -p mb-transport with mock loopback TCP server test (< 2 ms round-trip).
-[ ] TASK-007: Add Optional External MCP HTTP Client (mb-transport/src/mcp_http.rs)
+[x] TASK-007: Add Optional External MCP HTTP Client (mb-transport/src/mcp_http.rs)
 Goal: Allow Mine-Brain to optionally drive any external Minecraft MCP server (such as a user-installed UnionClef JAR on 127.0.0.1:25350/mcp) over HTTP IPC with zero GPL code in this repo.
 Actions:
 Use ureq (blocking HTTP/1.1 keep-alive) to map CtlClient onto MCP JSON-RPC tools (getGameState, getBlocksAround, gotoXYZ, mineBlock, bridgeTo, buildBlocks).
