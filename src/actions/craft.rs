@@ -201,15 +201,103 @@ pub fn pickup_station(ctl: &dyn CtlClient, pos: BlockPos, station: &str) {
     }
 }
 
-/// Ensure a `crafting_table` or `furnace` is within reach (finds nearby within 20 blocks, else places one from inventory,
-/// auto-crafting a `crafting_table` if wood is available). Returns `(pos, placed_new)`.
+/// Check whether a station block position has water directly on top or at player standing level.
+fn is_station_dry(ctl: &dyn CtlClient, pos: BlockPos) -> bool {
+    let above = ctl
+        .block(BlockPos { x: pos.x, y: pos.y + 1, z: pos.z })
+        .unwrap_or_default();
+    if above == "water" || above == "flowing_water" {
+        return false;
+    }
+    // Check if at least one adjacent horizontal standing spot is dry.
+    [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)].iter().any(|(dx, dy, dz)| {
+        let b = ctl
+            .block(BlockPos { x: pos.x + dx, y: pos.y + dy, z: pos.z + dz })
+            .unwrap_or_default();
+        b != "water" && b != "flowing_water"
+    })
+}
+
+/// Cost-benefit max distance (blocks) to walk to an existing placed station instead of crafting/placing one here.
+/// Compares travel time (~d / 4.3 s) against crafting/placing cost (~1.5 s) weighted by resource scarcity.
+pub fn max_station_reuse_distance(
+    station: &str,
+    has_station_in_inv: bool,
+    wood_planks: i32,
+    stone_count: i32,
+) -> f64 {
+    if has_station_in_inv {
+        // Placing a station we already hold takes ~0.5s; only walk if one is right next to us.
+        return 6.0;
+    }
+    match station {
+        "crafting_table" => {
+            if wood_planks >= 16 {
+                10.0 // Abundant wood: crafting right here (~1.5s) beats a >10m detour.
+            } else if wood_planks >= 4 {
+                16.0 // Moderate wood: worth a short walk to avoid burning 4 planks.
+            } else {
+                28.0 // Low/zero wood: saves chopping a tree.
+            }
+        }
+        "furnace" => {
+            if stone_count >= 24 {
+                12.0 // Abundant cobble: craft locally if farther than 12m.
+            } else {
+                28.0 // Conserve cobble.
+            }
+        }
+        _ => 12.0,
+    }
+}
+
+/// Ensure a `crafting_table` or `furnace` is within reach using cost-benefit distance budgeting:
+/// 1. Compute `max_dist` from current inventory abundance (if we have abundant wood/stone or already hold
+///    the station, don't waste time walking far — craft/place right here instead!).
+/// 2. Scan within `max_dist` for an existing DRY station and walk/pathfind to it only if faster.
+/// 3. Otherwise craft & place a new station on dry ground.
+/// Returns `(pos, placed_new)`.
 pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos, bool)> {
-    if let Ok(found) = ctl.find_block(station, 20) {
-        if let Some(&pos) = found.first() {
-            let _ = ctl.goto(pos, 2.5, false, 20);
-            if let Ok(st) = ctl.state() {
-                if st.block_pos.dist2(pos).sqrt() <= 4.2 {
-                    return Ok((pos, false));
+    let cur_pos = ctl.state().map(|s| s.block_pos).unwrap_or(BlockPos { x: 0, y: 64, z: 0 });
+    let has_in_inv = ctl
+        .inventory()
+        .map(|(slots, _, _)| slots.iter().any(|s| s.item == station && s.count > 0))
+        .unwrap_or(false);
+    let wood_planks = wood_plank_equivalents(ctl);
+    let stone_count = total_matching(ctl, STONE_MATS).unwrap_or(0);
+    let max_dist = max_station_reuse_distance(station, has_in_inv, wood_planks, stone_count);
+    let scan_radius = (max_dist.ceil() as i32).clamp(6, 28);
+
+    if let Ok(mut found) = ctl.find_block(station, scan_radius) {
+        // Keep only dry stations within our cost-benefit distance budget.
+        found.retain(|p| cur_pos.dist2(*p).sqrt() <= max_dist && is_station_dry(ctl, *p));
+        if !found.is_empty() {
+            found.sort_by_key(|p| (cur_pos.dist2(*p) * 10.0) as i64);
+            for &pos in found.iter().take(2) {
+                let dist = cur_pos.dist2(pos).sqrt();
+                let _ = ctl.goto(pos, 2.5, false, 10);
+                if let Ok(st) = ctl.state() {
+                    if st.block_pos.dist2(pos).sqrt() <= 4.2 {
+                        return Ok((pos, false));
+                    }
+                }
+                // Terrain/ledge blocked straight-line goto: use Baritone pathfinding only if still within budget.
+                if dist <= max_dist {
+                    let b = crate::baritone::BaritoneClient::default();
+                    let _ = b.goto_xyz(ctl, pos);
+                    let wait_res = b.wait_while(ctl, 15, 500, 6.0, |c| {
+                        let st = c.state()?;
+                        Ok(st.block_pos.dist2(pos).sqrt() <= 4.0)
+                    });
+                    let _ = b.stop(ctl);
+                    if wait_res.is_ok() {
+                        return Ok((pos, false));
+                    }
+                    if let Ok(st) = ctl.state() {
+                        if st.block_pos.dist2(pos).sqrt() <= 4.2 {
+                            return Ok((pos, false));
+                        }
+                    }
                 }
             }
         }
@@ -245,8 +333,13 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
             }
         }
     }
+    // Prefer dry, well-supported air spots (never place a station submerged or with water above our head).
     for pos in &candidates {
         let blk = ctl.block(*pos).unwrap_or_default();
+        let above = ctl.block(BlockPos { x: pos.x, y: pos.y + 1, z: pos.z }).unwrap_or_default();
+        if above == "water" || above == "flowing_water" {
+            continue;
+        }
         if matches!(
             blk.as_str(),
             "air" | "cave_air" | "short_grass" | "tall_grass" | "fern" | "leaf_litter" | "snow" | "dead_bush"
@@ -257,16 +350,33 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
             }
         }
     }
-    // Fallback: clear one adjacent block (soft block, or stone/deepslate when holding a pickaxe) into a wall alcove.
+    // Fallback: clear one adjacent dry block (never break into water — mining underwater is 5x-25x slower and floods the pocket!).
     let slots = ctl.inventory().ok().map(|(s, _, _)| s).unwrap_or_default();
     let pick_opt = crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe").map(str::to_string);
+    let foot_blk = ctl.block(st.block_pos).unwrap_or_default();
+    let head_blk = ctl.block(BlockPos { x: st.block_pos.x, y: st.block_pos.y + 1, z: st.block_pos.z }).unwrap_or_default();
+    let submerged = foot_blk == "water" || foot_blk == "flowing_water" || head_blk == "water" || head_blk == "flowing_water";
     for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)] {
+        if submerged {
+            break;
+        }
         let pos = BlockPos {
             x: st.block_pos.x + dx,
             y: st.block_pos.y + dy,
             z: st.block_pos.z + dz,
         };
         let blk = ctl.block(pos).unwrap_or_default();
+        let adj_water = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)]
+            .iter()
+            .any(|(nx, ny, nz)| {
+                let nb = ctl
+                    .block(BlockPos { x: pos.x + nx, y: pos.y + ny, z: pos.z + nz })
+                    .unwrap_or_default();
+                nb == "water" || nb == "flowing_water"
+            });
+        if adj_water {
+            continue;
+        }
         let is_soft = blk.ends_with("_leaves")
             || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "netherrack");
         let is_stone = matches!(
@@ -302,6 +412,11 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
             (100, STONE_MATS), (101, STONE_MATS), (102, STONE_MATS),
             (103, STONE_MATS), (105, STONE_MATS),
             (106, STONE_MATS), (107, STONE_MATS), (108, STONE_MATS),
+        ],
+        "chest" => vec![
+            (100, PLANKS), (101, PLANKS), (102, PLANKS),
+            (103, PLANKS), (105, PLANKS),
+            (106, PLANKS), (107, PLANKS), (108, PLANKS),
         ],
         "bed" | "white_bed" => vec![
             (103, WOOLS), (104, WOOLS), (105, WOOLS),

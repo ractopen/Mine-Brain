@@ -119,6 +119,17 @@ pub enum ActionStep {
     UseItem {
         item: String,
     },
+    StashValuables {
+        #[serde(default = "default_risk")]
+        risk: String,
+        #[serde(default = "default_chest_label")]
+        label: String,
+    },
+    WithdrawItem {
+        item: String,
+        #[serde(default = "default_one_i32")]
+        count: i32,
+    },
     LogNote {
         message: String,
     },
@@ -127,6 +138,9 @@ pub enum ActionStep {
 fn default_timeout() -> u64 { 360 }
 fn default_surface_y() -> i32 { 63 }
 fn default_one() -> usize { 1 }
+fn default_one_i32() -> i32 { 1 }
+fn default_risk() -> String { "high".into() }
+fn default_chest_label() -> String { "base".into() }
 fn default_smelt_wait() -> u64 { 45 }
 fn default_attempts() -> usize { 15 }
 fn default_collect_radius() -> i32 { 10 }
@@ -459,6 +473,17 @@ impl TaskEngine {
             ActionStep::UseItem { item } => {
                 let _ = ctl.select(item);
                 ctl.use_item()
+            }
+            ActionStep::StashValuables { risk, label } => {
+                let r = crate::storage::RiskLevel::parse(risk);
+                let msg = crate::storage::stash_valuables_for_risk(ctl, "DragonRun", r, label)?;
+                println!("[TaskEngine] {msg}");
+                Ok(())
+            }
+            ActionStep::WithdrawItem { item, count } => {
+                let got = crate::storage::withdraw_item_from_chests(ctl, "DragonRun", item, *count)?;
+                println!("[TaskEngine] Withdrew {got}x {item} from tracked chest");
+                Ok(())
             }
             ActionStep::LogNote { message } => {
                 println!("[TaskEngine] {message}");

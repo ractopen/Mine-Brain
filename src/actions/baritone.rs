@@ -232,19 +232,28 @@ impl BaritoneClient {
         Ok(formatted)
     }
 
-    /// Apply safe survival defaults inside Baritone.
-    /// Sends only essential settings and sleeps 150ms (3 ticks) so Baritone commits them before any `/b mine` or `/b goto`.
+    /// Apply safe, fast survival defaults inside Baritone.
+    /// Tunes mining loiter & break penalties for human-speed mining and sleeps 150ms so Baritone commits them.
     pub fn configure_survival(&self, ctl: &dyn CtlClient, legit_mine: bool) -> CtlResult<()> {
         let can_break = has_any_pickaxe(ctl);
+        let has_water_bucket = ctl
+            .inventory()
+            .map(|(slots, _, _)| slots.iter().any(|s| s.item == "water_bucket"))
+            .unwrap_or(false);
         let settings = [
             ("allowSprint", "true"),
             ("allowBreak", if can_break { "true" } else { "false" }),
             ("allowPlace", "true"),
             ("allowParkour", "true"),
-            ("allowWaterBucketFall", "true"),
+            ("allowDiagonalAscend", "false"),
+            ("allowWaterBucketFall", if has_water_bucket { "true" } else { "false" }),
+            ("maxFallHeightNoWater", "3"),
             ("avoidance", "true"),
             ("autoTool", "true"),
             ("enterPortal", "false"),
+            ("antiCheatCompatibility", "false"),
+            ("blockBreakAdditionalPenalty", "0.5"),
+            ("mineDropLoiterDurationMSThanksLouca", "50"),
             ("legitMine", if legit_mine { "true" } else { "false" }),
         ];
         for (k, v) in settings {
@@ -381,7 +390,7 @@ impl BaritoneClient {
         let mut recovered = false;
         while start.elapsed() < Duration::from_secs(90) {
             let st = ctl.state()?;
-            if st.health <= 0.0 || st.screen.contains("death") {
+            if st.health <= 0.0 || st.screen.contains("dead") || st.screen.contains("death") {
                 break;
             }
             if st.block_pos.manhattan(death_pos) <= 4 {
@@ -416,9 +425,14 @@ impl BaritoneClient {
         let start = Instant::now();
         let timeout = Duration::from_secs(timeout_s.max(5));
         let step = Duration::from_millis(poll_ms.max(250));
-        let mut last_pos: Option<BlockPos> = None;
+        let mut anchor_xz: Option<(i32, i32)> = None;
+        let mut last_inv_total: i32 = ctl
+            .inventory()
+            .map(|(s, _, _)| s.iter().map(|x| x.count).sum())
+            .unwrap_or(0);
         let mut last_hp: Option<f64> = None;
         let mut stall_polls: u32 = 0;
+        let mut unstuck_tried = false;
         let mut skip_mobs: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
 
         loop {
@@ -445,7 +459,7 @@ impl BaritoneClient {
             }
             last_hp = Some(st.health);
 
-            if st.health <= 0.0 || st.screen.contains("death") {
+            if st.health <= 0.0 || st.screen.contains("dead") || st.screen.contains("death") {
                 let _ = self.stop(ctl);
                 record_event(ctl, "player_death", "Player died while Baritone was active");
                 return Err(CtlError("Player died while Baritone was active".into()));
@@ -503,10 +517,20 @@ impl BaritoneClient {
                     )
                 });
                 if let Some(crate::brain::ReflexDecision::LeaveImmediately { reason }) = &reflex {
-                    println!("[Reflex] LEAVE IMMEDIATELY: {reason} -> /b invert (3s)");
+                    println!("[Reflex] LEAVE IMMEDIATELY: {reason} -> /b invert (3s) -> restore goal");
                     record_event(ctl, "reflex_leave", reason.clone());
                     let _ = self.exec(ctl, "invert");
-                    std::thread::sleep(Duration::from_secs(3));
+                    for _ in 0..6 {
+                        std::thread::sleep(Duration::from_millis(500));
+                        if let Ok(cur) = ctl.state() {
+                            if cur.health <= 0.0 || cur.screen.contains("dead") || cur.screen.contains("death") {
+                                break;
+                            }
+                        }
+                    }
+                    // Toggle invert a second time so Baritone restores the exact original goal
+                    // (GoalInverted{Goal} -> Goal) instead of walking away indefinitely.
+                    let _ = self.exec(ctl, "invert");
                     skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(6));
                     stall_polls = 0;
                     continue;
@@ -600,6 +624,13 @@ impl BaritoneClient {
 
             if st.health <= min_hp {
                 let _ = self.stop(ctl);
+                // Place an emergency barrier if a hostile mob is right next to us so we don't die frozen.
+                if let Some((_, mob, _, mpos)) = find_nearby_hostile(ctl, st.pos.1, 6.0, &std::collections::HashMap::new()) {
+                    if let Ok((slots, _, _)) = ctl.inventory() {
+                        let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
+                        record_event(ctl, "safety_barrier", format!("Emergency block-off vs '{mob}' (placed={placed})"));
+                    }
+                }
                 record_event(ctl, "safety_stop", format!("HP {:.1} <= {:.1}", st.health, min_hp));
                 return Err(CtlError(format!(
                     "Stopped Baritone for safety: HP {:.1} <= {:.1}",
@@ -607,7 +638,18 @@ impl BaritoneClient {
                 )));
             }
 
-            if last_pos == Some(st.block_pos) {
+            let cur_inv_total: i32 = ctl
+                .inventory()
+                .map(|(s, _, _)| s.iter().map(|x| x.count).sum())
+                .unwrap_or(last_inv_total);
+            let inv_changed = cur_inv_total != last_inv_total;
+            last_inv_total = cur_inv_total;
+
+            let near_anchor = anchor_xz
+                .map(|(ax, az)| (st.block_pos.x - ax).abs() <= 1 && (st.block_pos.z - az).abs() <= 1)
+                .unwrap_or(false);
+
+            if near_anchor && !inv_changed {
                 stall_polls += 1;
                 // Fail fast after 4s if Baritone immediately rejected the command in chat.
                 if stall_polls == 4 {
@@ -623,17 +665,51 @@ impl BaritoneClient {
                         }
                     }
                 }
-                if stall_polls >= 20 {
+                // Auto-unstick at 8 polls (catches water-bobbing / dirt-corner jump loops where Y oscillates!).
+                if stall_polls == 8 && !unstuck_tried {
+                    unstuck_tried = true;
+                    println!(
+                        "[Unstick] Stuck near ({},{},{}) — clearing blocking dirt/leaves & stepping back...",
+                        st.block_pos.x, st.block_pos.y, st.block_pos.z
+                    );
+                    record_event(
+                        ctl,
+                        "auto_unstick",
+                        format!("Stuck near ({},{},{}); breaking soft corner block + backing up", st.block_pos.x, st.block_pos.y, st.block_pos.z),
+                    );
+                    let _ = self.pause(ctl);
+                    // Break any soft block right in front at eye/head level so we can climb out of riverbanks/corners.
+                    let yaw_rad = st.yaw.to_radians();
+                    let fx = (-yaw_rad.sin()).round() as i32;
+                    let fz = yaw_rad.cos().round() as i32;
+                    for dy in [1_i32, 0, 2] {
+                        let target = BlockPos {
+                            x: st.block_pos.x + fx,
+                            y: st.block_pos.y + dy,
+                            z: st.block_pos.z + fz,
+                        };
+                        let blk = ctl.block(target).unwrap_or_default();
+                        if blk.ends_with("_leaves")
+                            || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "snow" | "clay")
+                        {
+                            let _ = ctl.break_block(target);
+                        }
+                    }
+                    let _ = ctl.run_raw(&["move", "back", "0.8"]);
+                    let _ = self.resume(ctl);
+                }
+                if stall_polls >= 18 {
                     let _ = self.stop(ctl);
-                    record_event(ctl, "stalled", format!("Stalled 20s at ({},{},{})", st.block_pos.x, st.block_pos.y, st.block_pos.z));
+                    record_event(ctl, "stalled", format!("Stalled 18 polls near ({},{},{})", st.block_pos.x, st.block_pos.y, st.block_pos.z));
                     return Err(CtlError(format!(
-                        "Baritone stalled at ({}, {}, {})",
+                        "Baritone stalled near ({}, {}, {})",
                         st.block_pos.x, st.block_pos.y, st.block_pos.z
                     )));
                 }
             } else {
                 stall_polls = 0;
-                last_pos = Some(st.block_pos);
+                unstuck_tried = false;
+                anchor_xz = Some((st.block_pos.x, st.block_pos.z));
             }
 
             std::thread::sleep(step);
