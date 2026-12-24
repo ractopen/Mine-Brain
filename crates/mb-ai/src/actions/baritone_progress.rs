@@ -1,0 +1,106 @@
+//! Stall detection and auto-unstick for the Baritone monitor loop.
+
+use super::baritone::*;
+use super::baritone_monitor::WaitState;
+use crate::ctl::{CtlClient, CtlError, CtlResult};
+use crate::runlog::record_event;
+use crate::types::BlockPos;
+use crate::types::PlayerState;
+
+impl BaritoneClient {
+    /// Track inventory/position progress; auto-unstick, fail fast on rejected goals, and abort stalls.
+    pub(super) fn check_progress(
+        &self,
+        ctl: &dyn CtlClient,
+        st: &PlayerState,
+        ws: &mut WaitState,
+    ) -> CtlResult<()> {
+        let cur_inv_total: i32 = ctl
+            .inventory()
+            .map(|(s, _, _)| s.iter().map(|x| x.count).sum())
+            .unwrap_or(ws.last_inv_total);
+        let inv_changed = cur_inv_total != ws.last_inv_total;
+        ws.last_inv_total = cur_inv_total;
+
+        let near_anchor = ws
+            .anchor_xz
+            .map(|(ax, az)| (st.block_pos.x - ax).abs() <= 1 && (st.block_pos.z - az).abs() <= 1)
+            .unwrap_or(false);
+
+        if near_anchor && !inv_changed {
+            ws.stall_polls += 1;
+            // Fail fast after 4s if Baritone immediately rejected the command in chat.
+            if ws.stall_polls == 4
+                && let Ok(msgs) = ctl.messages()
+                && let Some(err_line) = msgs.iter().take(4).find(|m| {
+                    m.contains("Unable to mine")
+                        || m.contains("No path to the goal")
+                        || m.contains("Unable to do it")
+                })
+            {
+                let _ = self.stop(ctl);
+                record_event(ctl, "rejected", err_line.clone());
+                return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
+            }
+            // Auto-unstick at 8 polls (catches water-bobbing / dirt-corner jump loops where Y oscillates!).
+            if ws.stall_polls == 8 && !ws.unstuck_tried {
+                ws.unstuck_tried = true;
+                println!(
+                    "[Unstick] Stuck near ({},{},{}) — clearing blocking dirt/leaves & stepping back...",
+                    st.block_pos.x, st.block_pos.y, st.block_pos.z
+                );
+                record_event(
+                    ctl,
+                    "auto_unstick",
+                    format!(
+                        "Stuck near ({},{},{}); breaking soft corner block + backing up",
+                        st.block_pos.x, st.block_pos.y, st.block_pos.z
+                    ),
+                );
+                let _ = self.pause(ctl);
+                // Break any soft block right in front at eye/head level so we can climb out of riverbanks/corners.
+                let yaw_rad = st.yaw.to_radians();
+                let fx = (-yaw_rad.sin()).round() as i32;
+                let fz = yaw_rad.cos().round() as i32;
+                for dy in [1_i32, 0, 2] {
+                    let target = BlockPos {
+                        x: st.block_pos.x + fx,
+                        y: st.block_pos.y + dy,
+                        z: st.block_pos.z + fz,
+                    };
+                    let blk = ctl.block(target).unwrap_or_default();
+                    if blk.ends_with("_leaves")
+                        || matches!(
+                            blk.as_str(),
+                            "dirt" | "grass_block" | "sand" | "gravel" | "snow" | "clay"
+                        )
+                    {
+                        let _ = ctl.break_block(target);
+                    }
+                }
+                let _ = ctl.run_raw(&["move", "back", "0.8"]);
+                let _ = self.resume(ctl);
+            }
+            if ws.stall_polls >= 18 {
+                let _ = self.stop(ctl);
+                record_event(
+                    ctl,
+                    "stalled",
+                    format!(
+                        "Stalled 18 polls near ({},{},{})",
+                        st.block_pos.x, st.block_pos.y, st.block_pos.z
+                    ),
+                );
+                return Err(CtlError(format!(
+                    "Baritone stalled near ({}, {}, {})",
+                    st.block_pos.x, st.block_pos.y, st.block_pos.z
+                )));
+            }
+        } else {
+            ws.stall_polls = 0;
+            ws.unstuck_tried = false;
+            ws.anchor_xz = Some((st.block_pos.x, st.block_pos.z));
+        }
+        Ok(())
+    }
+}

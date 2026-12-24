@@ -226,6 +226,39 @@ impl AnyCtl {
     }
 }
 
+impl AnyCtl {
+    /// `horizon-ctl` subprocess backend.
+    pub fn cli() -> CtlResult<Self> {
+        Ok(Self(Box::new(HorizonCtlCli::new()?)))
+    }
+
+    /// Persistent socket backend (requires `HORIZON_CTL_SOCKET`), with CLI fallback when available.
+    pub fn socket() -> CtlResult<Self> {
+        match Endpoint::from_env() {
+            Some(_) => Self::from_env(),
+            None => Err(CtlError(format!("--backend socket requires {SOCKET_ENV}"))),
+        }
+    }
+
+    /// External MCP HTTP backend (`MINEBRAIN_MCP_URL`, `MINEBRAIN_MCP_TOKEN`).
+    pub fn mcp() -> CtlResult<Self> {
+        Ok(Self(Box::new(crate::McpHttp::from_env()?)))
+    }
+
+    /// Placeholder client whose every call fails; for commands that need no game connection.
+    pub fn unavailable() -> Result<Self, String> {
+        Ok(Self(Box::new(Unavailable)))
+    }
+}
+
+struct Unavailable;
+
+impl CtlClient for Unavailable {
+    fn run_raw(&self, _args: &[&str]) -> CtlResult<Value> {
+        Err(CtlError("no game backend is available".into()))
+    }
+}
+
 impl CtlClient for AnyCtl {
     fn run_raw(&self, args: &[&str]) -> CtlResult<Value> {
         self.0.run_raw(args)

@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+default-members = [".", "crates/mb-cli"]
 members = [
     ".",
     "crates/mb-core",
@@ -30,10 +31,6 @@ repository = "https://github.com/ractopen/Mine-Brain"
 [lib]
 name = "horizon_mine_rs"
 path = "src/lib.rs"
-
-[[bin]]
-name = "minebrain"
-path = "src/main.rs"
 
 [dependencies]
 mb-ai = { path = "crates/mb-ai" }

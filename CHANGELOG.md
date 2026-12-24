@@ -16,6 +16,7 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 - `[core]` Extracted `crates/mb-transport` (`CtlClient` with default methods over `run_raw`), added persistent loopback NDJSON socket client with reconnect/backoff and CLI fallback (`HORIZON_CTL_SOCKET`) (TASK-006).
 - `[core]` Added optional external MCP HTTP client (`mb-transport/src/mcp_http.rs`, ureq keep-alive, bearer token required, loopback warning, guarded block-break with retry and tool-durability check) (TASK-007).
 - `[ai]` Extracted `crates/mb-ai` (ai + actions modules, which are mutually dependent), split `task_engine` into `htn_*` modules and `combat` into `combat`/`combat_exec`, replaced blocking sleeps in `ai/` with interruptible `tick::wait` preempted by the reflex arbiter; root crate is now a thin `horizon_mine_rs` facade (TASK-008).
+- `[ai]` Split all action modules (baritone, craft, dragon_run, tasks, storage, tools) into files of 350 lines or fewer; added `crates/mb-cli` (`minebrain` binary) with `--backend socket|cli|mcp` and new `bench`, `deaths`, `mcp` commands (TASK-009).
 
 ---
 

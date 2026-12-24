@@ -383,6 +383,13 @@ dependencies = [
 [[package]]
 name = "mb-cli"
 version = "0.4.0"
+dependencies = [
+ "mb-ai",
+ "mb-core",
+ "mb-rules",
+ "mb-transport",
+ "serde_json",
+]
 
 [[package]]
 name = "mb-core"

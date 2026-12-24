@@ -8,3 +8,12 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+mb-ai = { path = "../mb-ai" }
+mb-core = { path = "../mb-core" }
+mb-rules = { path = "../mb-rules" }
+mb-transport = { path = "../mb-transport" }
+serde_json = "1"
+
+[[bin]]
+name = "minebrain"
+path = "src/main.rs"
