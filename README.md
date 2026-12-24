@@ -6,7 +6,7 @@
 [![Rust](https://img.shields.io/badge/Rust-Core%20Engine-f97316?style=for-the-badge&logo=rust&logoColor=white)](Cargo.toml)
 [![Architecture](https://img.shields.io/badge/AI-GOAP%20%2B%20HTN%20%2B%20Utility%20%2B%20Reflex-4ef2e8?style=for-the-badge)](docs/ARCHITECTURE.md)
 [![Platforms](https://img.shields.io/badge/OS-Linux%20%7C%20macOS%20%7C%20Windows-3b82f6?style=for-the-badge)](README.md)
-[![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-a855f7?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/License-MIT-a855f7?style=for-the-badge)](LICENSE)
 
 **An autonomous, 4-layer Minecraft Survival Game-AI built in Rust.**
 _Baritone is the legs. Mine-Brain is the brain — from empty-handed spawn to killing the Ender Dragon._
@@ -133,7 +133,7 @@ Mine-Brain/
 ├── bin/ & tests/            # Optional GUI wrappers & Python integration tests
 ├── AGENTS.md                # Engineering constitution for AI agents & contributors
 ├── CHANGELOG.md             # Simple, tagged release history
-└── LICENSE                  # PolyForm Noncommercial License 1.0.0
+└── LICENSE                  # MIT License
 ```
 
 ---
@@ -169,4 +169,4 @@ python3 -m unittest discover -s tests -v
 
 ## License
 
-Licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** — Copyright (c) 2026 **ractopen**. Free for personal, research, educational, and noncommercial use.
+Licensed under the **[MIT License](LICENSE)** — Copyright (c) 2026 **ractopen**.

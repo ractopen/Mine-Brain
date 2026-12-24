@@ -5,6 +5,13 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 
 ---
 
+## [Unreleased]
+
+### Changed
+- `[docs]` Relicensed from PolyForm Noncommercial 1.0.0 to **MIT** (TASK-001); added `MINEBRAIN_TASKS.md`, `PROGRESS.md`, and planning reports under `docs/planning/`.
+
+---
+
 ## [0.3.0] - 2026-12-21 — Mine-Brain 4-Layer AI & Native Baritone (`dev/mc-26.3`)
 
 ### Added
