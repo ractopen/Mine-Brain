@@ -19,6 +19,7 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 - `[ai]` Split all action modules (baritone, craft, dragon_run, tasks, storage, tools) into files of 350 lines or fewer; added `crates/mb-cli` (`minebrain` binary) with `--backend socket|cli|mcp` and new `bench`, `deaths`, `mcp` commands (TASK-009).
 - `[core]` Removed the Python monolith (`bin/horizon-mine*`, `pyproject.toml`, Python tests); ported protocol-parsing tests to `crates/mb-ai/tests/parity.rs`; `looking-at` now falls back to the `state` field; legacy source kept at git tag `legacy-python-v0.3.0`; unported Python-only features listed in `docs/PYTHON_PARITY_GAP.md` (TASK-010).
 - `[core]` Added clean-room `crates/mb-physics` (gravity, drag, friction, jump, sprint-jump, AABB collision, step-up) with tests for jump apex (about 1.252 blocks) and sprint-jump distance (about 4 blocks) (TASK-011).
+- `[core]` Added clean-room `crates/mb-pathfinder` (binary-heap 3D A*: walk, diagonal, step-up, 1-3 block gap jumps, falls with damage-weighted cost, lava/void avoidance); a 64-block obstacle grid solves in under 10 ms in release builds (TASK-012).
 
 ---
 

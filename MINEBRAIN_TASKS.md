@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-012
+- Current Next Task: TASK-013
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -84,7 +84,7 @@ Phase 4 — Clean-Room Pure-Rust Physics, Pathfinder & Combat (100% Owned)
 Goal: Original clean-room Rust implementation of Minecraft's public player physics (gravity -0.08/tick, air drag 0.98, ground friction 0.6, jump impulse 0.42, sprint speed, 0.6x1.8 player AABB).
 Files: crates/mb-physics/src/{lib.rs, kinematics.rs, aabb.rs, world_grid.rs} (all <= 350 lines).
 Verify: Unit tests verifying jump apex height (~1.252 blocks), sprint-jump horizontal distance (~4 blocks), and step-up/collision resolution.
-[ ] TASK-012: Build crates/mb-pathfinder — Clean-Room 3D A* Core (Walk, Jump, Step, Hazards)
+[x] TASK-012: Build crates/mb-pathfinder — Clean-Room 3D A* Core (Walk, Jump, Step, Hazards)
 Goal: Fast binary-heap A* over mb-physics supporting walking, 1-block step-up, 1-3 block jumps, lava/void avoidance, and fall-damage cost weighting.
 Files: crates/mb-pathfinder/src/{lib.rs, astar.rs, moves.rs, costs.rs}.
 Verify: Benchmark test solving a 64-block 3D obstacle grid in < 10 ms.
