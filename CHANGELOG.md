@@ -13,6 +13,7 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 - `[scripts]` Added GitHub Actions CI (fmt, clippy, test on Linux/macOS/Windows) and made the codebase rustfmt/clippy clean (TASK-003).
 - `[core]` Extracted `crates/mb-core` (types, memory, runlog, `TelemetrySource` trait) (TASK-004).
 - `[rules]` Extracted `crates/mb-rules` with schema validation, added `rules/mc-1.21.11/` pack and `--mc-version 26.3|1.21.11` / `MINEBRAIN_MC_VERSION` (TASK-005).
+- `[core]` Extracted `crates/mb-transport` (`CtlClient` with default methods over `run_raw`), added persistent loopback NDJSON socket client with reconnect/backoff and CLI fallback (`HORIZON_CTL_SOCKET`) (TASK-006).
 
 ---
 

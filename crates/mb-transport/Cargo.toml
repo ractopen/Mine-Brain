@@ -8,3 +8,5 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+mb-core = { path = "../mb-core" }
+serde_json = "1"

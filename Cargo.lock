@@ -48,6 +48,10 @@ dependencies = [
 [[package]]
 name = "mb-transport"
 version = "0.4.0"
+dependencies = [
+ "mb-core",
+ "serde_json",
+]
 
 [[package]]
 name = "memchr"
@@ -61,6 +65,7 @@ version = "0.3.0"
 dependencies = [
  "mb-core",
  "mb-rules",
+ "mb-transport",
  "serde",
  "serde_json",
 ]

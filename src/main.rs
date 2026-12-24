@@ -2,7 +2,7 @@
 
 use horizon_mine_rs::baritone::{BaritoneClient, BaritonePrefix};
 use horizon_mine_rs::craft::{craft_3x3, smelt_items};
-use horizon_mine_rs::ctl::{CtlClient, HorizonCtlCli};
+use horizon_mine_rs::ctl::{AnyCtl, CtlClient};
 use horizon_mine_rs::dragon_run::{DragonRunConfig, DragonRunTask};
 use horizon_mine_rs::goap::GoapPlanner;
 use horizon_mine_rs::inventory::organize_inventory;
@@ -59,7 +59,7 @@ fn main() {
         std::process::exit(2);
     }
 
-    let ctl = match HorizonCtlCli::new() {
+    let ctl = match AnyCtl::from_env() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("Error: {e}");

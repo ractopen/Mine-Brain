@@ -38,5 +38,6 @@ path = "src/main.rs"
 [dependencies]
 mb-core = { path = "crates/mb-core" }
 mb-rules = { path = "crates/mb-rules" }
+mb-transport = { path = "crates/mb-transport" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

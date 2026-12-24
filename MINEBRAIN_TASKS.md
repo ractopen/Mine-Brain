@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-006
+- Current Next Task: TASK-007
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -48,7 +48,7 @@ Verify: cargo test -p mb-core.
 Goal: Create crates/mb-rules to load versioned Layer-0 JSON rules (rules/mc-26.3/ and rules/mc-1.21.11/).
 Actions: Support --mc-version 26.3 | 1.21.11, validate JSON schemas on load, and add unit tests for harvest-tier laws.
 Verify: cargo test -p mb-rules.
-[ ] TASK-006: Extract crates/mb-transport (CtlClient Trait + Persistent Socket)
+[x] TASK-006: Extract crates/mb-transport (CtlClient Trait + Persistent Socket)
 Goal: Eliminate subprocess-per-tick Command::new("horizon-ctl") latency.
 Files: crates/mb-transport/src/{lib.rs, trait_ctl.rs, horizon_socket.rs, horizon_cli.rs}.
 Actions:
