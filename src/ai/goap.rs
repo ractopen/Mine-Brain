@@ -56,8 +56,10 @@ impl GoapLibrary {
         ];
         for p in candidates {
             if p.is_file() {
-                let raw = fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
-                return serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", p.display()));
+                let raw =
+                    fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
+                return serde_json::from_str(&raw)
+                    .map_err(|e| format!("parse {}: {e}", p.display()));
             }
         }
         Err(format!("{rel} not found"))
@@ -116,12 +118,23 @@ impl GoapLibrary {
     }
 
     /// Dynamically plan the lowest-cost sequence of actions from `initial_state` to satisfy `goal_item >= goal_count`.
-    pub fn plan(&self, initial_state: &BTreeMap<String, i32>, goal_item: &str, goal_count: i32) -> Result<GoapPlan, String> {
+    pub fn plan(
+        &self,
+        initial_state: &BTreeMap<String, i32>,
+        goal_item: &str,
+        goal_count: i32,
+    ) -> Result<GoapPlan, String> {
         let mut state = initial_state.clone();
         let mut raw_steps: Vec<(String, u32)> = Vec::new();
         let mut guard = 0;
 
-        self.satisfy(&mut state, goal_item, goal_count, &mut raw_steps, &mut guard)?;
+        self.satisfy(
+            &mut state,
+            goal_item,
+            goal_count,
+            &mut raw_steps,
+            &mut guard,
+        )?;
 
         // Coalesce consecutive identical actions into `(action_id, repeat, total_cost_s)`.
         let mut steps: Vec<PlannedStep> = Vec::new();
@@ -157,7 +170,9 @@ impl GoapLibrary {
         while state.get(item).copied().unwrap_or(0) < needed {
             *guard += 1;
             if *guard > 160 {
-                return Err(format!("GOAP planner exceeded step budget solving '{item} >= {needed}'"));
+                return Err(format!(
+                    "GOAP planner exceeded step budget solving '{item} >= {needed}'"
+                ));
             }
             // Pick the lowest-cost action that produces `item`.
             let Some(best_action) = self

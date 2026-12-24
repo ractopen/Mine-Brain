@@ -67,8 +67,10 @@ impl GameRules {
         ];
         for p in candidates {
             if p.is_file() {
-                let raw = fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
-                return serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", p.display()));
+                let raw =
+                    fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
+                return serde_json::from_str(&raw)
+                    .map_err(|e| format!("parse {}: {e}", p.display()));
             }
         }
         Err(format!("{rel} not found"))
@@ -93,7 +95,11 @@ impl GameRules {
     /// Prevents ever mining `diamond_ore` with wood/stone, `iron_ore` with wood, `obsidian` without diamond, etc.
     pub fn check_can_harvest(&self, block: &str, slots: &[InventorySlot]) -> Result<(), String> {
         let clean = strip_mc_prefix(block);
-        let Some(rule) = self.harvest_rules.iter().find(|r| r.blocks.iter().any(|b| b == clean)) else {
+        let Some(rule) = self
+            .harvest_rules
+            .iter()
+            .find(|r| r.blocks.iter().any(|b| b == clean))
+        else {
             return Ok(());
         };
         let req_rank = self.tier_rank(&rule.min_tier);
@@ -134,6 +140,7 @@ pub fn learned_threat_multiplier(wins: u32, losses: u32) -> f64 {
 
 /// Layer-1 Reflex Arbiter: Evaluates whether to `EngageWin`, `BlockOff`, `LeaveImmediately`, or `ImmediateEvade`
 /// using hardline mob profiles from `rules/minecraft_26_3.json` + adaptive win/loss memory.
+#[allow(clippy::too_many_arguments)]
 pub fn arbitrate_combat_reflex(
     rules: &GameRules,
     nearby_mobs: &[(&str, f64)],
@@ -161,7 +168,7 @@ pub fn arbitrate_combat_reflex(
         if dist > prof.sight_m.min(18.0) {
             continue;
         }
-        if closest_mob.map_or(true, |(_, cd)| dist < cd) {
+        if closest_mob.is_none_or(|(_, cd)| dist < cd) {
             closest_mob = Some((mob, dist));
         }
         if mob == "creeper" && !has_shield {
@@ -172,8 +179,18 @@ pub fn arbitrate_combat_reflex(
                 creeper_ambush = true;
             }
         }
-        let prox = if dist <= 6.0 { 1.25 } else if dist <= 11.0 { 1.0 } else { 0.7 };
-        let base = if has_shield { prof.shielded_threat } else { prof.threat };
+        let prox = if dist <= 6.0 {
+            1.25
+        } else if dist <= 11.0 {
+            1.0
+        } else {
+            0.7
+        };
+        let base = if has_shield {
+            prof.shielded_threat
+        } else {
+            prof.threat
+        };
         let (wins, losses) = mob_history.get(mob).copied().unwrap_or((0, 0));
         total_threat += base * prox * learned_threat_multiplier(wins, losses);
     }
@@ -225,7 +242,8 @@ pub fn arbitrate_combat_reflex(
     }
 
     // Outmatched! Leave immediately if threat overwhelms our power.
-    if player_power < total_threat * rules.reflex_thresholds.flee_power_ratio || weapon_power <= 0.0 {
+    if player_power < total_threat * rules.reflex_thresholds.flee_power_ratio || weapon_power <= 0.0
+    {
         if has_blocks && lead_dist <= 4.5 && hp <= 12.0 {
             return ReflexDecision::BlockOff {
                 mob: lead_mob.into(),

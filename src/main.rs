@@ -111,11 +111,11 @@ fn main() {
         "baritone" => {
             let mut prefix = BaritonePrefix::SlashB;
             let mut rest_idx = 2;
-            if args.get(2).map(String::as_str) == Some("--prefix") {
-                if let Some(p) = args.get(3) {
-                    prefix = BaritonePrefix::parse(p);
-                    rest_idx = 4;
-                }
+            if args.get(2).map(String::as_str) == Some("--prefix")
+                && let Some(p) = args.get(3)
+            {
+                prefix = BaritonePrefix::parse(p);
+                rest_idx = 4;
             }
             if args.len() <= rest_idx {
                 eprintln!("Usage: horizon-mine-rs baritone [--prefix /b|#] <command...>");
@@ -137,11 +137,14 @@ fn main() {
         }
         "bmine" => {
             if args.len() < 5 {
-                eprintln!("Usage: horizon-mine-rs bmine <target_count> <inv_item1,item2,...> <block1> [block2...]");
+                eprintln!(
+                    "Usage: horizon-mine-rs bmine <target_count> <inv_item1,item2,...> <block1> [block2...]"
+                );
                 2
             } else {
                 let target: i32 = args[2].parse().unwrap_or(16);
-                let inv_items: Vec<String> = args[3].split(',').map(|s| s.trim().to_string()).collect();
+                let inv_items: Vec<String> =
+                    args[3].split(',').map(|s| s.trim().to_string()).collect();
                 let blocks: Vec<&str> = args[4..].iter().map(String::as_str).collect();
                 let soft_only = blocks.iter().all(|blk| {
                     blk.ends_with("_log")
@@ -151,13 +154,13 @@ fn main() {
                 let b = BaritoneClient::default();
                 let _ = organize_inventory(&ctl);
                 // Enforce hardline Minecraft harvest-tier rules from rules/minecraft_26_3.json!
-                if let Ok(rules) = horizon_mine_rs::brain::GameRules::load_default() {
-                    if let Ok((slots, _, _)) = ctl.inventory() {
-                        for blk in &blocks {
-                            if let Err(reason) = rules.check_can_harvest(blk, &slots) {
-                                eprintln!("{reason}");
-                                std::process::exit(1);
-                            }
+                if let Ok(rules) = horizon_mine_rs::brain::GameRules::load_default()
+                    && let Ok((slots, _, _)) = ctl.inventory()
+                {
+                    for blk in &blocks {
+                        if let Err(reason) = rules.check_can_harvest(blk, &slots) {
+                            eprintln!("{reason}");
+                            std::process::exit(1);
                         }
                     }
                 }
@@ -167,7 +170,10 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_millis(200));
                 } else {
                     if !horizon_mine_rs::baritone::has_any_pickaxe(&ctl) {
-                        eprintln!("Refusing to mine {:?} bare-handed! Craft a wooden_pickaxe first.", blocks);
+                        eprintln!(
+                            "Refusing to mine {:?} bare-handed! Craft a wooden_pickaxe first.",
+                            blocks
+                        );
                         std::process::exit(1);
                     }
                     let _ = b.exec(&ctl, "set allowBreak true");
@@ -177,7 +183,11 @@ fn main() {
                 match b.mine(&ctl, Some(target + 4), &blocks) {
                     Ok(sent) => {
                         println!("Started combat-protected Baritone: {sent}");
-                        record_event(&ctl, "bmine_start", format!("{sent} (target {inv_items:?} >= {target})"));
+                        record_event(
+                            &ctl,
+                            "bmine_start",
+                            format!("{sent} (target {inv_items:?} >= {target})"),
+                        );
                         let res = b.wait_while(&ctl, 480, 1000, 8.0, |c| {
                             let (slots, _, _) = c.inventory()?;
                             let count: i32 = slots
@@ -266,7 +276,10 @@ fn main() {
                 eprintln!("Usage: horizon-mine-rs smelt <item> [wait_seconds]");
                 std::process::exit(2);
             };
-            let wait_s = args.get(3).and_then(|s| s.parse::<u64>().ok()).unwrap_or(12);
+            let wait_s = args
+                .get(3)
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(12);
             match smelt_items(&ctl, item, wait_s) {
                 Ok(msg) => {
                     println!("{msg}");
@@ -334,7 +347,9 @@ fn main() {
         }
         "task" => {
             let Some(query) = args.get(2) else {
-                eprintln!("Usage: horizon-mine-rs task <name> (run `horizon-mine-rs tasks` to list)");
+                eprintln!(
+                    "Usage: horizon-mine-rs task <name> (run `horizon-mine-rs tasks` to list)"
+                );
                 std::process::exit(2);
             };
             let tasks_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tasks");
@@ -343,18 +358,14 @@ fn main() {
             let target_path = if exact.is_file() {
                 Some(exact)
             } else {
-                std::fs::read_dir(&tasks_dir)
-                    .ok()
-                    .and_then(|rd| {
-                        rd.filter_map(|e| e.ok())
-                            .map(|e| e.path())
-                            .find(|p| {
-                                p.file_stem()
-                                    .and_then(|s| s.to_str())
-                                    .map(|s| s.starts_with(clean) || s.contains(clean))
-                                    .unwrap_or(false)
-                            })
+                std::fs::read_dir(&tasks_dir).ok().and_then(|rd| {
+                    rd.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| {
+                        p.file_stem()
+                            .and_then(|s| s.to_str())
+                            .map(|s| s.starts_with(clean) || s.contains(clean))
+                            .unwrap_or(false)
                     })
+                })
             };
             match target_path.and_then(|p| std::fs::read_to_string(&p).ok()) {
                 Some(content) => {
@@ -369,7 +380,9 @@ fn main() {
         }
         "goap" => {
             let Some(goal) = args.get(2) else {
-                eprintln!("Usage: horizon-mine-rs goap <goal_item> [count] (e.g. iron_armor, diamond_pickaxe, obsidian, dragon_defeated)");
+                eprintln!(
+                    "Usage: horizon-mine-rs goap <goal_item> [count] (e.g. iron_armor, diamond_pickaxe, obsidian, dragon_defeated)"
+                );
                 std::process::exit(2);
             };
             let count: i32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
@@ -377,15 +390,30 @@ fn main() {
                 Ok(lib) => {
                     let state = match ctl.inventory() {
                         Ok((slots, armor, offhand)) => {
-                            horizon_mine_rs::goap::GoapLibrary::state_from_inventory(&slots, &armor, offhand.as_deref())
+                            horizon_mine_rs::goap::GoapLibrary::state_from_inventory(
+                                &slots,
+                                &armor,
+                                offhand.as_deref(),
+                            )
                         }
                         Err(_) => std::collections::BTreeMap::new(),
                     };
                     match lib.plan(&state, goal, count) {
                         Ok(plan) => {
-                            println!("GOAP Plan for '{}' (est ~{}s, {} step(s)):", plan.goal, plan.total_cost_s, plan.steps.len());
+                            println!(
+                                "GOAP Plan for '{}' (est ~{}s, {} step(s)):",
+                                plan.goal,
+                                plan.total_cost_s,
+                                plan.steps.len()
+                            );
                             for (idx, step) in plan.steps.iter().enumerate() {
-                                println!("  {:>2}. {:<24} x{:<2} (~{}s)", idx + 1, step.action_id, step.repeat, step.total_cost_s);
+                                println!(
+                                    "  {:>2}. {:<24} x{:<2} (~{}s)",
+                                    idx + 1,
+                                    step.action_id,
+                                    step.repeat,
+                                    step.total_cost_s
+                                );
                             }
                             0
                         }
@@ -456,7 +484,10 @@ fn main() {
                 eprintln!("Usage: minebrain withdraw <item> [count]");
                 std::process::exit(2);
             };
-            let count = args.get(3).and_then(|s| s.parse::<i32>().ok()).unwrap_or(64);
+            let count = args
+                .get(3)
+                .and_then(|s| s.parse::<i32>().ok())
+                .unwrap_or(64);
             let world = ctl
                 .run_raw(&["state"])
                 .ok()
@@ -485,7 +516,8 @@ fn main() {
                 } else {
                     println!("Tracked Chests in '{world}' ({}):", w.chests.len());
                     for c in &w.chests {
-                        let summary: Vec<String> = c.items.iter().map(|(k, v)| format!("{v}x {k}")).collect();
+                        let summary: Vec<String> =
+                            c.items.iter().map(|(k, v)| format!("{v}x {k}")).collect();
                         println!(
                             "  - [{}] ({},{},{}) [{}]: {}",
                             c.label,
@@ -493,7 +525,11 @@ fn main() {
                             c.pos[1],
                             c.pos[2],
                             c.dimension,
-                            if summary.is_empty() { "empty".into() } else { summary.join(", ") }
+                            if summary.is_empty() {
+                                "empty".into()
+                            } else {
+                                summary.join(", ")
+                            }
                         );
                     }
                 }

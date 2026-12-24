@@ -23,7 +23,14 @@ pub type CtlResult<T> = Result<T, CtlError>;
 pub trait CtlClient {
     fn run_raw(&self, args: &[&str]) -> CtlResult<Value>;
     fn state(&self) -> CtlResult<PlayerState>;
-    fn inventory(&self) -> CtlResult<(Vec<InventorySlot>, Vec<(i32, Option<String>)>, Option<String>)>;
+    #[allow(clippy::type_complexity)]
+    fn inventory(
+        &self,
+    ) -> CtlResult<(
+        Vec<InventorySlot>,
+        Vec<(i32, Option<String>)>,
+        Option<String>,
+    )>;
     fn block(&self, pos: BlockPos) -> CtlResult<String>;
     fn find_block(&self, name: &str, radius: i32) -> CtlResult<Vec<BlockPos>>;
     fn goto(&self, pos: BlockPos, near: f64, sprint: bool, timeout_s: u32) -> CtlResult<()>;
@@ -58,17 +65,31 @@ pub fn find_horizon_ctl() -> CtlResult<PathBuf> {
             return Ok(p);
         }
     }
-    let exe_name = if cfg!(windows) { "horizon-ctl.exe" } else { "horizon-ctl" };
+    let exe_name = if cfg!(windows) {
+        "horizon-ctl.exe"
+    } else {
+        "horizon-ctl"
+    };
     let mut version_roots: Vec<PathBuf> = Vec::new();
     if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-        version_roots.push(PathBuf::from(local_app).join("horizon-launcher").join("versions"));
+        version_roots.push(
+            PathBuf::from(local_app)
+                .join("horizon-launcher")
+                .join("versions"),
+        );
     }
     if let Ok(app_data) = std::env::var("APPDATA") {
-        version_roots.push(PathBuf::from(app_data).join("horizon-launcher").join("versions"));
+        version_roots.push(
+            PathBuf::from(app_data)
+                .join("horizon-launcher")
+                .join("versions"),
+        );
     }
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         version_roots.push(PathBuf::from(&home).join(".local/share/horizon-launcher/versions"));
-        version_roots.push(PathBuf::from(&home).join("Library/Application Support/horizon-launcher/versions"));
+        version_roots.push(
+            PathBuf::from(&home).join("Library/Application Support/horizon-launcher/versions"),
+        );
     }
 
     let mut candidates: Vec<(bool, String, PathBuf)> = Vec::new();
@@ -124,8 +145,20 @@ impl CtlClient for HorizonCtlCli {
                 .get("error")
                 .and_then(|v| v.as_str())
                 .map(str::to_string)
-                .or_else(|| if !stderr.is_empty() { Some(stderr) } else { None })
-                .or_else(|| if !stdout.is_empty() { Some(stdout) } else { None })
+                .or({
+                    if !stderr.is_empty() {
+                        Some(stderr)
+                    } else {
+                        None
+                    }
+                })
+                .or({
+                    if !stdout.is_empty() {
+                        Some(stdout)
+                    } else {
+                        None
+                    }
+                })
                 .unwrap_or_else(|| format!("exit {:?}", output.status.code()));
             return Err(CtlError(msg));
         }
@@ -175,7 +208,13 @@ impl CtlClient for HorizonCtlCli {
         })
     }
 
-    fn inventory(&self) -> CtlResult<(Vec<InventorySlot>, Vec<(i32, Option<String>)>, Option<String>)> {
+    fn inventory(
+        &self,
+    ) -> CtlResult<(
+        Vec<InventorySlot>,
+        Vec<(i32, Option<String>)>,
+        Option<String>,
+    )> {
         let v = self.run_raw(&["inventory"])?;
         let mut slots = Vec::new();
         for key in ["hotbar", "main"] {
@@ -186,13 +225,24 @@ impl CtlClient for HorizonCtlCli {
                     };
                     let count = entry.get("count").and_then(|x| x.as_i64()).unwrap_or(1) as i32;
                     let slot = entry.get("slot").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
-                    let dmg = entry.get("damage").and_then(|x| x.as_i64()).map(|d| d as i32);
+                    let dmg = entry
+                        .get("damage")
+                        .and_then(|x| x.as_i64())
+                        .map(|d| d as i32);
                     let clean = strip_mc_prefix(item_raw).to_string();
                     let mut enchants = Vec::new();
                     if let Some(earr) = entry.get("enchantments").and_then(|x| x.as_array()) {
                         for e in earr {
-                            if let Some(id) = e.get("id").or_else(|| e.get("name")).and_then(|x| x.as_str()) {
-                                let lvl = e.get("level").or_else(|| e.get("lvl")).and_then(|x| x.as_i64()).unwrap_or(1) as i32;
+                            if let Some(id) = e
+                                .get("id")
+                                .or_else(|| e.get("name"))
+                                .and_then(|x| x.as_str())
+                            {
+                                let lvl = e
+                                    .get("level")
+                                    .or_else(|| e.get("lvl"))
+                                    .and_then(|x| x.as_i64())
+                                    .unwrap_or(1) as i32;
                                 enchants.push((strip_mc_prefix(id).to_string(), lvl));
                             }
                         }
@@ -242,14 +292,14 @@ impl CtlClient for HorizonCtlCli {
         let mut out = Vec::new();
         if let Some(arr) = v.get("nearest").and_then(|x| x.as_array()) {
             for item in arr {
-                if let Some(p) = item.get("pos").and_then(|x| x.as_array()) {
-                    if p.len() >= 3 {
-                        out.push(BlockPos {
-                            x: p[0].as_i64().unwrap_or(0) as i32,
-                            y: p[1].as_i64().unwrap_or(0) as i32,
-                            z: p[2].as_i64().unwrap_or(0) as i32,
-                        });
-                    }
+                if let Some(p) = item.get("pos").and_then(|x| x.as_array())
+                    && p.len() >= 3
+                {
+                    out.push(BlockPos {
+                        x: p[0].as_i64().unwrap_or(0) as i32,
+                        y: p[1].as_i64().unwrap_or(0) as i32,
+                        z: p[2].as_i64().unwrap_or(0) as i32,
+                    });
                 }
             }
         }
@@ -291,7 +341,8 @@ impl CtlClient for HorizonCtlCli {
     }
 
     fn select(&self, item_or_slot: &str) -> CtlResult<()> {
-        self.run_raw(&["select", strip_mc_prefix(item_or_slot)]).map(|_| ())
+        self.run_raw(&["select", strip_mc_prefix(item_or_slot)])
+            .map(|_| ())
     }
 
     fn collect(&self, radius: i32) -> CtlResult<Value> {
@@ -340,17 +391,17 @@ impl CtlClient for HorizonCtlCli {
             .split('[')
             .next()
             .unwrap_or("");
-        if let Some(p) = pos {
-            if p.len() >= 3 {
-                return Ok(Some((
-                    BlockPos {
-                        x: p[0].as_i64().unwrap_or(0) as i32,
-                        y: p[1].as_i64().unwrap_or(0) as i32,
-                        z: p[2].as_i64().unwrap_or(0) as i32,
-                    },
-                    strip_mc_prefix(name).to_string(),
-                )));
-            }
+        if let Some(p) = pos
+            && p.len() >= 3
+        {
+            return Ok(Some((
+                BlockPos {
+                    x: p[0].as_i64().unwrap_or(0) as i32,
+                    y: p[1].as_i64().unwrap_or(0) as i32,
+                    z: p[2].as_i64().unwrap_or(0) as i32,
+                },
+                strip_mc_prefix(name).to_string(),
+            )));
         }
         Ok(None)
     }
@@ -376,7 +427,11 @@ impl CtlClient for HorizonCtlCli {
                 for item in arr {
                     if let Some(s) = item.as_str() {
                         out.push(s.to_string());
-                    } else if let Some(s) = item.get("text").or_else(|| item.get("message")).and_then(|x| x.as_str()) {
+                    } else if let Some(s) = item
+                        .get("text")
+                        .or_else(|| item.get("message"))
+                        .and_then(|x| x.as_str())
+                    {
                         out.push(s.to_string());
                     }
                 }
@@ -407,8 +462,11 @@ impl CtlClient for HorizonCtlCli {
                     })
                 })
                 .and_then(|e| {
-                    e.get("id")
-                        .and_then(|x| x.as_i64().map(|n| n.to_string()).or_else(|| x.as_str().map(str::to_string)))
+                    e.get("id").and_then(|x| {
+                        x.as_i64()
+                            .map(|n| n.to_string())
+                            .or_else(|| x.as_str().map(str::to_string))
+                    })
                 });
             let Some(id) = found else {
                 return Err(CtlError(format!("No nearby '{want}' entity found to hunt")));

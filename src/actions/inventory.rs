@@ -13,14 +13,58 @@ pub fn auto_equip_gear(ctl: &dyn CtlClient) -> CtlResult<Vec<String>> {
         .unwrap_or(false);
     let (slots, armor, offhand) = ctl.inventory()?;
     let boots_order: &[&str] = if in_nether {
-        &["golden_boots", "netherite_boots", "diamond_boots", "iron_boots", "chainmail_boots", "leather_boots"]
+        &[
+            "golden_boots",
+            "netherite_boots",
+            "diamond_boots",
+            "iron_boots",
+            "chainmail_boots",
+            "leather_boots",
+        ]
     } else {
-        &["netherite_boots", "diamond_boots", "iron_boots", "chainmail_boots", "golden_boots", "leather_boots"]
+        &[
+            "netherite_boots",
+            "diamond_boots",
+            "iron_boots",
+            "chainmail_boots",
+            "golden_boots",
+            "leather_boots",
+        ]
     };
     let armor_tiers: &[(i32, &[&str])] = &[
-        (500, &["netherite_helmet", "diamond_helmet", "iron_helmet", "chainmail_helmet", "golden_helmet", "leather_helmet"]),
-        (501, &["netherite_chestplate", "diamond_chestplate", "iron_chestplate", "chainmail_chestplate", "golden_chestplate", "leather_chestplate"]),
-        (502, &["netherite_leggings", "diamond_leggings", "iron_leggings", "chainmail_leggings", "golden_leggings", "leather_leggings"]),
+        (
+            500,
+            &[
+                "netherite_helmet",
+                "diamond_helmet",
+                "iron_helmet",
+                "chainmail_helmet",
+                "golden_helmet",
+                "leather_helmet",
+            ],
+        ),
+        (
+            501,
+            &[
+                "netherite_chestplate",
+                "diamond_chestplate",
+                "iron_chestplate",
+                "chainmail_chestplate",
+                "golden_chestplate",
+                "leather_chestplate",
+            ],
+        ),
+        (
+            502,
+            &[
+                "netherite_leggings",
+                "diamond_leggings",
+                "iron_leggings",
+                "chainmail_leggings",
+                "golden_leggings",
+                "leather_leggings",
+            ],
+        ),
         (503, boots_order),
     ];
 
@@ -36,27 +80,32 @@ pub fn auto_equip_gear(ctl: &dyn CtlClient) -> CtlResult<Vec<String>> {
             if rank >= cur_rank {
                 break;
             }
-            if let Some(hit) = slots.iter().find(|s| (0..=35).contains(&s.slot) && s.item == tier) {
+            if let Some(hit) = slots
+                .iter()
+                .find(|s| (0..=35).contains(&s.slot) && s.item == tier)
+            {
                 to_equip.push((hit.slot, *target_slot, tier.to_string()));
                 break;
             }
         }
     }
 
-    if offhand.is_none() {
-        if let Some(shield) = slots.iter().find(|s| (0..=35).contains(&s.slot) && s.item == "shield") {
-            to_equip.push((shield.slot, 504, "shield".to_string()));
-        }
+    if offhand.is_none()
+        && let Some(shield) = slots
+            .iter()
+            .find(|s| (0..=35).contains(&s.slot) && s.item == "shield")
+    {
+        to_equip.push((shield.slot, 504, "shield".to_string()));
     }
 
     if to_equip.is_empty() {
         return Ok(Vec::new());
     }
 
-    if let Ok(sc) = ctl.screen() {
-        if sc != "playing" {
-            let _ = ctl.close_screen();
-        }
+    if let Ok(sc) = ctl.screen()
+        && sc != "playing"
+    {
+        let _ = ctl.close_screen();
     }
     ctl.open_inventory()?;
     let mut equipped = Vec::new();
@@ -73,10 +122,29 @@ pub fn auto_equip_gear(ctl: &dyn CtlClient) -> CtlResult<Vec<String>> {
 
 /// Items considered hotbar clutter once better tools exist — evicted to main inventory `9..35`.
 const HOTBAR_CLUTTER: &[&str] = &[
-    "leaf_litter", "oak_sapling", "birch_sapling", "spruce_sapling",
-    "wooden_pickaxe", "wooden_hoe", "wooden_sword", "wooden_axe",
-    "rotten_flesh", "andesite", "diorite", "granite", "gravel", "sand",
-    "tuff", "flint", "stick", "coal", "raw_iron", "raw_gold", "iron_ingot", "gold_ingot", "diamond",
+    "leaf_litter",
+    "oak_sapling",
+    "birch_sapling",
+    "spruce_sapling",
+    "wooden_pickaxe",
+    "wooden_hoe",
+    "wooden_sword",
+    "wooden_axe",
+    "rotten_flesh",
+    "andesite",
+    "diorite",
+    "granite",
+    "gravel",
+    "sand",
+    "tuff",
+    "flint",
+    "stick",
+    "coal",
+    "raw_iron",
+    "raw_gold",
+    "iron_ingot",
+    "gold_ingot",
+    "diamond",
 ];
 
 /// Organize hotbar (`0=sword, 1=pick, 2=axe, 3=bow/shovel, 4=food, 5=ender_eye/pearl/torch, 6=blocks, 7=water_bucket/bucket, 8=flint_and_steel/bed`),
@@ -91,8 +159,25 @@ pub fn organize_inventory(ctl: &dyn CtlClient) -> CtlResult<usize> {
         }
     }
 
-    let foods = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_salmon", "cooked_cod", "bread", "baked_potato", "golden_carrot", "apple"];
-    let blocks = ["cobblestone", "cobbled_deepslate", "netherrack", "dirt", "oak_planks"];
+    let foods = [
+        "cooked_beef",
+        "cooked_porkchop",
+        "cooked_mutton",
+        "cooked_chicken",
+        "cooked_salmon",
+        "cooked_cod",
+        "bread",
+        "baked_potato",
+        "golden_carrot",
+        "apple",
+    ];
+    let blocks = [
+        "cobblestone",
+        "cobbled_deepslate",
+        "netherrack",
+        "dirt",
+        "oak_planks",
+    ];
     let mut slot3_cands: Vec<&str> = vec!["bow"];
     slot3_cands.extend_from_slice(SHOVELS);
     let layout: &[(i32, &[&str])] = &[
@@ -177,22 +262,31 @@ pub fn organize_inventory(ctl: &dyn CtlClient) -> CtlResult<usize> {
         if merged_from.contains(&s1) {
             continue;
         }
-        let Some(&(item1, cnt1)) = slot_map.get(&s1) else { continue };
-        if cnt1 <= 0 || cnt1 >= 64 || PICKAXES.contains(&item1) || SWORDS.contains(&item1) || AXES.contains(&item1) {
+        let Some(&(item1, cnt1)) = slot_map.get(&s1) else {
+            continue;
+        };
+        if cnt1 <= 0
+            || cnt1 >= 64
+            || PICKAXES.contains(&item1)
+            || SWORDS.contains(&item1)
+            || AXES.contains(&item1)
+        {
             continue;
         }
         for &s2 in &stackable_ids {
             if s2 <= s1 || merged_from.contains(&s2) {
                 continue;
             }
-            if let Some(&(item2, cnt2)) = slot_map.get(&s2) {
-                if item2 == item1 && cnt2 > 0 && cnt1 + cnt2 <= 64 {
-                    merge_moves.push((s2, s1));
-                    merged_from.push(s2);
-                    slot_map.insert(s1, (item1, cnt1 + cnt2));
-                    slot_map.remove(&s2);
-                    break;
-                }
+            if let Some(&(item2, cnt2)) = slot_map.get(&s2)
+                && item2 == item1
+                && cnt2 > 0
+                && cnt1 + cnt2 <= 64
+            {
+                merge_moves.push((s2, s1));
+                merged_from.push(s2);
+                slot_map.insert(s1, (item1, cnt1 + cnt2));
+                slot_map.remove(&s2);
+                break;
             }
         }
     }
@@ -201,10 +295,10 @@ pub fn organize_inventory(ctl: &dyn CtlClient) -> CtlResult<usize> {
         return Ok(0);
     }
 
-    if let Ok(sc) = ctl.screen() {
-        if sc != "playing" {
-            let _ = ctl.close_screen();
-        }
+    if let Ok(sc) = ctl.screen()
+        && sc != "playing"
+    {
+        let _ = ctl.close_screen();
     }
     ctl.open_inventory()?;
     let mut moves = 0;

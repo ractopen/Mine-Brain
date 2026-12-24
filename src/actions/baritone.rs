@@ -1,6 +1,10 @@
 //! Baritone native-mod bridge over `horizon-ctl` (`Mors` `/b ...` and `luhnox`/`presto` `#...`).
 
-use crate::combat::{BLOCK_OFF_ITEMS, CombatAction, RANGED_OR_BLAST_THREATS, best_hotbar_weapon, engage_crit_or_hunt, evaluate_tactical_threat, has_shield_equipped, raise_shield_against, try_block_off};
+use crate::combat::{
+    BLOCK_OFF_ITEMS, CombatAction, RANGED_OR_BLAST_THREATS, best_hotbar_weapon,
+    engage_crit_or_hunt, evaluate_tactical_threat, has_shield_equipped, raise_shield_against,
+    try_block_off,
+};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::runlog::record_event;
 use crate::tools::{FOODS, PICKAXES};
@@ -16,15 +20,32 @@ pub fn has_any_pickaxe(ctl: &dyn CtlClient) -> bool {
 
 /// Hostile mobs that trigger automatic pause -> sword equip -> `horizon-ctl hunt` -> resume when nearby.
 pub const AUTO_FIGHT_HOSTILES: &[&str] = &[
-    "zombie", "husk", "drowned", "zombie_villager",
-    "skeleton", "stray", "bogged", "wither_skeleton",
-    "spider", "cave_spider", "silverfish", "endermite",
-    "witch", "slime", "magma_cube", "blaze", "phantom",
-    "pillager", "vindicator", "hoglin", "zoglin",
+    "zombie",
+    "husk",
+    "drowned",
+    "zombie_villager",
+    "skeleton",
+    "stray",
+    "bogged",
+    "wither_skeleton",
+    "spider",
+    "cave_spider",
+    "silverfish",
+    "endermite",
+    "witch",
+    "slime",
+    "magma_cube",
+    "blaze",
+    "phantom",
+    "pillager",
+    "vindicator",
+    "hoglin",
+    "zoglin",
 ];
 
 /// Scan nearby entities and return `(entity_id, mob_type, distance, pos)` for the closest reachable hostile mob.
 /// Filters out mobs separated vertically by `> 3.5` blocks (e.g. inside a sealed cave below/above).
+#[allow(clippy::type_complexity)]
 pub fn find_nearby_hostile(
     ctl: &dyn CtlClient,
     player_y: f64,
@@ -33,6 +54,7 @@ pub fn find_nearby_hostile(
 ) -> Option<(String, String, f64, (f64, f64, f64))> {
     let ents = ctl.entities(max_dist.ceil() as i32 + 2).ok()?;
     let arr = ents.get("entities").and_then(|x| x.as_array())?;
+    #[allow(clippy::type_complexity)]
     let mut best: Option<(String, String, f64, (f64, f64, f64))> = None;
     for e in arr {
         if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
@@ -40,32 +62,35 @@ pub fn find_nearby_hostile(
         }
         let raw_type = e.get("type").and_then(|x| x.as_str()).unwrap_or("");
         let clean = strip_mc_prefix(raw_type);
-        if !AUTO_FIGHT_HOSTILES.contains(&clean) && !crate::combat::AVOID_ONLY_MOBS.contains(&clean) {
+        if !AUTO_FIGHT_HOSTILES.contains(&clean) && !crate::combat::AVOID_ONLY_MOBS.contains(&clean)
+        {
             continue;
         }
-        let id = e
-            .get("id")
-            .and_then(|x| x.as_i64().map(|n| n.to_string()).or_else(|| x.as_str().map(str::to_string)))?;
-        if let Some(&until) = skip_ids.get(&id) {
-            if Instant::now() < until {
+        let id = e.get("id").and_then(|x| {
+            x.as_i64()
+                .map(|n| n.to_string())
+                .or_else(|| x.as_str().map(str::to_string))
+        })?;
+        if let Some(&until) = skip_ids.get(&id)
+            && Instant::now() < until
+        {
+            continue;
+        }
+        let mut mpos = (0.0, player_y, 0.0);
+        if let Some(pos) = e.get("pos").and_then(|x| x.as_array())
+            && pos.len() >= 3
+        {
+            mpos = (
+                pos[0].as_f64().unwrap_or(0.0),
+                pos[1].as_f64().unwrap_or(player_y),
+                pos[2].as_f64().unwrap_or(0.0),
+            );
+            if (mpos.1 - player_y).abs() > 3.5 {
                 continue;
             }
         }
-        let mut mpos = (0.0, player_y, 0.0);
-        if let Some(pos) = e.get("pos").and_then(|x| x.as_array()) {
-            if pos.len() >= 3 {
-                mpos = (
-                    pos[0].as_f64().unwrap_or(0.0),
-                    pos[1].as_f64().unwrap_or(player_y),
-                    pos[2].as_f64().unwrap_or(0.0),
-                );
-                if (mpos.1 - player_y).abs() > 3.5 {
-                    continue;
-                }
-            }
-        }
         let dist = e.get("distance").and_then(|x| x.as_f64()).unwrap_or(999.0);
-        if dist <= max_dist && best.as_ref().map_or(true, |(_, _, bd, _)| dist < *bd) {
+        if dist <= max_dist && best.as_ref().is_none_or(|(_, _, bd, _)| dist < *bd) {
             best = Some((id, clean.to_string(), dist, mpos));
         }
     }
@@ -101,8 +126,13 @@ impl BaritonePrefix {
 /// Outcome of evaluating whether to dig/pillar out when stuck vs intentionally resetting/respawning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StuckDecision {
-    Unstick { est_unstuck_s: u64 },
-    ResetFaster { est_unstuck_s: u64, est_regear_s: u64 },
+    Unstick {
+        est_unstuck_s: u64,
+    },
+    ResetFaster {
+        est_unstuck_s: u64,
+        est_regear_s: u64,
+    },
 }
 
 /// Compare estimated time to dig/pillar out of a stuck trap vs re-gearing from spawn.
@@ -246,7 +276,10 @@ impl BaritoneClient {
             ("allowPlace", "true"),
             ("allowParkour", "true"),
             ("allowDiagonalAscend", "false"),
-            ("allowWaterBucketFall", if has_water_bucket { "true" } else { "false" }),
+            (
+                "allowWaterBucketFall",
+                if has_water_bucket { "true" } else { "false" },
+            ),
             ("maxFallHeightNoWater", "3"),
             ("avoidance", "true"),
             ("autoTool", "true"),
@@ -290,7 +323,12 @@ impl BaritoneClient {
         self.exec(ctl, &format!("goto {block}"))
     }
 
-    pub fn mine(&self, ctl: &dyn CtlClient, count: Option<i32>, blocks: &[&str]) -> CtlResult<String> {
+    pub fn mine(
+        &self,
+        ctl: &dyn CtlClient,
+        count: Option<i32>,
+        blocks: &[&str],
+    ) -> CtlResult<String> {
         let list = blocks.join(" ");
         match count {
             Some(n) if n > 0 => self.exec(ctl, &format!("mine {n} {list}")),
@@ -433,29 +471,45 @@ impl BaritoneClient {
         let mut last_hp: Option<f64> = None;
         let mut stall_polls: u32 = 0;
         let mut unstuck_tried = false;
-        let mut skip_mobs: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
+        let mut skip_mobs: std::collections::HashMap<String, Instant> =
+            std::collections::HashMap::new();
 
         loop {
             if done(ctl)? {
                 let _ = self.stop(ctl);
-                record_event(ctl, "goal_done", format!("Completed in {}s", start.elapsed().as_secs()));
+                record_event(
+                    ctl,
+                    "goal_done",
+                    format!("Completed in {}s", start.elapsed().as_secs()),
+                );
                 return Ok(());
             }
             if start.elapsed() >= timeout {
                 let _ = self.stop(ctl);
-                record_event(ctl, "timeout", format!("Baritone goal timed out after {timeout_s}s"));
-                return Err(CtlError(format!("Baritone goal timed out after {timeout_s}s")));
+                record_event(
+                    ctl,
+                    "timeout",
+                    format!("Baritone goal timed out after {timeout_s}s"),
+                );
+                return Err(CtlError(format!(
+                    "Baritone goal timed out after {timeout_s}s"
+                )));
             }
 
             let st = ctl.state()?;
-            if let Some(prev_hp) = last_hp {
-                if st.health < prev_hp - 0.1 {
-                    record_event(
-                        ctl,
-                        "player_hurt",
-                        format!("HP dropped {:.1} -> {:.1} (damage {:.1})", prev_hp, st.health, prev_hp - st.health),
-                    );
-                }
+            if let Some(prev_hp) = last_hp
+                && st.health < prev_hp - 0.1
+            {
+                record_event(
+                    ctl,
+                    "player_hurt",
+                    format!(
+                        "HP dropped {:.1} -> {:.1} (damage {:.1})",
+                        prev_hp,
+                        st.health,
+                        prev_hp - st.health
+                    ),
+                );
             }
             last_hp = Some(st.health);
 
@@ -466,42 +520,47 @@ impl BaritoneClient {
             }
 
             // Tactical Threat Engine: Evaluates ALL visible/aggroing mobs within 16m vs player HP/weapon/armor/shield!
-            if let Some((mob_id, mob, dist, mpos)) = find_nearby_hostile(ctl, st.pos.1, 6.5, &skip_mobs) {
+            if let Some((mob_id, mob, dist, mpos)) =
+                find_nearby_hostile(ctl, st.pos.1, 6.5, &skip_mobs)
+            {
                 let (slots, armor, _) = ctl.inventory().unwrap_or_default();
                 let armor_pieces = armor.iter().filter(|(_, it)| it.is_some()).count();
                 let weapon_opt = best_hotbar_weapon(&slots);
                 let shielded = has_shield_equipped(ctl);
-                let has_blocks = BLOCK_OFF_ITEMS
-                    .iter()
-                    .any(|&b| slots.iter().any(|s| (0..=8).contains(&s.slot) && s.item == b && s.count >= 2));
+                let has_blocks = BLOCK_OFF_ITEMS.iter().any(|&b| {
+                    slots
+                        .iter()
+                        .any(|s| (0..=8).contains(&s.slot) && s.item == b && s.count >= 2)
+                });
 
                 let mut threat_list: Vec<(String, f64)> = Vec::new();
-                if let Ok(ents) = ctl.entities(18) {
-                    if let Some(arr) = ents.get("entities").and_then(|x| x.as_array()) {
-                        for e in arr {
-                            if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
-                                continue;
-                            }
-                            let y_ok = e
-                                .get("pos")
-                                .and_then(|p| p.as_array())
-                                .and_then(|a| a.get(1))
-                                .and_then(|v| v.as_f64())
-                                .map(|my| (my - st.pos.1).abs() <= 4.0)
-                                .unwrap_or(true);
-                            if !y_ok {
-                                continue;
-                            }
-                            let d = e.get("distance").and_then(|x| x.as_f64()).unwrap_or(99.0);
-                            if d <= 16.0 {
-                                if let Some(t) = e.get("type").and_then(|x| x.as_str()) {
-                                    threat_list.push((strip_mc_prefix(t).to_string(), d));
-                                }
-                            }
+                if let Ok(ents) = ctl.entities(18)
+                    && let Some(arr) = ents.get("entities").and_then(|x| x.as_array())
+                {
+                    for e in arr {
+                        if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
+                            continue;
+                        }
+                        let y_ok = e
+                            .get("pos")
+                            .and_then(|p| p.as_array())
+                            .and_then(|a| a.get(1))
+                            .and_then(|v| v.as_f64())
+                            .map(|my| (my - st.pos.1).abs() <= 4.0)
+                            .unwrap_or(true);
+                        if !y_ok {
+                            continue;
+                        }
+                        let d = e.get("distance").and_then(|x| x.as_f64()).unwrap_or(99.0);
+                        if d <= 16.0
+                            && let Some(t) = e.get("type").and_then(|x| x.as_str())
+                        {
+                            threat_list.push((strip_mc_prefix(t).to_string(), d));
                         }
                     }
                 }
-                let refs: Vec<(&str, f64)> = threat_list.iter().map(|(m, d)| (m.as_str(), *d)).collect();
+                let refs: Vec<(&str, f64)> =
+                    threat_list.iter().map(|(m, d)| (m.as_str(), *d)).collect();
                 let horde = refs.len();
                 let rules_opt = crate::brain::GameRules::load_default().ok();
                 let reflex = rules_opt.as_ref().map(|r| {
@@ -517,15 +576,19 @@ impl BaritoneClient {
                     )
                 });
                 if let Some(crate::brain::ReflexDecision::LeaveImmediately { reason }) = &reflex {
-                    println!("[Reflex] LEAVE IMMEDIATELY: {reason} -> /b invert (3s) -> restore goal");
+                    println!(
+                        "[Reflex] LEAVE IMMEDIATELY: {reason} -> /b invert (3s) -> restore goal"
+                    );
                     record_event(ctl, "reflex_leave", reason.clone());
                     let _ = self.exec(ctl, "invert");
                     for _ in 0..6 {
                         std::thread::sleep(Duration::from_millis(500));
-                        if let Ok(cur) = ctl.state() {
-                            if cur.health <= 0.0 || cur.screen.contains("dead") || cur.screen.contains("death") {
-                                break;
-                            }
+                        if let Ok(cur) = ctl.state()
+                            && (cur.health <= 0.0
+                                || cur.screen.contains("dead")
+                                || cur.screen.contains("death"))
+                        {
+                            break;
                         }
                     }
                     // Toggle invert a second time so Baritone restores the exact original goal
@@ -547,13 +610,35 @@ impl BaritoneClient {
                 match decision {
                     CombatAction::CritFight => {
                         let weapon = weapon_opt.unwrap_or_else(|| "stone_sword".into());
-                        println!("[Combat] CritFight ({weapon}) vs '{mob}' (id={mob_id}, {dist:.1}m, horde={horde})");
-                        record_event(ctl, "auto_fight", format!("CritFight ({weapon}) vs '{mob}' id={mob_id} at {dist:.1}m"));
+                        println!(
+                            "[Combat] CritFight ({weapon}) vs '{mob}' (id={mob_id}, {dist:.1}m, horde={horde})"
+                        );
+                        record_event(
+                            ctl,
+                            "auto_fight",
+                            format!("CritFight ({weapon}) vs '{mob}' id={mob_id} at {dist:.1}m"),
+                        );
                         let _ = self.pause(ctl);
-                        match engage_crit_or_hunt(ctl, &mob_id, &mob, mpos, dist, st.block_pos, &weapon) {
-                            Ok(()) => record_event(ctl, "hunt_ok", format!("Defeated '{mob}' id={mob_id}")),
+                        match engage_crit_or_hunt(
+                            ctl,
+                            &mob_id,
+                            &mob,
+                            mpos,
+                            dist,
+                            st.block_pos,
+                            &weapon,
+                        ) {
+                            Ok(()) => record_event(
+                                ctl,
+                                "hunt_ok",
+                                format!("Defeated '{mob}' id={mob_id}"),
+                            ),
                             Err(e) => {
-                                record_event(ctl, "hunt_err", format!("Hunt '{mob}' id={mob_id} failed: {e}"));
+                                record_event(
+                                    ctl,
+                                    "hunt_err",
+                                    format!("Hunt '{mob}' id={mob_id} failed: {e}"),
+                                );
                                 skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(15));
                             }
                         }
@@ -562,10 +647,17 @@ impl BaritoneClient {
                         continue;
                     }
                     CombatAction::BlockOff => {
-                        println!("[Combat] BlockOff vs '{mob}' (HP={:.1}, horde={horde}); placing barrier...", st.health);
+                        println!(
+                            "[Combat] BlockOff vs '{mob}' (HP={:.1}, horde={horde}); placing barrier...",
+                            st.health
+                        );
                         let _ = self.pause(ctl);
                         let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
-                        record_event(ctl, "block_off", format!("Blocked off '{mob}' (placed={placed}, horde={horde})"));
+                        record_event(
+                            ctl,
+                            "block_off",
+                            format!("Blocked off '{mob}' (placed={placed}, horde={horde})"),
+                        );
                         skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(12));
                         let _ = self.resume(ctl);
                         continue;
@@ -574,10 +666,13 @@ impl BaritoneClient {
                         // Fast directional shield block OR active Creeper blast-shield + backpedal!
                         if has_shield_equipped(ctl)
                             && RANGED_OR_BLAST_THREATS.contains(&mob.as_str())
-                            && ((mob == "creeper" && dist <= 5.0) || (mob != "creeper" && dist <= 12.0))
+                            && ((mob == "creeper" && dist <= 5.0)
+                                || (mob != "creeper" && dist <= 12.0))
                         {
                             let hold = if mob == "creeper" { 1500 } else { 700 };
-                            println!("[Combat] Fast Shield Block vs '{mob}' ({dist:.1}m, {hold}ms)!");
+                            println!(
+                                "[Combat] Fast Shield Block vs '{mob}' ({dist:.1}m, {hold}ms)!"
+                            );
                             let _ = self.pause(ctl);
                             raise_shield_against(ctl, &mob, mpos, hold);
                             let _ = self.resume(ctl);
@@ -585,7 +680,9 @@ impl BaritoneClient {
                             continue;
                         }
                         if mob == "creeper" && dist <= 5.5 {
-                            println!("[Combat] Creeper at {dist:.1}m (no shield)! Placing blast block & backing away...");
+                            println!(
+                                "[Combat] Creeper at {dist:.1}m (no shield)! Placing blast block & backing away..."
+                            );
                             let _ = self.pause(ctl);
                             let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
                             let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);
@@ -593,45 +690,70 @@ impl BaritoneClient {
                             record_event(
                                 ctl,
                                 "creeper_evade",
-                                format!("Evaded creeper id={mob_id} at {dist:.1}m (blast_block={placed})"),
+                                format!(
+                                    "Evaded creeper id={mob_id} at {dist:.1}m (blast_block={placed})"
+                                ),
                             );
                             let _ = self.resume(ctl);
                             skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(3));
                             continue;
                         }
                         if dist <= 5.0 {
-                            record_event(ctl, "avoid_mob", format!("Avoiding '{mob}' id={mob_id} at {dist:.1}m (armed={}, hp={:.1})", weapon_opt.is_some(), st.health));
+                            record_event(
+                                ctl,
+                                "avoid_mob",
+                                format!(
+                                    "Avoiding '{mob}' id={mob_id} at {dist:.1}m (armed={}, hp={:.1})",
+                                    weapon_opt.is_some(),
+                                    st.health
+                                ),
+                            );
                             skip_mobs.insert(mob_id, Instant::now() + Duration::from_secs(8));
                         }
                     }
                 }
             }
 
-            if st.food <= 12 || (st.health <= 14.0 && st.food < 20) {
-                if let Ok((slots, _, _)) = ctl.inventory() {
-                    if let Some(food) = slots.iter().find(|s| FOODS.contains(&s.item.as_str())) {
-                        record_event(ctl, "auto_eat", format!("Eating {} (HP={:.1}, Food={})", food.item, st.health, st.food));
-                        let _ = self.pause(ctl);
-                        let _ = ctl.select(&food.item);
-                        // Eating in Horizon requires holding right-click for ~32 ticks (1.8s), not a single use-item tap!
-                        let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                        std::thread::sleep(Duration::from_millis(1850));
-                        let _ = ctl.run_raw(&["mouse", "right", "up"]);
-                        let _ = self.resume(ctl);
-                    }
-                }
+            if (st.food <= 12 || (st.health <= 14.0 && st.food < 20))
+                && let Ok((slots, _, _)) = ctl.inventory()
+                && let Some(food) = slots.iter().find(|s| FOODS.contains(&s.item.as_str()))
+            {
+                record_event(
+                    ctl,
+                    "auto_eat",
+                    format!(
+                        "Eating {} (HP={:.1}, Food={})",
+                        food.item, st.health, st.food
+                    ),
+                );
+                let _ = self.pause(ctl);
+                let _ = ctl.select(&food.item);
+                // Eating in Horizon requires holding right-click for ~32 ticks (1.8s), not a single use-item tap!
+                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                std::thread::sleep(Duration::from_millis(1850));
+                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                let _ = self.resume(ctl);
             }
 
             if st.health <= min_hp {
                 let _ = self.stop(ctl);
                 // Place an emergency barrier if a hostile mob is right next to us so we don't die frozen.
-                if let Some((_, mob, _, mpos)) = find_nearby_hostile(ctl, st.pos.1, 6.0, &std::collections::HashMap::new()) {
-                    if let Ok((slots, _, _)) = ctl.inventory() {
-                        let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
-                        record_event(ctl, "safety_barrier", format!("Emergency block-off vs '{mob}' (placed={placed})"));
-                    }
+                if let Some((_, mob, _, mpos)) =
+                    find_nearby_hostile(ctl, st.pos.1, 6.0, &std::collections::HashMap::new())
+                    && let Ok((slots, _, _)) = ctl.inventory()
+                {
+                    let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
+                    record_event(
+                        ctl,
+                        "safety_barrier",
+                        format!("Emergency block-off vs '{mob}' (placed={placed})"),
+                    );
                 }
-                record_event(ctl, "safety_stop", format!("HP {:.1} <= {:.1}", st.health, min_hp));
+                record_event(
+                    ctl,
+                    "safety_stop",
+                    format!("HP {:.1} <= {:.1}", st.health, min_hp),
+                );
                 return Err(CtlError(format!(
                     "Stopped Baritone for safety: HP {:.1} <= {:.1}",
                     st.health, min_hp
@@ -646,24 +768,25 @@ impl BaritoneClient {
             last_inv_total = cur_inv_total;
 
             let near_anchor = anchor_xz
-                .map(|(ax, az)| (st.block_pos.x - ax).abs() <= 1 && (st.block_pos.z - az).abs() <= 1)
+                .map(|(ax, az)| {
+                    (st.block_pos.x - ax).abs() <= 1 && (st.block_pos.z - az).abs() <= 1
+                })
                 .unwrap_or(false);
 
             if near_anchor && !inv_changed {
                 stall_polls += 1;
                 // Fail fast after 4s if Baritone immediately rejected the command in chat.
-                if stall_polls == 4 {
-                    if let Ok(msgs) = ctl.messages() {
-                        if let Some(err_line) = msgs.iter().take(4).find(|m| {
-                            m.contains("Unable to mine")
-                                || m.contains("No path to the goal")
-                                || m.contains("Unable to do it")
-                        }) {
-                            let _ = self.stop(ctl);
-                            record_event(ctl, "rejected", err_line.clone());
-                            return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
-                        }
-                    }
+                if stall_polls == 4
+                    && let Ok(msgs) = ctl.messages()
+                    && let Some(err_line) = msgs.iter().take(4).find(|m| {
+                        m.contains("Unable to mine")
+                            || m.contains("No path to the goal")
+                            || m.contains("Unable to do it")
+                    })
+                {
+                    let _ = self.stop(ctl);
+                    record_event(ctl, "rejected", err_line.clone());
+                    return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
                 }
                 // Auto-unstick at 8 polls (catches water-bobbing / dirt-corner jump loops where Y oscillates!).
                 if stall_polls == 8 && !unstuck_tried {
@@ -675,7 +798,10 @@ impl BaritoneClient {
                     record_event(
                         ctl,
                         "auto_unstick",
-                        format!("Stuck near ({},{},{}); breaking soft corner block + backing up", st.block_pos.x, st.block_pos.y, st.block_pos.z),
+                        format!(
+                            "Stuck near ({},{},{}); breaking soft corner block + backing up",
+                            st.block_pos.x, st.block_pos.y, st.block_pos.z
+                        ),
                     );
                     let _ = self.pause(ctl);
                     // Break any soft block right in front at eye/head level so we can climb out of riverbanks/corners.
@@ -690,7 +816,10 @@ impl BaritoneClient {
                         };
                         let blk = ctl.block(target).unwrap_or_default();
                         if blk.ends_with("_leaves")
-                            || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "snow" | "clay")
+                            || matches!(
+                                blk.as_str(),
+                                "dirt" | "grass_block" | "sand" | "gravel" | "snow" | "clay"
+                            )
                         {
                             let _ = ctl.break_block(target);
                         }
@@ -700,7 +829,14 @@ impl BaritoneClient {
                 }
                 if stall_polls >= 18 {
                     let _ = self.stop(ctl);
-                    record_event(ctl, "stalled", format!("Stalled 18 polls near ({},{},{})", st.block_pos.x, st.block_pos.y, st.block_pos.z));
+                    record_event(
+                        ctl,
+                        "stalled",
+                        format!(
+                            "Stalled 18 polls near ({},{},{})",
+                            st.block_pos.x, st.block_pos.y, st.block_pos.z
+                        ),
+                    );
                     return Err(CtlError(format!(
                         "Baritone stalled near ({}, {}, {})",
                         st.block_pos.x, st.block_pos.y, st.block_pos.z
@@ -738,7 +874,10 @@ pub fn parse_locate_coords(line: &str) -> Option<(i32, Option<i32>, i32)> {
 }
 
 /// Run `/locate structure <id>` (when cheats are enabled) and extract coordinates from chat/command reply.
-pub fn locate_structure(ctl: &dyn CtlClient, structure_id: &str) -> CtlResult<Option<(i32, Option<i32>, i32)>> {
+pub fn locate_structure(
+    ctl: &dyn CtlClient,
+    structure_id: &str,
+) -> CtlResult<Option<(i32, Option<i32>, i32)>> {
     let reply = ctl.command(&format!("locate structure {structure_id}"))?;
     let reply_str = reply.to_string();
     if let Some(coords) = parse_locate_coords(&reply_str) {

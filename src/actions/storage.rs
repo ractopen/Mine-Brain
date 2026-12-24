@@ -100,17 +100,32 @@ pub fn select_items_to_stash(slots: &[InventorySlot], risk: RiskLevel) -> Vec<(i
     let best_pick_slot = slots
         .iter()
         .filter(|s| s.item.ends_with("_pickaxe"))
-        .max_by_key(|s| (tool_tier_score(&s.item), s.remaining_durability.unwrap_or(0)))
+        .max_by_key(|s| {
+            (
+                tool_tier_score(&s.item),
+                s.remaining_durability.unwrap_or(0),
+            )
+        })
         .map(|s| s.slot);
     let best_sword_slot = slots
         .iter()
         .filter(|s| s.item.ends_with("_sword"))
-        .max_by_key(|s| (tool_tier_score(&s.item), s.remaining_durability.unwrap_or(0)))
+        .max_by_key(|s| {
+            (
+                tool_tier_score(&s.item),
+                s.remaining_durability.unwrap_or(0),
+            )
+        })
         .map(|s| s.slot);
     let best_axe_slot = slots
         .iter()
         .filter(|s| s.item.ends_with("_axe"))
-        .max_by_key(|s| (tool_tier_score(&s.item), s.remaining_durability.unwrap_or(0)))
+        .max_by_key(|s| {
+            (
+                tool_tier_score(&s.item),
+                s.remaining_durability.unwrap_or(0),
+            )
+        })
         .map(|s| s.slot);
 
     let mut out = Vec::new();
@@ -155,12 +170,8 @@ pub fn select_items_to_stash(slots: &[InventorySlot], risk: RiskLevel) -> Vec<(i
 
         let should_stash = match risk {
             RiskLevel::Low => false,
-            RiskLevel::Medium => {
-                MEDIUM_VALUE_MATERIALS.contains(&s.item.as_str()) || is_spare_gear
-            }
-            RiskLevel::High => {
-                HIGH_VALUE_MATERIALS.contains(&s.item.as_str()) || is_spare_gear
-            }
+            RiskLevel::Medium => MEDIUM_VALUE_MATERIALS.contains(&s.item.as_str()) || is_spare_gear,
+            RiskLevel::High => HIGH_VALUE_MATERIALS.contains(&s.item.as_str()) || is_spare_gear,
             RiskLevel::Extreme => {
                 HIGH_VALUE_MATERIALS.contains(&s.item.as_str())
                     || is_spare_gear
@@ -185,7 +196,11 @@ pub fn read_open_container_slots(ctl: &dyn CtlClient) -> Vec<(i32, String, i32)>
         .run_raw(&["screen"])
         .ok()
         .and_then(|v| v.get("slots").cloned())
-        .or_else(|| ctl.run_raw(&["menu"]).ok().and_then(|v| v.get("slots").cloned()));
+        .or_else(|| {
+            ctl.run_raw(&["menu"])
+                .ok()
+                .and_then(|v| v.get("slots").cloned())
+        });
     let Some(arr) = raw.and_then(|v| v.as_array().cloned()) else {
         return out;
     };
@@ -193,7 +208,8 @@ pub fn read_open_container_slots(ctl: &dyn CtlClient) -> Vec<(i32, String, i32)>
         let Some(sid) = entry.get("slot").and_then(|x| x.as_i64()) else {
             continue;
         };
-        let is_container = sid >= 300 || entry.get("is_player").and_then(|x| x.as_bool()) == Some(false);
+        let is_container =
+            sid >= 300 || entry.get("is_player").and_then(|x| x.as_bool()) == Some(false);
         if !is_container {
             continue;
         }
@@ -229,7 +245,9 @@ fn wait_container_open(ctl: &dyn CtlClient) -> CtlResult<()> {
         }
         std::thread::sleep(Duration::from_millis(75));
     }
-    Err(CtlError("Timed out waiting for chest screen to open".into()))
+    Err(CtlError(
+        "Timed out waiting for chest screen to open".into(),
+    ))
 }
 
 /// Deposit risk-selected valuables into a nearby safe chest (crafting & placing one on dry ground if needed),
@@ -303,7 +321,16 @@ pub fn withdraw_item_from_chests(
     let candidates: Vec<(BlockPos, String)> = mem
         .find_chests_with_item(world, &st.dimension, want)
         .into_iter()
-        .map(|c| (BlockPos { x: c.pos[0], y: c.pos[1], z: c.pos[2] }, c.label.clone()))
+        .map(|c| {
+            (
+                BlockPos {
+                    x: c.pos[0],
+                    y: c.pos[1],
+                    z: c.pos[2],
+                },
+                c.label.clone(),
+            )
+        })
         .collect();
     if candidates.is_empty() {
         return Err(CtlError(format!(
@@ -331,17 +358,22 @@ pub fn withdraw_item_from_chests(
         wait_container_open(ctl)?;
         let container_slots = read_open_container_slots(ctl);
         for (sid, it, cnt) in container_slots {
-            if it == want && taken_total < needed_count {
-                if ctl.click_slot(sid, false, true).is_ok() {
-                    taken_total += cnt;
-                    std::thread::sleep(Duration::from_millis(80));
-                }
+            if it == want && taken_total < needed_count && ctl.click_slot(sid, false, true).is_ok()
+            {
+                taken_total += cnt;
+                std::thread::sleep(Duration::from_millis(80));
             }
         }
         std::thread::sleep(Duration::from_millis(120));
         let updated = summarize_container(&read_open_container_slots(ctl));
         let _ = ctl.close_screen();
-        mem.record_chest(world, [cpos.x, cpos.y, cpos.z], &st.dimension, &label, updated);
+        mem.record_chest(
+            world,
+            [cpos.x, cpos.y, cpos.z],
+            &st.dimension,
+            &label,
+            updated,
+        );
         let _ = mem.save(&mem_path);
     }
 

@@ -12,10 +12,18 @@ use std::time::Duration;
 pub const AVOID_ONLY_MOBS: &[&str] = &["creeper", "warden", "creaking", "ghast"];
 
 /// Ranged/explosive threats that warrant an instant directional shield raise when offhand has a shield.
-pub const RANGED_OR_BLAST_THREATS: &[&str] = &["skeleton", "stray", "bogged", "pillager", "blaze", "creeper"];
+pub const RANGED_OR_BLAST_THREATS: &[&str] = &[
+    "skeleton", "stray", "bogged", "pillager", "blaze", "creeper",
+];
 
 /// Building blocks usable for emergency mob block-off walls.
-pub const BLOCK_OFF_ITEMS: &[&str] = &["cobblestone", "cobbled_deepslate", "dirt", "netherrack", "oak_planks"];
+pub const BLOCK_OFF_ITEMS: &[&str] = &[
+    "cobblestone",
+    "cobbled_deepslate",
+    "dirt",
+    "netherrack",
+    "oak_planks",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CombatAction {
@@ -51,7 +59,13 @@ pub fn evaluate_tactical_threat(
             continue;
         }
         closest_dist = closest_dist.min(dist);
-        let prox = if dist <= 6.0 { 1.25 } else if dist <= 11.0 { 1.0 } else { 0.7 };
+        let prox = if dist <= 6.0 {
+            1.25
+        } else if dist <= 11.0 {
+            1.0
+        } else {
+            0.7
+        };
         let base = match mob {
             "warden" => 200.0,
             "creeper" => {
@@ -61,21 +75,23 @@ pub fn evaluate_tactical_threat(
                 if has_shield { 16.0 } else { 60.0 }
             }
             "skeleton" | "stray" | "bogged" | "blaze" | "wither_skeleton" => {
-                if has_shield { 14.0 } else { 36.0 }
+                if has_shield {
+                    14.0
+                } else {
+                    36.0
+                }
             }
             "witch" | "vindicator" | "hoglin" | "piglin_brute" => 48.0,
-            "zombie" | "husk" | "drowned" | "zombie_villager" | "spider" | "cave_spider" | "silverfish" => 18.0,
+            "zombie" | "husk" | "drowned" | "zombie_villager" | "spider" | "cave_spider"
+            | "silverfish" => 18.0,
             _ => 0.0,
         };
         total_threat += base * prox;
     }
 
     if total_threat <= 0.1 || unshielded_creeper_close {
-        return if has_blocks && closest_dist <= 5.5 && unshielded_creeper_close {
-            CombatAction::Avoid // handled by creeper blast-block + backpedal
-        } else {
-            CombatAction::Avoid
-        };
+        // Creeper blast-block + backpedal is handled by the caller.
+        return CombatAction::Avoid;
     }
 
     let weapon_power = match weapon.map(strip_mc_prefix) {
@@ -130,10 +146,19 @@ pub fn decide_combat_action(
         };
     }
     // Naked / unarmored rule: avoid fighting multiple mobs or ranged skeletons; only fight lone melee at high HP.
-    if armor_pieces == 0 {
-        if hostiles_near >= 2 || matches!(clean, "skeleton" | "stray" | "bogged" | "blaze" | "witch" | "wither_skeleton") || hp <= 14.0 {
-            return if has_blocks { CombatAction::BlockOff } else { CombatAction::Avoid };
-        }
+    if armor_pieces == 0
+        && (hostiles_near >= 2
+            || matches!(
+                clean,
+                "skeleton" | "stray" | "bogged" | "blaze" | "witch" | "wither_skeleton"
+            )
+            || hp <= 14.0)
+    {
+        return if has_blocks {
+            CombatAction::BlockOff
+        } else {
+            CombatAction::Avoid
+        };
     }
     if hp <= 10.0 {
         return if has_blocks {
@@ -169,11 +194,17 @@ pub fn has_crit_headroom(ctl: &dyn CtlClient, player_pos: BlockPos) -> bool {
 }
 
 /// Place a 1x2 emergency block barrier 1 step toward `(mob_x, mob_z)` to block off an attacker or horde.
-pub fn try_block_off(ctl: &dyn CtlClient, player: BlockPos, mob_pos: (f64, f64, f64), slots: &[InventorySlot]) -> bool {
-    let Some(block_item) = BLOCK_OFF_ITEMS
-        .iter()
-        .find(|&&b| slots.iter().any(|s| (0..=8).contains(&s.slot) && s.item == b && s.count >= 2))
-    else {
+pub fn try_block_off(
+    ctl: &dyn CtlClient,
+    player: BlockPos,
+    mob_pos: (f64, f64, f64),
+    slots: &[InventorySlot],
+) -> bool {
+    let Some(block_item) = BLOCK_OFF_ITEMS.iter().find(|&&b| {
+        slots
+            .iter()
+            .any(|s| (0..=8).contains(&s.slot) && s.item == b && s.count >= 2)
+    }) else {
         return false;
     };
     let dx = (mob_pos.0 - player.x as f64).signum() as i32;
@@ -183,8 +214,16 @@ pub fn try_block_off(ctl: &dyn CtlClient, player: BlockPos, mob_pos: (f64, f64, 
     } else {
         (player.x, player.z + dz)
     };
-    let p1 = BlockPos { x: bx, y: player.y, z: bz };
-    let p2 = BlockPos { x: bx, y: player.y + 1, z: bz };
+    let p1 = BlockPos {
+        x: bx,
+        y: player.y,
+        z: bz,
+    };
+    let p2 = BlockPos {
+        x: bx,
+        y: player.y + 1,
+        z: bz,
+    };
     let r1 = ctl.place(p1, Some(block_item), false).is_ok();
     let r2 = ctl.place(p2, Some(block_item), false).is_ok();
     r1 || r2
@@ -242,7 +281,9 @@ pub fn engage_crit_or_hunt(
         record_event(
             ctl,
             "crit_attack",
-            format!("Jump-crit opening on '{mob_name}' id={mob_id} ({dist:.1}m, headroom=clear, shield={shielded})"),
+            format!(
+                "Jump-crit opening on '{mob_name}' id={mob_id} ({dist:.1}m, headroom=clear, shield={shielded})"
+            ),
         );
         for _ in 0..2 {
             let _ = ctl.look_at(mob_pos.0, mob_pos.1 + 1.0, mob_pos.2);
@@ -283,14 +324,22 @@ pub fn engage_crit_or_hunt(
 
 /// Count how many hostile mobs are within `radius` blocks at roughly the same Y level.
 pub fn count_hostiles_nearby(ctl: &dyn CtlClient, player_y: f64, radius: f64) -> usize {
-    let Ok(ents) = ctl.entities(radius.ceil() as i32 + 2) else { return 0 };
-    let Some(arr) = ents.get("entities").and_then(|x| x.as_array()) else { return 0 };
+    let Ok(ents) = ctl.entities(radius.ceil() as i32 + 2) else {
+        return 0;
+    };
+    let Some(arr) = ents.get("entities").and_then(|x| x.as_array()) else {
+        return 0;
+    };
     arr.iter()
         .filter(|e| {
             if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
                 return false;
             }
-            let t = e.get("type").and_then(|x| x.as_str()).map(strip_mc_prefix).unwrap_or("");
+            let t = e
+                .get("type")
+                .and_then(|x| x.as_str())
+                .map(strip_mc_prefix)
+                .unwrap_or("");
             if !AUTO_FIGHT_HOSTILES.contains(&t) && !AVOID_ONLY_MOBS.contains(&t) {
                 return false;
             }

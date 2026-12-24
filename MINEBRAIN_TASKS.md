@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-003
+- Current Next Task: TASK-004
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -33,7 +33,7 @@ Actions:
 Add rust-toolchain.toml (channel = "1.85.0" or "stable" with components = ["rustfmt", "clippy"]).
 Configure root [workspace] with resolver = "2", shared [workspace.package] (version = "0.4.0", edition = "2024", license = "MIT"), and members list (crates/mb-core, crates/mb-rules, crates/mb-transport, crates/mb-ai, crates/mb-physics, crates/mb-pathfinder, crates/mb-cli, crates/mb-gui).
 Verify: cargo metadata --no-deps succeeds cleanly.
-[ ] TASK-003: Add GitHub Actions CI Workflow
+[x] TASK-003: Add GitHub Actions CI Workflow
 Goal: Catch regressions automatically on every commit/PR.
 Files: .github/workflows/ci.yml.
 Actions: Create CI workflow running cargo fmt --all -- --check, cargo clippy --workspace --all-targets -- -D warnings, and cargo test --workspace on Linux, macOS, and Windows.

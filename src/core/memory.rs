@@ -65,7 +65,14 @@ impl WorldMemory {
         std::fs::write(path, format!("{text}\n"))
     }
 
-    pub fn record_break(&mut self, world: &str, block: &str, tool: &str, ticks: f64, got_drop: bool) {
+    pub fn record_break(
+        &mut self,
+        world: &str,
+        block: &str,
+        tool: &str,
+        ticks: f64,
+        got_drop: bool,
+    ) {
         let w = self.worlds.entry(world.to_string()).or_default();
         let key = format!("{block}:{tool}");
         let entry = w.break_stats.entry(key).or_default();
@@ -111,7 +118,12 @@ impl WorldMemory {
     }
 
     /// Find all tracked chests in `dimension` holding at least 1 of `item` (highest count first).
-    pub fn find_chests_with_item(&self, world: &str, dimension: &str, item: &str) -> Vec<&ChestRecord> {
+    pub fn find_chests_with_item(
+        &self,
+        world: &str,
+        dimension: &str,
+        item: &str,
+    ) -> Vec<&ChestRecord> {
         let Some(w) = self.worlds.get(world) else {
             return Vec::new();
         };
@@ -132,13 +144,22 @@ impl WorldMemory {
     pub fn total_stored_item(&self, world: &str, item: &str) -> i32 {
         self.worlds
             .get(world)
-            .map(|w| w.chests.iter().map(|c| c.items.get(item).copied().unwrap_or(0)).sum())
+            .map(|w| {
+                w.chests
+                    .iter()
+                    .map(|c| c.items.get(item).copied().unwrap_or(0))
+                    .sum()
+            })
             .unwrap_or(0)
     }
 
     /// Combined count of `item` across live player inventory + all tracked base chests.
     pub fn total_available_item(&self, world: &str, slots: &[InventorySlot], item: &str) -> i32 {
-        let inv: i32 = slots.iter().filter(|s| s.item == item).map(|s| s.count).sum();
+        let inv: i32 = slots
+            .iter()
+            .filter(|s| s.item == item)
+            .map(|s| s.count)
+            .sum();
         inv + self.total_stored_item(world, item)
     }
 }

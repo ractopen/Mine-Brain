@@ -3,19 +3,41 @@
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::inventory::organize_inventory;
 use crate::memory::WorldMemory;
-use crate::tools::{estimate_task_seconds, format_eta, has_food_in_inventory, pick_best_tool_in_hotbar, should_sprint, tool_type_for_block, tool_will_break_soon};
+use crate::tools::{
+    estimate_task_seconds, format_eta, has_food_in_inventory, pick_best_tool_in_hotbar,
+    should_sprint, tool_type_for_block, tool_will_break_soon,
+};
 use crate::types::{BlockPos, Preset, strip_mc_prefix};
 use std::collections::{HashSet, VecDeque};
 
 pub const NON_SOLID: &[&str] = &[
-    "air", "cave_air", "void_air", "water", "flowing_water",
-    "short_grass", "tall_grass", "fern", "torch", "wall_torch",
-    "soul_torch", "snow", "vine", "glow_lichen", "red_shrub",
+    "air",
+    "cave_air",
+    "void_air",
+    "water",
+    "flowing_water",
+    "short_grass",
+    "tall_grass",
+    "fern",
+    "torch",
+    "wall_torch",
+    "soul_torch",
+    "snow",
+    "vine",
+    "glow_lichen",
+    "red_shrub",
 ];
 
 pub const HAZARDS: &[&str] = &[
-    "lava", "flowing_lava", "fire", "soul_fire", "magma_block",
-    "powder_snow", "sweet_berry_bush", "cactus", "wither_rose",
+    "lava",
+    "flowing_lava",
+    "fire",
+    "soul_fire",
+    "magma_block",
+    "powder_snow",
+    "sweet_berry_bush",
+    "cactus",
+    "wither_rose",
 ];
 
 /// Extensible automation task trait: implement this for new MC 26.3 / Ender Dragon goals.
@@ -43,8 +65,21 @@ impl MineTask {
     }
 
     pub fn is_exposed(ctl: &dyn CtlClient, pos: BlockPos) -> bool {
-        for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
-            let nb = ctl.block(BlockPos { x: pos.x + dx, y: pos.y + dy, z: pos.z + dz }).unwrap_or_default();
+        for (dx, dy, dz) in [
+            (1, 0, 0),
+            (-1, 0, 0),
+            (0, 1, 0),
+            (0, -1, 0),
+            (0, 0, 1),
+            (0, 0, -1),
+        ] {
+            let nb = ctl
+                .block(BlockPos {
+                    x: pos.x + dx,
+                    y: pos.y + dy,
+                    z: pos.z + dz,
+                })
+                .unwrap_or_default();
             if NON_SOLID.contains(&nb.as_str()) && nb != "water" && nb != "flowing_water" {
                 return true;
             }
@@ -52,15 +87,38 @@ impl MineTask {
         false
     }
 
-    pub fn is_safe_to_break(ctl: &dyn CtlClient, target: BlockPos, player: BlockPos, avoid_lava: bool) -> bool {
-        if target == (BlockPos { x: player.x, y: player.y - 1, z: player.z }) {
-            let below = ctl.block(BlockPos { x: target.x, y: target.y - 1, z: target.z }).unwrap_or_default();
+    pub fn is_safe_to_break(
+        ctl: &dyn CtlClient,
+        target: BlockPos,
+        player: BlockPos,
+        avoid_lava: bool,
+    ) -> bool {
+        if target
+            == (BlockPos {
+                x: player.x,
+                y: player.y - 1,
+                z: player.z,
+            })
+        {
+            let below = ctl
+                .block(BlockPos {
+                    x: target.x,
+                    y: target.y - 1,
+                    z: target.z,
+                })
+                .unwrap_or_default();
             if NON_SOLID.contains(&below.as_str()) || HAZARDS.contains(&below.as_str()) {
                 return false;
             }
         }
         if avoid_lava {
-            let above = ctl.block(BlockPos { x: target.x, y: target.y + 1, z: target.z }).unwrap_or_default();
+            let above = ctl
+                .block(BlockPos {
+                    x: target.x,
+                    y: target.y + 1,
+                    z: target.z,
+                })
+                .unwrap_or_default();
             if HAZARDS.contains(&above.as_str()) {
                 return false;
             }
@@ -91,7 +149,14 @@ impl MineTask {
             } else {
                 (cur.x, cur.z)
             };
-            let sy = cur.y + if dy > 1 { 1 } else if dy < -1 { -1 } else { 0 };
+            let sy = cur.y
+                + if dy > 1 {
+                    1
+                } else if dy < -1 {
+                    -1
+                } else {
+                    0
+                };
 
             let y_levels: Vec<i32> = if sy < cur.y {
                 vec![cur.y + 1, sy + 1, sy]
@@ -102,7 +167,11 @@ impl MineTask {
             };
 
             for by in y_levels {
-                let bpos = BlockPos { x: sx, y: by, z: sz };
+                let bpos = BlockPos {
+                    x: sx,
+                    y: by,
+                    z: sz,
+                };
                 let blk = ctl.block(bpos).unwrap_or_default();
                 if self.preset.avoid_lava && HAZARDS.contains(&blk.as_str()) {
                     return false;
@@ -120,7 +189,19 @@ impl MineTask {
                 }
             }
 
-            if ctl.goto(BlockPos { x: sx, y: sy, z: sz }, 1.2, self.preset.auto_sprint, 15).is_err() {
+            if ctl
+                .goto(
+                    BlockPos {
+                        x: sx,
+                        y: sy,
+                        z: sz,
+                    },
+                    1.2,
+                    self.preset.auto_sprint,
+                    15,
+                )
+                .is_err()
+            {
                 return false;
             }
         }
@@ -140,10 +221,11 @@ impl Task for MineTask {
             for b in &self.preset.blocks {
                 let found = ctl.find_block(b, self.preset.radius)?;
                 for pos in found {
-                    if pos.y >= self.preset.y_min && pos.y <= self.preset.y_max {
-                        if self.preset.mode != "exposed_only" || Self::is_exposed(ctl, pos) {
-                            count += 1;
-                        }
+                    if pos.y >= self.preset.y_min
+                        && pos.y <= self.preset.y_max
+                        && (self.preset.mode != "exposed_only" || Self::is_exposed(ctl, pos))
+                    {
+                        count += 1;
                     }
                 }
             }
@@ -152,12 +234,22 @@ impl Task for MineTask {
 
         let _ = organize_inventory(ctl);
         if self.preset.max_blocks > 0 {
-            let tool_name = ctl
-                .inventory()
-                .ok()
-                .and_then(|(s, _, _)| pick_best_tool_in_hotbar(&s, &self.preset.tool_type).map(str::to_string));
-            let eta = estimate_task_seconds(self.preset.max_blocks, 8.0, &self.preset.mode, tool_name.as_deref(), self.preset.auto_sprint);
-            println!("Estimated task duration: {} ({} block(s), mode={})", format_eta(eta), self.preset.max_blocks, self.preset.mode);
+            let tool_name = ctl.inventory().ok().and_then(|(s, _, _)| {
+                pick_best_tool_in_hotbar(&s, &self.preset.tool_type).map(str::to_string)
+            });
+            let eta = estimate_task_seconds(
+                self.preset.max_blocks,
+                8.0,
+                &self.preset.mode,
+                tool_name.as_deref(),
+                self.preset.auto_sprint,
+            );
+            println!(
+                "Estimated task duration: {} ({} block(s), mode={})",
+                format_eta(eta),
+                self.preset.max_blocks,
+                self.preset.mode
+            );
         }
         let mut mined = 0;
         let mut failed: HashSet<BlockPos> = HashSet::new();
@@ -167,14 +259,20 @@ impl Task for MineTask {
             if self.preset.max_blocks > 0 && mined >= self.preset.max_blocks {
                 break;
             }
-            if self.preset.tool_type != "any" {
-                if let Ok((slots, _, _)) = ctl.inventory() {
-                    if pick_best_tool_in_hotbar(&slots, &self.preset.tool_type).is_none() {
-                        return Err(CtlError(format!("No {} left in hotbar (stopped before bare-hand mining)", self.preset.tool_type)));
-                    }
-                    if tool_will_break_soon(&slots, &self.preset.tool_type, 8) {
-                        eprintln!("Warning: {} durability <= 8; prepare replacement!", self.preset.tool_type);
-                    }
+            if self.preset.tool_type != "any"
+                && let Ok((slots, _, _)) = ctl.inventory()
+            {
+                if pick_best_tool_in_hotbar(&slots, &self.preset.tool_type).is_none() {
+                    return Err(CtlError(format!(
+                        "No {} left in hotbar (stopped before bare-hand mining)",
+                        self.preset.tool_type
+                    )));
+                }
+                if tool_will_break_soon(&slots, &self.preset.tool_type, 8) {
+                    eprintln!(
+                        "Warning: {} durability <= 8; prepare replacement!",
+                        self.preset.tool_type
+                    );
                 }
             }
             let cur_st = ctl.state()?;
@@ -184,13 +282,21 @@ impl Task for MineTask {
                 let mut candidates: Vec<(f64, BlockPos, String)> = Vec::new();
                 for b in &self.preset.blocks {
                     for pos in ctl.find_block(b, self.preset.radius)? {
-                        if failed.contains(&pos) || pos.y < self.preset.y_min || pos.y > self.preset.y_max {
+                        if failed.contains(&pos)
+                            || pos.y < self.preset.y_min
+                            || pos.y > self.preset.y_max
+                        {
                             continue;
                         }
-                        candidates.push((pos.dist2(cur_st.block_pos), pos, strip_mc_prefix(b).to_string()));
+                        candidates.push((
+                            pos.dist2(cur_st.block_pos),
+                            pos,
+                            strip_mc_prefix(b).to_string(),
+                        ));
                     }
                 }
-                candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+                candidates
+                    .sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
                 let picked = candidates.into_iter().find(|(_, p, _)| {
                     self.preset.mode != "exposed_only" || Self::is_exposed(ctl, *p)
                 });
@@ -204,9 +310,18 @@ impl Task for MineTask {
                 continue;
             }
 
-            let has_food = ctl.inventory().map(|(s, _, _)| has_food_in_inventory(&s)).unwrap_or(false);
+            let has_food = ctl
+                .inventory()
+                .map(|(s, _, _)| has_food_in_inventory(&s))
+                .unwrap_or(false);
             let dist = target.dist2(cur_st.block_pos).sqrt();
-            let sprint = should_sprint(cur_st.food, cur_st.health, has_food, dist, self.preset.auto_sprint);
+            let sprint = should_sprint(
+                cur_st.food,
+                cur_st.health,
+                has_food,
+                dist,
+                self.preset.auto_sprint,
+            );
             let reached = ctl.goto(target, 2.2, sprint, 15).is_ok()
                 || (self.preset.mode == "xray_tunnel" && self.step_tunnel_toward(ctl, target));
             if !reached {
@@ -230,12 +345,19 @@ impl Task for MineTask {
             if broke.is_err() && self.preset.mode == "xray_tunnel" {
                 // Clear solid stone occluding the buried ore via looking_at()
                 for _ in 0..3 {
-                    let _ = ctl.look_at(target.x as f64 + 0.5, target.y as f64 + 0.5, target.z as f64 + 0.5);
-                    let Ok(Some((hpos, hblk))) = ctl.looking_at() else { break };
+                    let _ = ctl.look_at(
+                        target.x as f64 + 0.5,
+                        target.y as f64 + 0.5,
+                        target.z as f64 + 0.5,
+                    );
+                    let Ok(Some((hpos, hblk))) = ctl.looking_at() else {
+                        break;
+                    };
                     if hpos == target || HAZARDS.contains(&hblk.as_str()) || hblk == "bedrock" {
                         break;
                     }
-                    if !Self::is_safe_to_break(ctl, hpos, cur_st.block_pos, self.preset.avoid_lava) {
+                    if !Self::is_safe_to_break(ctl, hpos, cur_st.block_pos, self.preset.avoid_lava)
+                    {
                         break;
                     }
                     if let Ok((slots, _, _)) = ctl.inventory() {
@@ -263,14 +385,28 @@ impl Task for MineTask {
                     let _ = ctl.collect(12);
                     mined += 1;
 
-                    for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
-                        let nb = BlockPos { x: target.x + dx, y: target.y + dy, z: target.z + dz };
-                        if !failed.contains(&nb) {
-                            if let Ok(kind) = ctl.block(nb) {
-                                if self.preset.blocks.iter().any(|b| strip_mc_prefix(b) == kind) {
-                                    vein_queue.push_back((nb, kind));
-                                }
-                            }
+                    for (dx, dy, dz) in [
+                        (1, 0, 0),
+                        (-1, 0, 0),
+                        (0, 1, 0),
+                        (0, -1, 0),
+                        (0, 0, 1),
+                        (0, 0, -1),
+                    ] {
+                        let nb = BlockPos {
+                            x: target.x + dx,
+                            y: target.y + dy,
+                            z: target.z + dz,
+                        };
+                        if !failed.contains(&nb)
+                            && let Ok(kind) = ctl.block(nb)
+                            && self
+                                .preset
+                                .blocks
+                                .iter()
+                                .any(|b| strip_mc_prefix(b) == kind)
+                        {
+                            vein_queue.push_back((nb, kind));
                         }
                     }
                 }
@@ -325,11 +461,19 @@ impl GoalRunner {
     }
 
     /// Poll Horizon every `check_interval_s` (5s) for HP, hunger, and stuck-goto detection.
-    pub fn check_once(&self, ctl: &dyn CtlClient, last_pos: &mut Option<BlockPos>, stuck_ticks: &mut u32) -> CtlResult<String> {
+    pub fn check_once(
+        &self,
+        ctl: &dyn CtlClient,
+        last_pos: &mut Option<BlockPos>,
+        stuck_ticks: &mut u32,
+    ) -> CtlResult<String> {
         let st = ctl.state()?;
         if st.health <= self.min_hp {
             let _ = ctl.stop();
-            return Err(CtlError(format!("Low HP ({:.1} <= {:.1}); stopped.", st.health, self.min_hp)));
+            return Err(CtlError(format!(
+                "Low HP ({:.1} <= {:.1}); stopped.",
+                st.health, self.min_hp
+            )));
         }
         if st.busy.as_deref() == Some("goto") && *last_pos == Some(st.block_pos) {
             *stuck_ticks += 1;

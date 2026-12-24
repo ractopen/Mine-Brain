@@ -64,14 +64,22 @@ impl DragonPhase {
         match self {
             Self::G0WoodAndStone => "Spawn Bootstrap: Wood (8+ logs) -> Stone Tools + Furnace",
             Self::G1FoodAndBed => "Surface Prep: Food (16+) + Coal (12+) + Bed (3 wool)",
-            Self::G2IronAge => "Iron Age: Full Iron Armor + Shield + Iron Tools + Water Bucket + Flint & Steel",
-            Self::G3DiamondAndObsidian => "Diamond & Portal Prep: Diamond Pickaxe + 10+ Obsidian + Bow/Arrows + Blocks",
+            Self::G2IronAge => {
+                "Iron Age: Full Iron Armor + Shield + Iron Tools + Water Bucket + Flint & Steel"
+            }
+            Self::G3DiamondAndObsidian => {
+                "Diamond & Portal Prep: Diamond Pickaxe + 10+ Obsidian + Bow/Arrows + Blocks"
+            }
             Self::G4BuildNetherPortal => "Build & Light 4x5 Nether Portal and Enter Nether",
             Self::G5FindNetherFortress => "Locate & Travel to Nether Fortress",
             Self::G6FarmBlazeRods => "Farm Blaze Rods (7+ rods, target 8)",
-            Self::G7GatherEnderPearls => "Gather Ender Pearls (14+ pearls via Warped Forest / Barter / Overworld)",
+            Self::G7GatherEnderPearls => {
+                "Gather Ender Pearls (14+ pearls via Warped Forest / Barter / Overworld)"
+            }
             Self::G8CraftEyesOfEnder => "Return to Overworld & Craft 14+ Eyes of Ender",
-            Self::G9FindAndOpenEndPortal => "Locate Stronghold, Clear Silverfish, Fill End Portal & Enter End",
+            Self::G9FindAndOpenEndPortal => {
+                "Locate Stronghold, Clear Silverfish, Fill End Portal & Enter End"
+            }
             Self::G10DestroyEndCrystals => "Enter End Island & Destroy All 10 End Crystals",
             Self::G11KillEnderDragon => "Defeat Ender Dragon & Enter Exit Portal",
         }
@@ -88,7 +96,10 @@ pub fn count_items(slots: &[InventorySlot]) -> HashMap<String, i32> {
 }
 
 fn count_any(counts: &HashMap<String, i32>, names: &[&str]) -> i32 {
-    names.iter().map(|n| counts.get(*n).copied().unwrap_or(0)).sum()
+    names
+        .iter()
+        .map(|n| counts.get(*n).copied().unwrap_or(0))
+        .sum()
 }
 
 fn has_armor_piece(armor: &[(i32, Option<String>)], slot: i32, keywords: &[&str]) -> bool {
@@ -141,7 +152,13 @@ pub fn detect_phase(
 
     let has_stone_or_better_pick = count_any(
         &counts,
-        &["stone_pickaxe", "copper_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"],
+        &[
+            "stone_pickaxe",
+            "copper_pickaxe",
+            "iron_pickaxe",
+            "diamond_pickaxe",
+            "netherite_pickaxe",
+        ],
     ) > 0;
     if !has_stone_or_better_pick {
         return DragonPhase::G0WoodAndStone;
@@ -157,7 +174,10 @@ pub fn detect_phase(
         && has_armor_piece(armor, 502, &["iron", "diamond", "netherite"])
         && has_armor_piece(armor, 503, &["iron", "diamond", "netherite"]);
     let has_shield = offhand == Some("shield") || count_any(&counts, &["shield"]) > 0;
-    let has_iron_pick = count_any(&counts, &["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"]) > 0;
+    let has_iron_pick = count_any(
+        &counts,
+        &["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"],
+    ) > 0;
     let has_bucket = count_any(&counts, &["water_bucket", "bucket"]) > 0;
     let has_flint_steel = count_any(&counts, &["flint_and_steel"]) > 0;
 
@@ -262,7 +282,17 @@ impl DragonRunTask {
                 b.configure_survival(ctl, false)?;
                 let (slots, _, _) = ctl.inventory()?;
                 let counts = count_items(&slots);
-                let logs = count_any(&counts, &["oak_log", "birch_log", "spruce_log", "dark_oak_log", "acacia_log", "jungle_log"]);
+                let logs = count_any(
+                    &counts,
+                    &[
+                        "oak_log",
+                        "birch_log",
+                        "spruce_log",
+                        "dark_oak_log",
+                        "acacia_log",
+                        "jungle_log",
+                    ],
+                );
                 if logs < 8 {
                     let need = 8 - logs;
                     let _ = b.exec(ctl, "set allowBreak true");
@@ -270,7 +300,10 @@ impl DragonRunTask {
                     b.wait_while(ctl, 180, 1000, self.config.min_hp, |c| {
                         let (s, _, _) = c.inventory()?;
                         let cm = count_items(&s);
-                        Ok(count_any(&cm, &["oak_log", "birch_log", "spruce_log", "dark_oak_log"]) >= 8)
+                        Ok(
+                            count_any(&cm, &["oak_log", "birch_log", "spruce_log", "dark_oak_log"])
+                                >= 8,
+                        )
                     })?;
                     b.configure_survival(ctl, false)?;
                 }
@@ -280,7 +313,10 @@ impl DragonRunTask {
                     b.mine(ctl, Some(20 - cobble), &["stone", "cobblestone"])?;
                     b.wait_while(ctl, 180, 1000, self.config.min_hp, |c| {
                         let (s, _, _) = c.inventory()?;
-                        Ok(count_any(&count_items(&s), &["cobblestone", "cobbled_deepslate"]) >= 20)
+                        Ok(
+                            count_any(&count_items(&s), &["cobblestone", "cobbled_deepslate"])
+                                >= 20,
+                        )
                     })?;
                 }
                 Ok("G0 resources gathered (8+ logs, 20+ cobble); craft stone pickaxe/axe/sword + furnace".into())
@@ -291,7 +327,10 @@ impl DragonRunTask {
                     let _ = ctl.hunt(mob, 25);
                     let (slots, _, _) = ctl.inventory()?;
                     let meat_and_food = count_any(&count_items(&slots), FOODS)
-                        + count_any(&count_items(&slots), &["beef", "porkchop", "mutton", "chicken"]);
+                        + count_any(
+                            &count_items(&slots),
+                            &["beef", "porkchop", "mutton", "chicken"],
+                        );
                     if meat_and_food >= 16 {
                         break;
                     }
@@ -317,14 +356,18 @@ impl DragonRunTask {
                 b.configure_survival(ctl, false)?;
                 let (slots, _, _) = ctl.inventory()?;
                 let counts = count_items(&slots);
-                let has_dia_pick = count_any(&counts, &["diamond_pickaxe", "netherite_pickaxe"]) > 0;
+                let has_dia_pick =
+                    count_any(&counts, &["diamond_pickaxe", "netherite_pickaxe"]) > 0;
                 if !has_dia_pick && count_any(&counts, &["diamond"]) < 5 {
                     b.mine(ctl, Some(5), &["diamond_ore", "deepslate_diamond_ore"])?;
                     b.wait_while(ctl, 600, 1500, self.config.min_hp, |c| {
                         let (s, _, _) = c.inventory()?;
                         Ok(count_any(&count_items(&s), &["diamond"]) >= 5)
                     })?;
-                    return Ok("G3 diamonds gathered (5+); craft diamond_pickaxe then mine obsidian".into());
+                    return Ok(
+                        "G3 diamonds gathered (5+); craft diamond_pickaxe then mine obsidian"
+                            .into(),
+                    );
                 }
                 b.mine(ctl, Some(10), &["obsidian"])?;
                 b.wait_while(ctl, 480, 1500, self.config.min_hp, |c| {
@@ -341,41 +384,94 @@ impl DragonRunTask {
                 let oz = st.block_pos.z;
                 let frame = [
                     // Bottom row (2)
-                    BlockPos { x: ox, y: oy, z: oz },
-                    BlockPos { x: ox + 1, y: oy, z: oz },
+                    BlockPos {
+                        x: ox,
+                        y: oy,
+                        z: oz,
+                    },
+                    BlockPos {
+                        x: ox + 1,
+                        y: oy,
+                        z: oz,
+                    },
                     // Left pillar (3)
-                    BlockPos { x: ox - 1, y: oy + 1, z: oz },
-                    BlockPos { x: ox - 1, y: oy + 2, z: oz },
-                    BlockPos { x: ox - 1, y: oy + 3, z: oz },
+                    BlockPos {
+                        x: ox - 1,
+                        y: oy + 1,
+                        z: oz,
+                    },
+                    BlockPos {
+                        x: ox - 1,
+                        y: oy + 2,
+                        z: oz,
+                    },
+                    BlockPos {
+                        x: ox - 1,
+                        y: oy + 3,
+                        z: oz,
+                    },
                     // Right pillar (3)
-                    BlockPos { x: ox + 2, y: oy + 1, z: oz },
-                    BlockPos { x: ox + 2, y: oy + 2, z: oz },
-                    BlockPos { x: ox + 2, y: oy + 3, z: oz },
+                    BlockPos {
+                        x: ox + 2,
+                        y: oy + 1,
+                        z: oz,
+                    },
+                    BlockPos {
+                        x: ox + 2,
+                        y: oy + 2,
+                        z: oz,
+                    },
+                    BlockPos {
+                        x: ox + 2,
+                        y: oy + 3,
+                        z: oz,
+                    },
                     // Top row (2)
-                    BlockPos { x: ox, y: oy + 4, z: oz },
-                    BlockPos { x: ox + 1, y: oy + 4, z: oz },
+                    BlockPos {
+                        x: ox,
+                        y: oy + 4,
+                        z: oz,
+                    },
+                    BlockPos {
+                        x: ox + 1,
+                        y: oy + 4,
+                        z: oz,
+                    },
                 ];
                 for pos in frame {
                     let _ = ctl.place(pos, Some("obsidian"), false);
                 }
                 let _ = ctl.select("flint_and_steel");
-                let _ = ctl.interact(BlockPos { x: ox, y: oy, z: oz });
-                let _ = b.goto_xyz(ctl, BlockPos { x: ox, y: oy + 1, z: oz });
-                Ok(format!("G4 Nether Portal framed at ({ox}, {oy}, {oz}) and lit"))
+                let _ = ctl.interact(BlockPos {
+                    x: ox,
+                    y: oy,
+                    z: oz,
+                });
+                let _ = b.goto_xyz(
+                    ctl,
+                    BlockPos {
+                        x: ox,
+                        y: oy + 1,
+                        z: oz,
+                    },
+                );
+                Ok(format!(
+                    "G4 Nether Portal framed at ({ox}, {oy}, {oz}) and lit"
+                ))
             }
             DragonPhase::G5FindNetherFortress => {
                 b.configure_nether(ctl)?;
-                if self.config.allow_cheat_locate {
-                    if let Some((fx, _, fz)) = locate_structure(ctl, "minecraft:fortress")? {
-                        b.goto_xz(ctl, fx, fz)?;
-                        b.wait_while(ctl, 600, 1500, self.config.min_hp, |c| {
-                            let s = c.state()?;
-                            let dx = (s.block_pos.x - fx).abs();
-                            let dz = (s.block_pos.z - fz).abs();
-                            Ok(dx <= 24 && dz <= 24)
-                        })?;
-                        return Ok(format!("G5 arrived at Nether Fortress ({fx}, {fz})"));
-                    }
+                if self.config.allow_cheat_locate
+                    && let Some((fx, _, fz)) = locate_structure(ctl, "minecraft:fortress")?
+                {
+                    b.goto_xz(ctl, fx, fz)?;
+                    b.wait_while(ctl, 600, 1500, self.config.min_hp, |c| {
+                        let s = c.state()?;
+                        let dx = (s.block_pos.x - fx).abs();
+                        let dz = (s.block_pos.z - fz).abs();
+                        Ok(dx <= 24 && dz <= 24)
+                    })?;
+                    return Ok(format!("G5 arrived at Nether Fortress ({fx}, {fz})"));
                 }
                 b.explore(ctl)?;
                 b.wait_while(ctl, 600, 2000, self.config.min_hp, |c| {
@@ -385,14 +481,14 @@ impl DragonRunTask {
             }
             DragonPhase::G6FarmBlazeRods => {
                 b.configure_nether(ctl)?;
-                if let Ok(spawners) = ctl.find_block("spawner", 64) {
-                    if let Some(&sp) = spawners.first() {
-                        let _ = b.goto_xyz(ctl, sp);
-                        let _ = b.wait_while(ctl, 180, 1000, self.config.min_hp, |c| {
-                            let s = c.state()?;
-                            Ok(s.block_pos.manhattan(sp) <= 8)
-                        });
-                    }
+                if let Ok(spawners) = ctl.find_block("spawner", 64)
+                    && let Some(&sp) = spawners.first()
+                {
+                    let _ = b.goto_xyz(ctl, sp);
+                    let _ = b.wait_while(ctl, 180, 1000, self.config.min_hp, |c| {
+                        let s = c.state()?;
+                        Ok(s.block_pos.manhattan(sp) <= 8)
+                    });
                 }
                 for _ in 0..20 {
                     let (slots, _, _) = ctl.inventory()?;
@@ -403,7 +499,9 @@ impl DragonRunTask {
                     let _ = ctl.collect(12);
                     std::thread::sleep(Duration::from_secs(2));
                 }
-                Err(CtlError("G6 did not reach 7 blaze_rod within loop budget".into()))
+                Err(CtlError(
+                    "G6 did not reach 7 blaze_rod within loop budget".into(),
+                ))
             }
             DragonPhase::G7GatherEnderPearls => {
                 for _ in 0..25 {
@@ -415,7 +513,9 @@ impl DragonRunTask {
                     let _ = ctl.collect(12);
                     std::thread::sleep(Duration::from_secs(2));
                 }
-                Err(CtlError("G7 did not reach 14 ender_pearl within loop budget".into()))
+                Err(CtlError(
+                    "G7 did not reach 14 ender_pearl within loop budget".into(),
+                ))
             }
             DragonPhase::G8CraftEyesOfEnder => {
                 let st = ctl.state()?;
@@ -429,16 +529,16 @@ impl DragonRunTask {
             }
             DragonPhase::G9FindAndOpenEndPortal => {
                 b.configure_survival(ctl, false)?;
-                if self.config.allow_cheat_locate {
-                    if let Some((sx, _, sz)) = locate_structure(ctl, "minecraft:stronghold")? {
-                        b.goto_xz(ctl, sx, sz)?;
-                        b.wait_while(ctl, 900, 1500, self.config.min_hp, |c| {
-                            let s = c.state()?;
-                            let dx = (s.block_pos.x - sx).abs();
-                            let dz = (s.block_pos.z - sz).abs();
-                            Ok(dx <= 24 && dz <= 24)
-                        })?;
-                    }
+                if self.config.allow_cheat_locate
+                    && let Some((sx, _, sz)) = locate_structure(ctl, "minecraft:stronghold")?
+                {
+                    b.goto_xz(ctl, sx, sz)?;
+                    b.wait_while(ctl, 900, 1500, self.config.min_hp, |c| {
+                        let s = c.state()?;
+                        let dx = (s.block_pos.x - sx).abs();
+                        let dz = (s.block_pos.z - sz).abs();
+                        Ok(dx <= 24 && dz <= 24)
+                    })?;
                 }
                 b.goto_block(ctl, "end_portal_frame")?;
                 b.wait_while(ctl, 300, 1500, self.config.min_hp, |c| {
@@ -460,18 +560,22 @@ impl DragonRunTask {
                 let mut crystals = 0;
                 if let Some(arr) = ents.get("entities").and_then(|x| x.as_array()) {
                     for e in arr {
-                        let kind = e.get("type").or_else(|| e.get("kind")).and_then(|x| x.as_str()).unwrap_or("");
+                        let kind = e
+                            .get("type")
+                            .or_else(|| e.get("kind"))
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("");
                         if kind.contains("end_crystal") {
                             crystals += 1;
-                            if let Some(pos) = e.get("pos").and_then(|x| x.as_array()) {
-                                if pos.len() >= 3 {
-                                    let cx = pos[0].as_f64().unwrap_or(0.0);
-                                    let cy = pos[1].as_f64().unwrap_or(80.0);
-                                    let cz = pos[2].as_f64().unwrap_or(0.0);
-                                    let _ = ctl.select("bow");
-                                    let _ = ctl.look_at(cx, cy + 0.5, cz);
-                                    let _ = ctl.use_item();
-                                }
+                            if let Some(pos) = e.get("pos").and_then(|x| x.as_array())
+                                && pos.len() >= 3
+                            {
+                                let cx = pos[0].as_f64().unwrap_or(0.0);
+                                let cy = pos[1].as_f64().unwrap_or(80.0);
+                                let cz = pos[2].as_f64().unwrap_or(0.0);
+                                let _ = ctl.select("bow");
+                                let _ = ctl.look_at(cx, cy + 0.5, cz);
+                                let _ = ctl.use_item();
                             }
                         }
                     }
@@ -502,9 +606,11 @@ impl DragonRunTask {
                         let _ = b.goto_block(ctl, "end_portal");
                         return Ok("G11 Ender Dragon defeated! Moving to Exit Portal.".into());
                     };
-                    let id_str = d
-                        .get("id")
-                        .and_then(|x| x.as_i64().map(|n| n.to_string()).or_else(|| x.as_str().map(str::to_string)));
+                    let id_str = d.get("id").and_then(|x| {
+                        x.as_i64()
+                            .map(|n| n.to_string())
+                            .or_else(|| x.as_str().map(str::to_string))
+                    });
                     if let Some(id) = id_str.as_deref() {
                         let _ = ctl.attack(Some(id));
                     } else {

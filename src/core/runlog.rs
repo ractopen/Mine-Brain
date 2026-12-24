@@ -55,37 +55,46 @@ pub fn record_event(ctl: &dyn CtlClient, event: &str, detail: impl Into<String>)
     let _ = record_event_to(&path, ctl, event, detail.into());
 }
 
-pub fn record_event_to(path: &Path, ctl: &dyn CtlClient, event: &str, detail: String) -> std::io::Result<()> {
+pub fn record_event_to(
+    path: &Path,
+    ctl: &dyn CtlClient,
+    event: &str,
+    detail: String,
+) -> std::io::Result<()> {
     let st = ctl.state().ok();
     let mut nearby_mobs = Vec::new();
-    if let Ok(ents) = ctl.entities(18) {
-        if let Some(arr) = ents.get("entities").and_then(|x| x.as_array()) {
-            for e in arr {
-                if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
-                    continue;
-                }
-                let dist = e.get("distance").and_then(|x| x.as_f64()).unwrap_or(999.0);
-                if dist > 16.0 {
-                    continue;
-                }
-                let mob = e
-                    .get("type")
-                    .and_then(|x| x.as_str())
-                    .map(strip_mc_prefix)
-                    .unwrap_or("unknown")
-                    .to_string();
-                let health = e.get("health").and_then(|x| x.as_f64());
-                let hurt_time = e.get("hurt_time").and_then(|x| x.as_i64());
-                nearby_mobs.push(MobSnapshot {
-                    mob,
-                    distance: (dist * 10.0).round() / 10.0,
-                    health,
-                    hurt_time,
-                });
+    if let Ok(ents) = ctl.entities(18)
+        && let Some(arr) = ents.get("entities").and_then(|x| x.as_array())
+    {
+        for e in arr {
+            if e.get("kind").and_then(|x| x.as_str()) != Some("mob") {
+                continue;
             }
-            nearby_mobs.sort_by(|a, b| a.distance.partial_cmp(&b.distance).unwrap_or(std::cmp::Ordering::Equal));
-            nearby_mobs.truncate(8);
+            let dist = e.get("distance").and_then(|x| x.as_f64()).unwrap_or(999.0);
+            if dist > 16.0 {
+                continue;
+            }
+            let mob = e
+                .get("type")
+                .and_then(|x| x.as_str())
+                .map(strip_mc_prefix)
+                .unwrap_or("unknown")
+                .to_string();
+            let health = e.get("health").and_then(|x| x.as_f64());
+            let hurt_time = e.get("hurt_time").and_then(|x| x.as_i64());
+            nearby_mobs.push(MobSnapshot {
+                mob,
+                distance: (dist * 10.0).round() / 10.0,
+                health,
+                hurt_time,
+            });
         }
+        nearby_mobs.sort_by(|a, b| {
+            a.distance
+                .partial_cmp(&b.distance)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        nearby_mobs.truncate(8);
     }
 
     let mut key_items = Vec::new();
@@ -100,9 +109,19 @@ pub fn record_event_to(path: &Path, ctl: &dyn CtlClient, event: &str, detail: St
                 || k.ends_with("_sword")
                 || matches!(
                     k.as_str(),
-                    "cobblestone" | "coal" | "raw_iron" | "iron_ingot" | "diamond"
-                        | "obsidian" | "blaze_rod" | "ender_pearl" | "ender_eye"
-                        | "water_bucket" | "shield" | "crafting_table" | "furnace"
+                    "cobblestone"
+                        | "coal"
+                        | "raw_iron"
+                        | "iron_ingot"
+                        | "diamond"
+                        | "obsidian"
+                        | "blaze_rod"
+                        | "ender_pearl"
+                        | "ender_eye"
+                        | "water_bucket"
+                        | "shield"
+                        | "crafting_table"
+                        | "furnace"
                 )
             {
                 key_items.push((k, v));
@@ -115,7 +134,9 @@ pub fn record_event_to(path: &Path, ctl: &dyn CtlClient, event: &str, detail: St
         event: event.to_string(),
         detail,
         dim: st.as_ref().map(|s| s.dimension.clone()),
-        pos: st.as_ref().map(|s| [s.block_pos.x, s.block_pos.y, s.block_pos.z]),
+        pos: st
+            .as_ref()
+            .map(|s| [s.block_pos.x, s.block_pos.y, s.block_pos.z]),
         hp: st.as_ref().map(|s| (s.health * 10.0).round() / 10.0),
         food: st.as_ref().map(|s| s.food),
         held: st.as_ref().and_then(|s| s.held.clone()),
@@ -146,7 +167,10 @@ pub fn tail_formatted(path: &Path, limit: usize) -> Vec<String> {
                 .pos
                 .map(|p| format!("({},{},{})", p[0], p[1], p[2]))
                 .unwrap_or_else(|| "(?)".into());
-            let hp = ev.hp.map(|h| format!("{h:.1}")).unwrap_or_else(|| "?".into());
+            let hp = ev
+                .hp
+                .map(|h| format!("{h:.1}"))
+                .unwrap_or_else(|| "?".into());
             let food = ev.food.map(|f| f.to_string()).unwrap_or_else(|| "?".into());
             let mobs = if ev.nearby_mobs.is_empty() {
                 "none".into()

@@ -135,15 +135,33 @@ pub enum ActionStep {
     },
 }
 
-fn default_timeout() -> u64 { 360 }
-fn default_surface_y() -> i32 { 63 }
-fn default_one() -> usize { 1 }
-fn default_one_i32() -> i32 { 1 }
-fn default_risk() -> String { "high".into() }
-fn default_chest_label() -> String { "base".into() }
-fn default_smelt_wait() -> u64 { 45 }
-fn default_attempts() -> usize { 15 }
-fn default_collect_radius() -> i32 { 10 }
+fn default_timeout() -> u64 {
+    360
+}
+fn default_surface_y() -> i32 {
+    63
+}
+fn default_one() -> usize {
+    1
+}
+fn default_one_i32() -> i32 {
+    1
+}
+fn default_risk() -> String {
+    "high".into()
+}
+fn default_chest_label() -> String {
+    "base".into()
+}
+fn default_smelt_wait() -> u64 {
+    45
+}
+fn default_attempts() -> usize {
+    15
+}
+fn default_collect_radius() -> i32 {
+    10
+}
 
 /// Discover the `tasks/` directory (relative to current dir, exe dir, or build-time manifest dir).
 pub fn find_tasks_dir() -> PathBuf {
@@ -165,7 +183,9 @@ pub fn find_tasks_dir() -> PathBuf {
 
 /// List all `.json` task specs sorted by filename.
 pub fn list_json_tasks(dir: &Path) -> Vec<TaskSpec> {
-    let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut paths: Vec<PathBuf> = rd
         .filter_map(|e| e.ok())
         .map(|e| e.path())
@@ -186,9 +206,18 @@ pub fn load_task_spec(dir: &Path, query: &str) -> CtlResult<TaskSpec> {
     tasks
         .iter()
         .find(|t| t.id == clean)
-        .or_else(|| tasks.iter().find(|t| t.id.starts_with(clean) || t.id.contains(clean)))
+        .or_else(|| {
+            tasks
+                .iter()
+                .find(|t| t.id.starts_with(clean) || t.id.contains(clean))
+        })
         .cloned()
-        .ok_or_else(|| CtlError(format!("JSON task '{query}' not found in {}", dir.display())))
+        .ok_or_else(|| {
+            CtlError(format!(
+                "JSON task '{query}' not found in {}",
+                dir.display()
+            ))
+        })
 }
 
 pub struct TaskEngine {
@@ -286,8 +315,16 @@ impl TaskEngine {
 
     pub fn run_step(&self, ctl: &dyn CtlClient, step: &Step) -> CtlResult<()> {
         match step {
-            Step::Branch { cond, then, otherwise } => {
-                let branch = if self.eval_condition(ctl, cond)? { then } else { otherwise };
+            Step::Branch {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let branch = if self.eval_condition(ctl, cond)? {
+                    then
+                } else {
+                    otherwise
+                };
                 for s in branch {
                     self.run_step(ctl, s)?;
                 }
@@ -329,9 +366,10 @@ impl TaskEngine {
                 let sent = self.baritone.surface(ctl)?;
                 println!("[TaskEngine] Surfacing (y >= {min_y}): {sent}");
                 record_event(ctl, "surface_start", format!("min_y={min_y}"));
-                self.baritone.wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
-                    Ok(c.state()?.block_pos.y >= *min_y)
-                })
+                self.baritone
+                    .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
+                        Ok(c.state()?.block_pos.y >= *min_y)
+                    })
             }
             ActionStep::Bmine {
                 target_count,
@@ -342,16 +380,19 @@ impl TaskEngine {
                 let soft_only = blocks.iter().all(|blk| {
                     blk.ends_with("_log")
                         || blk.ends_with("_leaves")
-                        || matches!(blk.as_str(), "dirt" | "grass_block" | "sand" | "gravel" | "clay")
+                        || matches!(
+                            blk.as_str(),
+                            "dirt" | "grass_block" | "sand" | "gravel" | "clay"
+                        )
                 });
                 let _ = organize_inventory(ctl);
                 // Enforce hardline Minecraft harvest-tier rules from rules/minecraft_26_3.json BEFORE starting Baritone!
-                if let Ok(rules) = crate::brain::GameRules::load_default() {
-                    if let Ok((slots, _, _)) = ctl.inventory() {
-                        for blk in blocks {
-                            if let Err(reason) = rules.check_can_harvest(blk, &slots) {
-                                return Err(CtlError(reason));
-                            }
+                if let Ok(rules) = crate::brain::GameRules::load_default()
+                    && let Ok((slots, _, _)) = ctl.inventory()
+                {
+                    for blk in blocks {
+                        if let Err(reason) = rules.check_can_harvest(blk, &slots) {
+                            return Err(CtlError(reason));
                         }
                     }
                 }
@@ -374,30 +415,48 @@ impl TaskEngine {
                 // For probabilistic drops (e.g., flint from gravel), don't cap Baritone's block count at target+4;
                 // let wait_while stop Baritone the instant inventory reaches target_count.
                 let probabilistic = count_items.iter().any(|it| it == "flint");
-                let baritone_qty = if probabilistic { None } else { Some(*target_count + 4) };
+                let baritone_qty = if probabilistic {
+                    None
+                } else {
+                    Some(*target_count + 4)
+                };
                 let sent = self.baritone.mine(ctl, baritone_qty, &blk_refs)?;
-                println!("[TaskEngine] {sent} (target {:?} >= {target_count})", count_items);
-                record_event(ctl, "bmine_start", format!("{sent} (target {count_items:?} >= {target_count})"));
-                let res = self.baritone.wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
-                    let (slots, _, _) = c.inventory()?;
-                    let sum: i32 = slots
-                        .iter()
-                        .filter(|s| count_items.iter().any(|it| strip_mc_prefix(it) == s.item))
-                        .map(|s| s.count)
-                        .sum();
-                    Ok(sum >= *target_count)
-                });
+                println!(
+                    "[TaskEngine] {sent} (target {:?} >= {target_count})",
+                    count_items
+                );
+                record_event(
+                    ctl,
+                    "bmine_start",
+                    format!("{sent} (target {count_items:?} >= {target_count})"),
+                );
+                let res = self
+                    .baritone
+                    .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
+                        let (slots, _, _) = c.inventory()?;
+                        let sum: i32 = slots
+                            .iter()
+                            .filter(|s| count_items.iter().any(|it| strip_mc_prefix(it) == s.item))
+                            .map(|s| s.count)
+                            .sum();
+                        Ok(sum >= *target_count)
+                    });
                 let _ = ctl.collect(8);
                 let _ = organize_inventory(ctl);
                 res
             }
             ActionStep::Bgoto { x, y, z, timeout_s } => {
-                let pos = BlockPos { x: *x, y: *y, z: *z };
+                let pos = BlockPos {
+                    x: *x,
+                    y: *y,
+                    z: *z,
+                };
                 let sent = self.baritone.goto_xyz(ctl, pos)?;
                 println!("[TaskEngine] {sent}");
-                self.baritone.wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
-                    Ok(c.state()?.block_pos.manhattan(pos) <= 4)
-                })
+                self.baritone
+                    .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
+                        Ok(c.state()?.block_pos.manhattan(pos) <= 4)
+                    })
             }
             ActionStep::Craft { recipe, repeat } => {
                 for _ in 0..(*repeat) {
@@ -447,7 +506,11 @@ impl TaskEngine {
                 }
                 Ok(())
             }
-            ActionStep::LocateAndGoto { kind, target, timeout_s } => {
+            ActionStep::LocateAndGoto {
+                kind,
+                target,
+                timeout_s,
+            } => {
                 let coords = if kind == "biome" {
                     let reply = ctl.command(&format!("locate biome {target}"))?;
                     crate::baritone::parse_locate_coords(&reply.to_string())
@@ -455,13 +518,16 @@ impl TaskEngine {
                     locate_structure(ctl, target)?
                 };
                 if let Some((x, _, z)) = coords {
-                    println!("[TaskEngine] Located {target} at ({x}, {z}); routing via Baritone...");
+                    println!(
+                        "[TaskEngine] Located {target} at ({x}, {z}); routing via Baritone..."
+                    );
                     record_event(ctl, "locate_hit", format!("{target} -> ({x}, {z})"));
                     self.baritone.goto_xz(ctl, x, z)?;
-                    self.baritone.wait_while(ctl, *timeout_s, 1500, self.min_hp, |c| {
-                        let s = c.state()?;
-                        Ok((s.block_pos.x - x).abs() <= 24 && (s.block_pos.z - z).abs() <= 24)
-                    })?;
+                    self.baritone
+                        .wait_while(ctl, *timeout_s, 1500, self.min_hp, |c| {
+                            let s = c.state()?;
+                            Ok((s.block_pos.x - x).abs() <= 24 && (s.block_pos.z - z).abs() <= 24)
+                        })?;
                 }
                 Ok(())
             }
@@ -481,7 +547,8 @@ impl TaskEngine {
                 Ok(())
             }
             ActionStep::WithdrawItem { item, count } => {
-                let got = crate::storage::withdraw_item_from_chests(ctl, "DragonRun", item, *count)?;
+                let got =
+                    crate::storage::withdraw_item_from_chests(ctl, "DragonRun", item, *count)?;
                 println!("[TaskEngine] Withdrew {got}x {item} from tracked chest");
                 Ok(())
             }
@@ -495,12 +562,15 @@ impl TaskEngine {
 
     /// Execute a single `TaskSpec` (skipping automatically if `skip_if` is already satisfied).
     pub fn run_task(&self, ctl: &dyn CtlClient, spec: &TaskSpec) -> CtlResult<bool> {
-        if let Some(skip) = &spec.skip_if {
-            if self.eval_condition(ctl, skip)? {
-                println!("[TaskEngine] Skipping {} ({}) — already satisfied.", spec.id, spec.name);
-                record_event(ctl, "task_skip", format!("{} ({})", spec.id, spec.name));
-                return Ok(false);
-            }
+        if let Some(skip) = &spec.skip_if
+            && self.eval_condition(ctl, skip)?
+        {
+            println!(
+                "[TaskEngine] Skipping {} ({}) — already satisfied.",
+                spec.id, spec.name
+            );
+            record_event(ctl, "task_skip", format!("{} ({})", spec.id, spec.name));
+            return Ok(false);
         }
         println!("[TaskEngine] Running {} — {}", spec.id, spec.name);
         record_event(ctl, "task_start", format!("{} — {}", spec.id, spec.name));
@@ -514,7 +584,12 @@ impl TaskEngine {
     }
 
     /// Run a chain of JSON tasks starting at `start_id`, following each task's `next` link.
-    pub fn run_chain(&self, ctl: &dyn CtlClient, dir: &Path, start_id: &str) -> CtlResult<Vec<String>> {
+    pub fn run_chain(
+        &self,
+        ctl: &dyn CtlClient,
+        dir: &Path,
+        start_id: &str,
+    ) -> CtlResult<Vec<String>> {
         let mut completed = Vec::new();
         let mut cur = Some(start_id.to_string());
         let mut guard = 0;

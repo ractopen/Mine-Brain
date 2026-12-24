@@ -4,20 +4,40 @@ use crate::memory::WorldMemory;
 use crate::types::{InventorySlot, Preset, effective_durability, strip_mc_prefix};
 
 pub const PICKAXES: &[&str] = &[
-    "netherite_pickaxe", "diamond_pickaxe", "iron_pickaxe", "copper_pickaxe",
-    "stone_pickaxe", "golden_pickaxe", "wooden_pickaxe",
+    "netherite_pickaxe",
+    "diamond_pickaxe",
+    "iron_pickaxe",
+    "copper_pickaxe",
+    "stone_pickaxe",
+    "golden_pickaxe",
+    "wooden_pickaxe",
 ];
 pub const AXES: &[&str] = &[
-    "netherite_axe", "diamond_axe", "iron_axe", "copper_axe",
-    "stone_axe", "golden_axe", "wooden_axe",
+    "netherite_axe",
+    "diamond_axe",
+    "iron_axe",
+    "copper_axe",
+    "stone_axe",
+    "golden_axe",
+    "wooden_axe",
 ];
 pub const SHOVELS: &[&str] = &[
-    "netherite_shovel", "diamond_shovel", "iron_shovel", "copper_shovel",
-    "stone_shovel", "golden_shovel", "wooden_shovel",
+    "netherite_shovel",
+    "diamond_shovel",
+    "iron_shovel",
+    "copper_shovel",
+    "stone_shovel",
+    "golden_shovel",
+    "wooden_shovel",
 ];
 pub const SWORDS: &[&str] = &[
-    "netherite_sword", "diamond_sword", "iron_sword", "copper_sword",
-    "stone_sword", "golden_sword", "wooden_sword",
+    "netherite_sword",
+    "diamond_sword",
+    "iron_sword",
+    "copper_sword",
+    "stone_sword",
+    "golden_sword",
+    "wooden_sword",
 ];
 
 pub fn tiers_for(tool_type: &str) -> &'static [&'static str] {
@@ -31,11 +51,17 @@ pub fn tiers_for(tool_type: &str) -> &'static [&'static str] {
 }
 
 /// Pick the best healthy tool in hotbar (0..8) for `tool_type`, factoring in tier, efficiency/fortune, and unbreaking durability.
-pub fn pick_best_tool_in_hotbar<'a>(slots: &'a [InventorySlot], tool_type: &str) -> Option<&'a str> {
+pub fn pick_best_tool_in_hotbar<'a>(
+    slots: &'a [InventorySlot],
+    tool_type: &str,
+) -> Option<&'a str> {
     let tiers = tiers_for(tool_type);
     let mut candidates: Vec<(i32, &InventorySlot)> = Vec::new();
     for (rank, &tier) in tiers.iter().enumerate() {
-        for s in slots.iter().filter(|s| (0..=8).contains(&s.slot) && s.item == tier) {
+        for s in slots
+            .iter()
+            .filter(|s| (0..=8).contains(&s.slot) && s.item == tier)
+        {
             let eff_dur = effective_durability(s).unwrap_or(999);
             let tier_score = ((tiers.len() - rank) as i32) * 100;
             let ench_bonus: i32 = s
@@ -53,7 +79,7 @@ pub fn pick_best_tool_in_hotbar<'a>(slots: &'a [InventorySlot], tool_type: &str)
             candidates.push((tier_score + ench_bonus + health_bonus, s));
         }
     }
-    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.0));
     candidates.first().map(|(_, s)| s.item.as_str())
 }
 
@@ -62,7 +88,10 @@ pub fn tool_will_break_soon(slots: &[InventorySlot], tool_type: &str, threshold:
     let tiers = tiers_for(tool_type);
     let mut best_dur: Option<i32> = None;
     for &tier in tiers {
-        for s in slots.iter().filter(|s| (0..=35).contains(&s.slot) && s.item == tier) {
+        for s in slots
+            .iter()
+            .filter(|s| (0..=35).contains(&s.slot) && s.item == tier)
+        {
             let d = effective_durability(s).unwrap_or(999);
             best_dur = Some(best_dur.map_or(d, |cur| cur.max(d)));
         }
@@ -75,9 +104,23 @@ pub fn tool_type_for_block<'a>(block_name: &str, default_tool: &'a str) -> &'a s
     let clean = strip_mc_prefix(block_name);
     if matches!(
         clean,
-        "dirt" | "grass_block" | "coarse_dirt" | "rooted_dirt" | "podzol" | "mycelium"
-            | "sand" | "red_sand" | "gravel" | "clay" | "soul_sand" | "soul_soil"
-            | "mud" | "muddy_mangrove_roots" | "snow" | "snow_block" | "powder_snow"
+        "dirt"
+            | "grass_block"
+            | "coarse_dirt"
+            | "rooted_dirt"
+            | "podzol"
+            | "mycelium"
+            | "sand"
+            | "red_sand"
+            | "gravel"
+            | "clay"
+            | "soul_sand"
+            | "soul_soil"
+            | "mud"
+            | "muddy_mangrove_roots"
+            | "snow"
+            | "snow_block"
+            | "powder_snow"
     ) {
         "shovel"
     } else if clean.ends_with("_log")
@@ -96,7 +139,13 @@ pub fn tool_type_for_block<'a>(block_name: &str, default_tool: &'a str) -> &'a s
 }
 
 /// Cost-benefit check: should we craft a missing tool or just break with fist/fallback?
-pub fn should_craft_tool(preset: &Preset, memory: &WorldMemory, world_key: &str, tool_type: &str, remaining_blocks: i32) -> bool {
+pub fn should_craft_tool(
+    preset: &Preset,
+    memory: &WorldMemory,
+    world_key: &str,
+    tool_type: &str,
+    remaining_blocks: i32,
+) -> bool {
     if !(preset.auto_craft_tools && preset.auto_inventory) {
         return false;
     }
@@ -108,10 +157,10 @@ pub fn should_craft_tool(preset: &Preset, memory: &WorldMemory, world_key: &str,
             if let Some(w) = memory.worlds.get(world_key) {
                 for blk in &preset.blocks {
                     let key = format!("{}:fist", strip_mc_prefix(blk));
-                    if let Some(st) = w.break_stats.get(&key) {
-                        if st.avg_ticks >= 25.0 || !st.got_drop {
-                            return remaining_blocks >= 2;
-                        }
+                    if let Some(st) = w.break_stats.get(&key)
+                        && (st.avg_ticks >= 25.0 || !st.got_drop)
+                    {
+                        return remaining_blocks >= 2;
                     }
                 }
             }
@@ -122,18 +171,35 @@ pub fn should_craft_tool(preset: &Preset, memory: &WorldMemory, world_key: &str,
 }
 
 pub const FOODS: &[&str] = &[
-    "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken",
-    "cooked_salmon", "cooked_cod", "bread", "baked_potato",
-    "golden_carrot", "apple", "carrot", "melon_slice",
+    "cooked_beef",
+    "cooked_porkchop",
+    "cooked_mutton",
+    "cooked_chicken",
+    "cooked_salmon",
+    "cooked_cod",
+    "bread",
+    "baked_potato",
+    "golden_carrot",
+    "apple",
+    "carrot",
+    "melon_slice",
 ];
 
 /// Return true if any configured food is present in the player's inventory/hotbar.
 pub fn has_food_in_inventory(slots: &[InventorySlot]) -> bool {
-    slots.iter().any(|s| (0..=35).contains(&s.slot) && FOODS.contains(&s.item.as_str()))
+    slots
+        .iter()
+        .any(|s| (0..=35).contains(&s.slot) && FOODS.contains(&s.item.as_str()))
 }
 
 /// Hunger-aware sprint calculator: conserves hunger when food is low and no spare food is carried.
-pub fn should_sprint(food: i32, health: f64, has_food_in_bag: bool, distance: f64, auto_sprint: bool) -> bool {
+pub fn should_sprint(
+    food: i32,
+    health: f64,
+    has_food_in_bag: bool,
+    distance: f64,
+    auto_sprint: bool,
+) -> bool {
     if !auto_sprint || food <= 6 || distance <= 2.0 {
         return false;
     }
@@ -144,7 +210,12 @@ pub fn should_sprint(food: i32, health: f64, has_food_in_bag: bool, distance: f6
 }
 
 /// Hunger-aware sprint-jump calculator: avoids burning last hunger points on jumps.
-pub fn should_sprint_jump(food: i32, health: f64, has_food_in_bag: bool, auto_sprint: bool) -> bool {
+pub fn should_sprint_jump(
+    food: i32,
+    health: f64,
+    has_food_in_bag: bool,
+    auto_sprint: bool,
+) -> bool {
     if !auto_sprint || food <= 7 {
         return false;
     }
@@ -200,7 +271,10 @@ pub fn pick_economical_pickaxe<'a>(
     xray_fast_burn: bool,
 ) -> Option<&'a str> {
     let clean = strip_mc_prefix(block_name);
-    let min_tier: u8 = if matches!(clean, "obsidian" | "crying_obsidian" | "ancient_debris" | "respawn_anchor") {
+    let min_tier: u8 = if matches!(
+        clean,
+        "obsidian" | "crying_obsidian" | "ancient_debris" | "respawn_anchor"
+    ) {
         4 // diamond+
     } else if clean.contains("diamond_ore")
         || clean.contains("gold_ore")
@@ -208,14 +282,20 @@ pub fn pick_economical_pickaxe<'a>(
         || clean.contains("redstone_ore")
     {
         3 // iron+
-    } else if clean.contains("iron_ore") || clean.contains("copper_ore") || clean.contains("lapis_ore") {
+    } else if clean.contains("iron_ore")
+        || clean.contains("copper_ore")
+        || clean.contains("lapis_ore")
+    {
         2 // stone+
     } else {
         1 // wooden+
     };
 
     let mut best: Option<(f64, &'a str)> = None;
-    for s in slots.iter().filter(|s| (0..=8).contains(&s.slot) && PICKAXES.contains(&s.item.as_str())) {
+    for s in slots
+        .iter()
+        .filter(|s| (0..=8).contains(&s.slot) && PICKAXES.contains(&s.item.as_str()))
+    {
         let (tier, speed): (u8, f64) = match s.item.as_str() {
             "netherite_pickaxe" => (5, 9.0),
             "diamond_pickaxe" => (4, 8.0),
@@ -241,10 +321,18 @@ pub fn pick_economical_pickaxe<'a>(
             .sum();
 
         let scarcity_penalty = if xray_fast_burn {
-            if s.item == "golden_pickaxe" { 10.0 } else { 0.0 }
+            if s.item == "golden_pickaxe" {
+                10.0
+            } else {
+                0.0
+            }
         } else {
             match s.item.as_str() {
-                "diamond_pickaxe" | "netherite_pickaxe" if min_tier < 4 && dur <= 120 && spare_diamonds < 3 => 6.0,
+                "diamond_pickaxe" | "netherite_pickaxe"
+                    if min_tier < 4 && dur <= 120 && spare_diamonds < 3 =>
+                {
+                    6.0
+                }
                 "iron_pickaxe" if min_tier < 3 && dur <= 40 && spare_iron < 3 => 3.5,
                 "golden_pickaxe" => 10.0,
                 _ => 0.0,
@@ -252,11 +340,12 @@ pub fn pick_economical_pickaxe<'a>(
         };
 
         let score = speed + ench_speed - scarcity_penalty;
-        if best.map_or(true, |(bs, _)| score > bs) {
+        if best.is_none_or(|(bs, _)| score > bs) {
             best = Some((score, s.item.as_str()));
         }
     }
-    best.map(|(_, name)| name).or_else(|| pick_best_tool_in_hotbar(slots, "pickaxe"))
+    best.map(|(_, name)| name)
+        .or_else(|| pick_best_tool_in_hotbar(slots, "pickaxe"))
 }
 
 /// Return true if upgrading/crafting an iron tool is estimated faster than finishing with `current_tool`.
@@ -277,6 +366,7 @@ pub fn should_upgrade_to_iron(
     }
     let upgrade_cost_s: u64 = if iron_ingots >= 3 { 5 } else { 35 };
     let eta_cur = estimate_task_seconds(remaining_blocks, 8.0, mode, Some(cur), sprint);
-    let eta_iron = estimate_task_seconds(remaining_blocks, 8.0, mode, Some("iron_pickaxe"), sprint) + upgrade_cost_s;
+    let eta_iron = estimate_task_seconds(remaining_blocks, 8.0, mode, Some("iron_pickaxe"), sprint)
+        + upgrade_cost_s;
     eta_iron < eta_cur
 }
