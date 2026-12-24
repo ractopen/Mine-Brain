@@ -21,6 +21,7 @@ pub fn looking_at<C: CtlClient + ?Sized>(c: &C) -> CtlResult<Option<(BlockPos, S
     let name = b
         .get("block")
         .and_then(|x| x.as_str())
+        .or_else(|| b.get("state").and_then(|x| x.as_str()))
         .unwrap_or("")
         .split('[')
         .next()

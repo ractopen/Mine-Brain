@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-010
+- Current Next Task: TASK-011
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -72,7 +72,7 @@ Verify: cargo test -p mb-ai.
 Goal: Split src/actions/{baritone.rs, craft.rs, dragon_run.rs, inventory.rs, storage.rs, tasks.rs, tools.rs} into clean < 350 line modules (note baritone.rs is 756 lines — split into path_bridge.rs, mining.rs, recovery.rs).
 Actions: Build crates/mb-cli with subcommands: status, goap, dragon-plan, dragon-run, log, bench, deaths, mcp, plus --backend socket|cli|mcp.
 Verify: cargo build -p mb-cli && cargo test -p mb-cli.
-[ ] TASK-010: Delete Python Monolith (bin/horizon-mine*) & pyproject.toml
+[x] TASK-010: Delete Python Monolith (bin/horizon-mine*) & pyproject.toml
 Goal: Make the repository 100% pure Rust (zero split-brain Python/Rust duplication).
 Actions:
 Port any remaining test assertions from tests/test_horizon_mine.py into Rust integration tests under crates/mb-ai/tests/.
