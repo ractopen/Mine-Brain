@@ -1,6 +1,7 @@
 //! Inventory Mind & Clutter Pruning: keeps >= 6 free slots and throws excess junk cleanly
 //! (into nearby lava if available, or arc-thrown away without triggering re-pickup).
 
+use super::horizon_planner::record_trash_drop;
 use crate::ctl::{CtlClient, CtlResult};
 use crate::types::InventorySlot;
 use std::collections::HashSet;
@@ -112,8 +113,35 @@ fn aim_for_clean_throw(ctl: &dyn CtlClient) -> bool {
     false
 }
 
+/// Fast check returning `(free_slots, has_droppable_trash)` for wait-window planning.
+pub fn inventory_clutter_status(ctl: &dyn CtlClient) -> (usize, bool) {
+    let Ok((slots, armor, _)) = ctl.inventory() else {
+        return (12, false);
+    };
+    let occupied = slots
+        .iter()
+        .filter(|s| (0..=35).contains(&s.slot) && s.count > 0)
+        .count();
+    let free = 36usize.saturating_sub(occupied);
+    let has_trash = !choose_trash_slots(&slots, &armor).is_empty();
+    (free, has_trash)
+}
+
+fn count_item_total(ctl: &dyn CtlClient, item: &str) -> i32 {
+    ctl.inventory()
+        .map(|(slots, _, _)| {
+            slots
+                .iter()
+                .filter(|s| (0..=35).contains(&s.slot) && s.item == item)
+                .map(|s| s.count)
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
 /// Prune excess cobble/deepslate/mining clutter/obsolete tools whenever fewer than `min_free`
-/// inventory slots remain empty. Throws stacks cleanly into lava or away to prevent re-pickup.
+/// inventory slots remain empty. Throws stacks into lava or arcs away, steps back, records a
+/// 90s trash-avoid zone, and verifies the item was NOT re-picked up.
 pub fn prune_inventory_clutter(ctl: &dyn CtlClient, min_free: usize) -> CtlResult<usize> {
     let (slots, armor, _) = ctl.inventory()?;
     let occupied = slots
@@ -138,7 +166,9 @@ pub fn prune_inventory_clutter(ctl: &dyn CtlClient, min_free: usize) -> CtlResul
     }
     let into_lava = aim_for_clean_throw(ctl);
     let mut dropped = 0usize;
+    let mut dropped_names: Vec<(String, i32)> = Vec::new();
     for (slot, name) in trash.into_iter().take(12) {
+        let before = count_item_total(ctl, &name);
         if (0..=8).contains(&slot) {
             let sel = (slot + 1).to_string();
             let _ = ctl.select(&sel);
@@ -156,7 +186,28 @@ pub fn prune_inventory_clutter(ctl: &dyn CtlClient, min_free: usize) -> CtlResul
         }
         if ctl.run_raw(&["drop", "all"]).is_ok() {
             dropped += 1;
+            dropped_names.push((name.clone(), before));
             println!("[Inventory] Pruned {name} (slot {slot}, lava={into_lava})");
+        }
+    }
+    if dropped > 0 && !into_lava {
+        // Step back out of pickup radius + record 90s trash zone so `safe_collect` never vacuums it back!
+        if let Ok(st) = ctl.state() {
+            record_trash_drop(st.block_pos);
+            let _ = ctl.run_raw(&["move", "back", "0.45"]);
+            std::thread::sleep(Duration::from_millis(260));
+            // Anti-repickup verification: if a dropped item bounced off a wall back into inventory, turn 90 deg and re-throw.
+            for (name, before) in dropped_names {
+                if count_item_total(ctl, &name) >= before {
+                    let alt_yaw = ((st.yaw + 90.0) % 360.0).to_string();
+                    let _ = ctl.run_raw(&["look", &alt_yaw, "-22"]);
+                    if ctl.select(&name).is_ok() {
+                        let _ = ctl.run_raw(&["drop", "all"]);
+                        let _ = ctl.run_raw(&["move", "back", "0.4"]);
+                        println!("[Inventory] Anti-repickup re-throw for bounced {name}");
+                    }
+                }
+            }
         }
     }
     Ok(dropped)

@@ -20,6 +20,7 @@ mod horizon_native_mine;
 mod horizon_native_safety;
 pub mod horizon_path;
 mod horizon_path_ops;
+pub mod horizon_planner;
 pub mod horizon_portal;
 mod horizon_portal_build;
 pub mod inventory;

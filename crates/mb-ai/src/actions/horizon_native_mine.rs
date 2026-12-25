@@ -3,6 +3,7 @@
 use super::horizon_native::{
     SafetyClock, ToolCache, count_items_in_inv, is_air_like, is_safe_voxel_break,
 };
+use super::horizon_planner::{safe_collect, verify_drop_collected};
 use crate::baritone::has_any_pickaxe;
 use crate::ctl::{CtlClient, CtlResult};
 use crate::types::{BlockPos, strip_mc_prefix};
@@ -282,17 +283,7 @@ pub fn native_mine_nearby_vein(
     min_hp: f64,
 ) -> CtlResult<(bool, i32)> {
     let st = ctl.state()?;
-    let min_b = BlockPos {
-        x: st.block_pos.x - 5,
-        y: st.block_pos.y - 2,
-        z: st.block_pos.z - 5,
-    };
-    let max_b = BlockPos {
-        x: st.block_pos.x + 5,
-        y: st.block_pos.y + 4,
-        z: st.block_pos.z + 5,
-    };
-    let mut world = ctl.blocks_box(min_b, max_b)?;
+    let mut world = super::horizon_portal_build::box_around(ctl, st.block_pos, 5, 4)?;
     let mut targets: Vec<(f64, BlockPos, String)> = world
         .iter()
         .filter(|(p, b)| {
@@ -315,8 +306,10 @@ pub fn native_mine_nearby_vein(
     let mut tools = ToolCache::sync(ctl);
     let mut safety = SafetyClock::new(1500);
     let mut cur_pos = st.block_pos;
-    let mut have = count_items_in_inv(ctl, count_items)?;
+    let before_have = count_items_in_inv(ctl, count_items)?;
+    let mut have = before_have;
     let mut mined = 0i32;
+    let mut last_mined: Option<BlockPos> = None;
 
     for (_, pos, blk) in targets {
         if have >= target_count {
@@ -341,10 +334,14 @@ pub fn native_mine_nearby_vein(
             world.remove(&pos);
             have += 1;
             mined += 1;
+            last_mined = Some(pos);
         }
     }
-    if mined > 0 {
-        let _ = ctl.collect(8);
+    if let Some(last_pos) = last_mined {
+        // Verify the broken ore actually landed in inventory (walks onto drop without vacuuming trash).
+        safe_collect(ctl, last_pos, 8);
+        let final_have = verify_drop_collected(ctl, last_pos, count_items, before_have)?;
+        return Ok((final_have >= target_count, mined));
     }
     Ok((count_items_in_inv(ctl, count_items)? >= target_count, mined))
 }

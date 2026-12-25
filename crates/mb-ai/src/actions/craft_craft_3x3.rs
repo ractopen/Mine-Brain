@@ -225,53 +225,10 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
     ))
 }
 
-/// Opportunistic multitasking while a furnace smelts: chop nearby logs (if short on wood on surface)
-/// or mine nearby coal/iron veins within 8 blocks, then return to `fpos` before `deadline`.
+/// Wait-time utility planner while a furnace smelts (delegates to `horizon_planner`).
 fn opportunistic_work_near_furnace(ctl: &dyn CtlClient, fpos: crate::types::BlockPos, wait_s: u64) {
-    let start = std::time::Instant::now();
-    let total = Duration::from_secs(wait_s);
-    if wait_s >= 14 {
-        let rem = total.saturating_sub(start.elapsed()).as_secs();
-        let wood_eq = wood_plank_equivalents(ctl);
-        if rem >= 12 && wood_eq < 24 && crate::actions::horizon_native::is_open_sky(ctl, fpos) {
-            let logs = ["oak_log", "birch_log", "spruce_log", "dark_oak_log"]
-                .map(str::to_string)
-                .to_vec();
-            println!("[Smelt] Opportunistic wood chop while furnace cooks...");
-            let _ = crate::actions::horizon_native::native_chop_trees(
-                ctl,
-                6,
-                &logs,
-                &logs,
-                (rem - 6).min(24),
-                8.0,
-            );
-        } else if rem >= 10 {
-            let ores = ["coal_ore", "iron_ore"].map(str::to_string).to_vec();
-            let items = ["coal", "raw_iron"].map(str::to_string).to_vec();
-            let _ = crate::actions::horizon_native::native_mine_nearby_vein(
-                ctl, &ores, &items, 99, 8.0,
-            );
-        }
-        if ctl
-            .state()
-            .map(|s| s.block_pos.dist2(fpos) > 12.0)
-            .unwrap_or(false)
-            && ctl.goto(fpos, 2.5, false, 10).is_err()
-        {
-            let _ = crate::actions::horizon_path::native_navigate_to(ctl, fpos, 2, 12, 8.0);
-        }
-    }
-    // Watchdog sleep: bail immediately if the furnace was broken/displaced or player took damage.
-    while start.elapsed() < total {
-        if ctl.block(fpos).map(|b| b != "furnace").unwrap_or(false) {
-            break;
-        }
-        let step = total
-            .saturating_sub(start.elapsed())
-            .min(Duration::from_secs(2));
-        std::thread::sleep(step);
-    }
+    let needs_wood = wood_plank_equivalents(ctl) < 24;
+    crate::actions::horizon_planner::run_furnace_wait_window(ctl, fpos, wait_s, needs_wood);
 }
 
 /// Load `input_item` into furnace slot `300`, fuel into `301`, multitask opportunistically while smelting,

@@ -6,6 +6,7 @@ use super::horizon_native::{
     native_mine_nearby_vein,
 };
 use super::horizon_path::{is_passable_non_solid, native_navigate_to};
+use super::horizon_planner::{TargetQueue, safe_collect};
 use crate::combat::BLOCK_OFF_ITEMS;
 use crate::ctl::{CtlClient, CtlResult};
 use crate::types::{BlockPos, strip_mc_prefix};
@@ -246,15 +247,21 @@ pub fn native_mine_ore_targets(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(30));
     let mut bad: HashSet<BlockPos> = HashSet::new();
+    let mut queue = TargetQueue::new(25);
     let mut relocates = 0usize;
     let mut safety = SafetyClock::new(1500);
-    let relocate = |cur: BlockPos, rel: &mut usize, bad: &mut HashSet<BlockPos>| -> bool {
+    let relocate = |cur: BlockPos,
+                    rel: &mut usize,
+                    bad: &mut HashSet<BlockPos>,
+                    q: &mut TargetQueue|
+     -> bool {
         if *rel >= 4 {
             return false;
         }
         let (dx, dz) = [(10, 0), (0, 10), (-10, 0), (0, -10)][*rel % 4];
         *rel += 1;
         bad.clear();
+        q.clear();
         let esc = BlockPos {
             x: cur.x + dx,
             y: cur.y,
@@ -270,8 +277,9 @@ pub fn native_mine_ore_targets(
 
     while start.elapsed() < deadline {
         safety.tick(ctl, min_hp, false)?;
+        let cur = ctl.state()?.block_pos;
         if count_items_in_inv(ctl, count_items)? >= target_count {
-            let _ = ctl.collect(8);
+            safe_collect(ctl, cur, 8);
             return Ok(true);
         }
         let (met, _) = native_mine_nearby_vein(ctl, blocks, count_items, target_count, min_hp)?;
@@ -279,27 +287,23 @@ pub fn native_mine_ore_targets(
             return Ok(true);
         }
         let cur = ctl.state()?.block_pos;
-        let mut best: Option<(f64, BlockPos)> = None;
-        for blk in blocks {
-            if let Ok(hits) = ctl.find_block(strip_mc_prefix(blk), 48) {
-                for p in hits {
-                    if !bad.contains(&p)
-                        && p.y >= -58
-                        && best.is_none_or(|(bd, _)| cur.dist2(p) < bd)
-                    {
-                        best = Some((cur.dist2(p), p));
-                    }
+        if queue.is_stale() {
+            let mut cands = Vec::new();
+            for blk in blocks {
+                if let Ok(hits) = ctl.find_block(strip_mc_prefix(blk), 48) {
+                    cands.extend(hits.into_iter().filter(|p| !bad.contains(p) && p.y >= -58));
                 }
             }
+            queue.refill(cur, cands, 16);
         }
-        let Some((_, target)) = best else {
-            if !relocate(cur, &mut relocates, &mut bad) {
+        let Some(target) = queue.pop_valid(&bad) else {
+            if !relocate(cur, &mut relocates, &mut bad, &mut queue) {
                 return Ok(false);
             }
             continue;
         };
         println!(
-            "[Native] Tunneling via mb-pathfinder to {:?} at ({},{},{})",
+            "[Native] Pre-queued route to {:?} at ({},{},{})",
             blocks, target.x, target.y, target.z
         );
         let nav_ok = native_navigate_to(ctl, target, 1, 28, min_hp)?;
@@ -310,7 +314,7 @@ pub fn native_mine_ore_targets(
         }
         if !nav_ok || mined2 == 0 {
             bad.insert(target);
-            if bad.len() >= 5 && !relocate(cur, &mut relocates, &mut bad) {
+            if bad.len() >= 5 && !relocate(cur, &mut relocates, &mut bad, &mut queue) {
                 return Ok(false);
             }
         }
