@@ -25,11 +25,12 @@ pub fn step_recover_loot(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         return Ok(());
     }
     let dpos = BlockPos::from_array(darr);
+    let nav_s = ((bb.snap.state.block_pos.dist(dpos) * 0.75) as u64).clamp(60, 150);
     println!(
         "[Recover] Native sprint recovery to death pos ({},{},{})",
         dpos.x, dpos.y, dpos.z
     );
-    let _ = navigate_step_blocking(ctl, bb, dpos, 3, 90);
+    let _ = navigate_step_blocking(ctl, bb, dpos, 3, nav_s);
     let _ = ctl.collect(12);
     bb.refresh(ctl)?;
     let _ = organize_and_pin(ctl, bb);

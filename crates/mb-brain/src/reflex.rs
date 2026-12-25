@@ -214,16 +214,15 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         if mtype == "creeper" && mdist <= bb.params.creeper_dist {
             close_gui(ctl, bb);
             let _ = ctl.stop();
-            let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);
-            if shielded {
+            if shielded && mdist <= 3.0 {
+                let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);
                 let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                let _ = ctl.run_raw(&["move", "back", "0.9"]);
+                let _ = ctl.run_raw(&["wait", "14"]);
                 let _ = ctl.run_raw(&["mouse", "right", "up"]);
-            } else {
-                let (ax, az) = pick_safe_escape_bearing(bb, mpos);
-                let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
-                let _ = ctl.run_raw(&["move", "forward", "1.2", "--sprint", "--jump"]);
             }
+            let (ax, az) = pick_safe_escape_bearing(bb, mpos);
+            let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
+            let _ = ctl.run_raw(&["move", "forward", "1.1", "--sprint", "--jump"]);
             return Ok(ReflexOutcome::Handled("creeper_reflex"));
         }
         if mtype != "creeper" && shielded && st.health >= 10.0 && mdist <= 14.0 {

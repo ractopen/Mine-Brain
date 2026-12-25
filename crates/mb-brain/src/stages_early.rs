@@ -46,17 +46,19 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
         .map(|s| pickaxe_tier(&s.item))
         .max()
         .unwrap_or(0);
-    if best_pick == 0 {
+    if best_pick < 3 {
         if let Some((dpos, dim)) = bb.run_state.world(bb.world_id()).last_death {
             if dim.contains("overworld")
                 && st
                     .block_pos
                     .dist(mb_protocol::types::BlockPos::from_array(dpos))
-                    <= 160.0
+                    <= 500.0
             {
                 return Stage::RecoverLoot;
             }
         }
+    }
+    if best_pick == 0 {
         return Stage::WoodBootstrap;
     }
     if bb.count("ender_eye") >= 12 {
@@ -117,7 +119,7 @@ pub fn step_early_stage(
             }
             if bb.count_any(STONE_MATS) >= 3 {
                 craft_recipe(ctl, bb, "stone_pickaxe")?;
-            } else {
+            } else if bb.wood_plank_equivalents() >= 3 {
                 craft_recipe(ctl, bb, "wooden_pickaxe")?;
             }
             organize_and_pin(ctl, bb)?;

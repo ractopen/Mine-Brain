@@ -208,6 +208,16 @@ pub fn gather_obsidian(
     let mut bad_lava: HashSet<BlockPos> = HashSet::new();
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
+        if handle_nav_reflex(ctl, bb)? {
+            continue;
+        }
+        if bb.snap.state.is_overworld()
+            && !bb.snap.state.is_daytime()
+            && bb.snap.state.block_pos.y >= 52
+            && bb.has_any_bed()
+        {
+            return Ok(false);
+        }
         if bb.count("obsidian") >= target {
             return Ok(true);
         }
