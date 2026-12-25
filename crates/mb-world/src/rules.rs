@@ -185,9 +185,15 @@ pub fn best_tool_for_block(block: &str, slots: &[InventorySlot]) -> Option<Strin
     let order: &[&str] = match kind {
         "pickaxe" if req >= 4 => &["netherite_pickaxe", "diamond_pickaxe"],
         "pickaxe" if req == 3 => &["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"],
-        "pickaxe" => &[
-            "iron_pickaxe",
+        "pickaxe" if req == 2 => &[
             "stone_pickaxe",
+            "iron_pickaxe",
+            "diamond_pickaxe",
+            "netherite_pickaxe",
+        ],
+        "pickaxe" => &[
+            "stone_pickaxe",
+            "iron_pickaxe",
             "diamond_pickaxe",
             "wooden_pickaxe",
             "netherite_pickaxe",

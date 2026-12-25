@@ -294,11 +294,11 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::DiamondsAndObsidian => {
-            if bb.snap.state.block_pos.y > 10 && bb.count("water_bucket") == 0 {
-                let _ = ensure_water_bucket(ctl, bb);
-            }
             let dia_goal = bb.params.diamond_count;
             if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") < dia_goal {
+                if bb.count("stone_pickaxe") == 0 && bb.count_any(STONE_MATS) >= 3 {
+                    let _ = craft_recipe(ctl, bb, "stone_pickaxe");
+                }
                 let _ = safe_dig_down_to(ctl, bb, -50, 210)?;
                 if bb.count("iron_pickaxe") == 0 && bb.count("iron_ingot") >= 3 {
                     let _ = craft_recipe(ctl, bb, "iron_pickaxe");
