@@ -8,6 +8,7 @@ use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
 use mb_world::astar::{MoveConfig, MoveKind, coarse_next_waypoint, find_path};
 use mb_world::blocks::{is_air_like, is_hazard, is_utility_station};
+use mb_world::rules::can_harvest;
 use std::time::{Duration, Instant};
 
 /// 2-tier navigation: checked straight-lane sprint hops (Overworld) + coarse chunk waypoints +
@@ -271,6 +272,9 @@ pub fn mine_targets_until(
         }
         if bb.count_any(count_items) >= target_count {
             return Ok(true);
+        }
+        if !blocks.iter().any(|b| can_harvest(b, &bb.snap.slots)) {
+            return Ok(false);
         }
         let mut cur = bb.snap.state.block_pos;
         let local: Vec<BlockPos> = bb
