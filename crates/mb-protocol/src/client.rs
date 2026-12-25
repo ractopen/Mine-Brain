@@ -224,37 +224,59 @@ pub trait HorizonClient: Send + Sync {
         Ok(())
     }
 
-    /// Native socket hunt: locate nearest `mob` within `radius`, close distance, and melee attack.
+    /// Native socket hunt: locate nearest reachable `mob`, verify reach + damage/kill (never lies `Ok`!).
     fn hunt(&self, mob: &str, radius: i32) -> CtlResult<Value> {
-        let ents = self.entities(radius)?;
-        let Some(target) = ents
+        let my_y = self.state().map(|s| s.pos.1).unwrap_or(0.0);
+        let mut cands: Vec<_> = self
+            .entities(radius)?
             .into_iter()
             .filter(|e| e.mob_type == mob)
-            .min_by(|a, b| a.distance.total_cmp(&b.distance))
-        else {
+            .collect();
+        cands.sort_by(|a, b| {
+            let a_far_y = (a.pos.1 - my_y).abs() > 4.0;
+            let b_far_y = (b.pos.1 - my_y).abs() > 4.0;
+            a_far_y
+                .cmp(&b_far_y)
+                .then_with(|| a.distance.total_cmp(&b.distance))
+        });
+        let Some(target) = cands.into_iter().next() else {
             return Err(crate::types::CtlError(format!(
                 "no '{mob}' within {radius}m"
             )));
         };
+        let hp0 = target.health;
         let tp = BlockPos::from_f64(target.pos.0, target.pos.1, target.pos.2);
         let _ = self.goto(tp, 2.6, true, 6);
+        let mut dealt = false;
         for _ in 0..5 {
-            let _ = self.attack(&target.id);
-            let alive = self
-                .entities(10)
-                .map(|list| list.iter().any(|e| e.id == target.id))
-                .unwrap_or(false);
-            if !alive {
+            let cur = self
+                .entities(16)
+                .ok()
+                .and_then(|list| list.into_iter().find(|e| e.id == target.id));
+            let Some(m) = cur else {
+                dealt = true;
                 break;
+            };
+            if m.health + 0.1 < hp0 {
+                dealt = true;
             }
-            if let Ok(list) = self.entities(14) {
-                if let Some(m) = list.into_iter().find(|e| e.id == target.id) {
-                    if m.distance > 3.2 {
-                        let mp = BlockPos::from_f64(m.pos.0, m.pos.1, m.pos.2);
-                        let _ = self.goto(mp, 2.4, true, 3);
-                    }
+            if m.distance > 4.2 {
+                let mp = BlockPos::from_f64(m.pos.0, m.pos.1, m.pos.2);
+                if self.goto(mp, 2.4, true, 3).is_err() {
+                    break;
                 }
             }
+            let _ = self.attack(&target.id);
+        }
+        let still_full = self
+            .entities(16)
+            .ok()
+            .and_then(|list| list.into_iter().find(|e| e.id == target.id))
+            .is_some_and(|m| m.health + 0.1 >= hp0);
+        if !dealt && still_full {
+            return Err(crate::types::CtlError(format!(
+                "'{mob}' unreachable or took no damage"
+            )));
         }
         Ok(serde_json::json!({ "ok": true, "mob": mob }))
     }
