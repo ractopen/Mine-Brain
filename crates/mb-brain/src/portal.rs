@@ -243,7 +243,8 @@ pub fn gather_obsidian(
         }
         let lavas = find_fluid_sources(ctl, bb, "lava");
         let mut pour_spot = None;
-        for dry_below in [true, false] {
+        for (dry_below, open_stand) in [(true, true), (true, false), (false, true), (false, false)]
+        {
             for &lp in lavas.iter().filter(|p| !bad_lava.contains(p)).take(120) {
                 if dry_below && is_liquid(bb.world.name_at(lp.offset(0, -1, 0))) {
                     continue;
@@ -255,11 +256,14 @@ pub fn gather_obsidian(
                     let edge = lp.offset(dx, 0, dz);
                     let stand = edge.offset(0, 1, 0);
                     let eb = bb.world.name_at(edge);
-                    if !is_air_like(eb)
-                        && !is_liquid(eb)
-                        && is_air_like(bb.world.name_at(stand))
-                        && is_air_like(bb.world.name_at(stand.offset(0, 1, 0)))
-                    {
+                    let sb = bb.world.name_at(stand);
+                    let hb = bb.world.name_at(stand.offset(0, 1, 0));
+                    let stand_ok = if open_stand {
+                        is_air_like(sb) && is_air_like(hb)
+                    } else {
+                        !is_liquid(sb) && !is_hazard(sb) && !is_liquid(hb) && !is_hazard(hb)
+                    };
+                    if !is_air_like(eb) && !is_liquid(eb) && !is_hazard(eb) && stand_ok {
                         pour_spot = Some((lp, stand));
                         break;
                     }
@@ -273,11 +277,21 @@ pub fn gather_obsidian(
             }
         }
         let Some((lpos, stand)) = pour_spot else {
+            if let Some(far_lava) = ctl
+                .find_block("lava", 96)
+                .ok()
+                .and_then(|v| v.into_iter().find(|p| !bad_lava.contains(p)))
+            {
+                let _ = navigate_step_blocking(ctl, bb, far_lava.offset(0, 2, 0), 6, 40)?;
+                let _ = bb.world.sync_box(ctl, far_lava, 12, 8);
+                continue;
+            }
             if cur.y > -46 {
                 let _ = safe_dig_down_to(ctl, bb, (cur.y - 24).max(-52), 60, false)?;
                 continue;
             }
-            return Err(CtlError("No accessible lava source for obsidian".into()));
+            let _ = navigate_step_blocking(ctl, bb, cur.offset(24, 0, 0), 3, 35)?;
+            continue;
         };
         if !navigate_step_blocking(ctl, bb, stand, 1, 45)? {
             bad_lava.insert(lpos);
