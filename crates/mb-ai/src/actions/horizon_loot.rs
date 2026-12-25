@@ -68,58 +68,61 @@ fn save_cache(c: &LootCache) {
     }
 }
 
-/// Pure, unit-testable loot item filter: only takes genuinely valuable/useful survival items
-/// so natural chests never clog inventory with rotten flesh, seeds, or junk.
+const USEFUL_EXACT: &[&str] = &[
+    "diamond",
+    "emerald",
+    "iron_ingot",
+    "iron_nugget",
+    "gold_ingot",
+    "gold_nugget",
+    "gold_block",
+    "obsidian",
+    "flint_and_steel",
+    "flint",
+    "fire_charge",
+    "bucket",
+    "water_bucket",
+    "coal",
+    "charcoal",
+    "torch",
+    "stick",
+    "ender_pearl",
+    "blaze_rod",
+    "golden_apple",
+    "enchanted_golden_apple",
+    "golden_carrot",
+    "bread",
+    "apple",
+    "hay_block",
+    "shield",
+    "bow",
+    "arrow",
+    "lapis_lazuli",
+    "crafting_table",
+    "furnace",
+];
+
+const USEFUL_SUFFIXES: &[&str] = &[
+    "_pickaxe",
+    "_sword",
+    "_axe",
+    "_shovel",
+    "_helmet",
+    "_chestplate",
+    "_leggings",
+    "_boots",
+    "_log",
+    "_planks",
+    "_bed",
+    "_wool",
+];
+
+/// Pure, unit-testable loot item filter: only takes genuinely valuable/useful survival items.
 pub fn is_useful_loot(raw_item: &str) -> bool {
     let it = strip_mc_prefix(raw_item);
-    if FOODS.contains(&it) {
-        return true;
-    }
-    matches!(
-        it,
-        "diamond"
-            | "emerald"
-            | "iron_ingot"
-            | "iron_nugget"
-            | "gold_ingot"
-            | "gold_nugget"
-            | "gold_block"
-            | "obsidian"
-            | "flint_and_steel"
-            | "flint"
-            | "fire_charge"
-            | "bucket"
-            | "water_bucket"
-            | "coal"
-            | "charcoal"
-            | "torch"
-            | "stick"
-            | "ender_pearl"
-            | "blaze_rod"
-            | "golden_apple"
-            | "enchanted_golden_apple"
-            | "golden_carrot"
-            | "bread"
-            | "apple"
-            | "hay_block"
-            | "shield"
-            | "bow"
-            | "arrow"
-            | "lapis_lazuli"
-            | "crafting_table"
-            | "furnace"
-    ) || it.ends_with("_pickaxe")
-        || it.ends_with("_sword")
-        || it.ends_with("_axe")
-        || it.ends_with("_shovel")
-        || it.ends_with("_helmet")
-        || it.ends_with("_chestplate")
-        || it.ends_with("_leggings")
-        || it.ends_with("_boots")
-        || it.ends_with("_log")
-        || it.ends_with("_planks")
-        || it.ends_with("_bed")
-        || it.ends_with("_wool")
+    FOODS.contains(&it)
+        || USEFUL_EXACT.contains(&it)
+        || USEFUL_SUFFIXES.iter().any(|s| it.ends_with(s))
 }
 
 /// Live environmental risk score around a chest (traps, spawners, lava, water, nearby hostiles).
