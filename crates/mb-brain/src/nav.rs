@@ -272,6 +272,7 @@ pub fn mine_targets_until(
             .into_iter()
             .filter(|&p| {
                 !bb.bad_targets.contains(&p)
+                    && bb.world.has_exposed_face(p)
                     && bb.world.is_safe_break(p)
                     && !is_utility_station(bb.world.name_at(p))
             })
@@ -322,7 +323,12 @@ pub fn mine_targets_until(
         let Some(target) = bb.target_queue.pop_valid(&bb.bad_targets) else {
             return Ok(bb.count_any(count_items) >= target_count);
         };
-        if !navigate_step_blocking(ctl, bb, target, 2, 26)? {
+        let nav_r = if bb.world.has_exposed_face(target) {
+            2
+        } else {
+            1
+        };
+        if !navigate_step_blocking(ctl, bb, target, nav_r, 26)? {
             bb.bad_targets.insert(target);
         }
     }

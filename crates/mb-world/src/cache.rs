@@ -3,7 +3,7 @@
 //! Pathing, survival reflexes, obsidian casting, and structure loot scans ALL read this shared
 //! cache in microseconds with zero redundant 24k-block RPCs.
 
-use crate::blocks::{block_height, is_air_like, is_hazard, is_liquid, is_unbreakable};
+use crate::blocks::{block_height, is_air_like, is_hazard, is_liquid, is_passable, is_unbreakable};
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult, clean_block_name};
 use std::collections::{HashMap, VecDeque};
@@ -163,6 +163,22 @@ impl WorldCache {
 
     pub fn is_hazard_at(&self, pos: BlockPos) -> bool {
         self.raw_at(pos).is_some_and(is_hazard)
+    }
+
+    /// True if at least one of the 6 cardinal neighbors of `pos` is air or passable (exposed face).
+    pub fn has_exposed_face(&self, pos: BlockPos) -> bool {
+        const N6: [(i32, i32, i32); 6] = [
+            (1, 0, 0),
+            (-1, 0, 0),
+            (0, 1, 0),
+            (0, -1, 0),
+            (0, 0, 1),
+            (0, 0, -1),
+        ];
+        N6.iter().any(|&(dx, dy, dz)| {
+            let b = self.name_at(pos.offset(dx, dy, dz));
+            is_air_like(b) || is_passable(b)
+        })
     }
 
     /// True if breaking `pos` will NOT expose adjacent lava/water or hit bedrock/portal frames.
