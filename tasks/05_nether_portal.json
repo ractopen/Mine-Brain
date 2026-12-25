@@ -1,22 +1,11 @@
 {
   "id": "05_nether_portal",
-  "name": "Build, Waypoint & Enter Nether Portal",
-  "description": "Save Overworld waypoint, enter Nether Portal, immediately save Nether return waypoint, and apply Nether Baritone hazard settings.",
+  "name": "Build, Light & Enter Nether Portal",
+  "description": "Horizon-Native: reuse any nearby lit nether_portal or build and ignite a verified 4x5 obsidian frame with flint_and_steel and enter The Nether.",
   "next": "06_nether_fortress_and_blazes",
   "skip_if": { "dimension_is": "nether" },
   "steps": [
     { "action": "close_screen" },
-    { "action": "baritone", "cmd": "wp save ow_portal" },
-    { "action": "baritone", "cmd": "goto nether_portal" },
-    {
-      "if": { "dimension_is": "nether" },
-      "then": [
-        { "action": "baritone", "cmd": "wp save nether_portal" },
-        { "action": "configure_nether" }
-      ],
-      "else": [
-        { "action": "log_note", "message": "No lit nether_portal nearby; run `horizon-mine-rs dragon-run` G4 to build & light 4x5 frame." }
-      ]
-    }
+    { "action": "build_nether_portal" }
   ]
 }

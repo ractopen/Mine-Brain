@@ -107,7 +107,12 @@
       "then": [{ "action": "craft", "recipe": "diamond_boots", "repeat": 1 }]
     },
     {
-      "if": { "item_sum_lt": { "items": ["golden_boots", "gold_ingot", "raw_gold"], "count": 4 } },
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["golden_boots"], "count": 1 } },
+          { "item_sum_lt": { "items": ["gold_ingot", "raw_gold"], "count": 4 } }
+        ]
+      },
       "then": [
         {
           "action": "bmine",

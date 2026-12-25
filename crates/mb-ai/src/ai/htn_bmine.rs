@@ -4,6 +4,7 @@
 use super::htn_runner::TaskEngine;
 use crate::actions::horizon_native::{native_chop_trees, native_dig_down_for_stone};
 use crate::actions::horizon_path::native_mine_ore_targets;
+use crate::actions::horizon_portal::native_gather_obsidian;
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::inventory::organize_inventory;
 use crate::runlog::record_event;
@@ -54,6 +55,7 @@ impl TaskEngine {
         // 100% Horizon-Native execution (zero Baritone / Mors mod required):
         let is_logs = blocks.iter().all(|b| b.ends_with("_log"));
         let is_stone = blocks.len() == 1 && blocks[0] == "stone";
+        let is_obsidian = blocks.len() == 1 && blocks[0] == "obsidian";
         let native_ok = if is_logs {
             native_chop_trees(
                 ctl,
@@ -65,6 +67,8 @@ impl TaskEngine {
             )?
         } else if is_stone {
             native_dig_down_for_stone(ctl, target_count, count_items, timeout_s, self.min_hp)?
+        } else if is_obsidian {
+            native_gather_obsidian(ctl, target_count, timeout_s, self.min_hp)?
         } else {
             native_mine_ore_targets(
                 ctl,

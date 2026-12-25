@@ -202,6 +202,15 @@ impl TaskEngine {
                 let _ = organize_inventory(ctl);
                 Ok(())
             }
+            ActionStep::BuildNetherPortal => {
+                let msg = crate::actions::horizon_portal::native_build_and_enter_nether_portal(
+                    ctl,
+                    self.min_hp,
+                )?;
+                println!("[TaskEngine] {msg}");
+                record_event(ctl, "nether_portal", msg);
+                Ok(())
+            }
             ActionStep::UseItem { item } => {
                 let _ = ctl.select(item);
                 ctl.use_item()

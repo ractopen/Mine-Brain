@@ -18,6 +18,8 @@ pub mod horizon_native;
 mod horizon_native_mine;
 pub mod horizon_path;
 mod horizon_path_ops;
+pub mod horizon_portal;
+mod horizon_portal_build;
 pub mod inventory;
 pub mod native_motor;
 pub mod storage;

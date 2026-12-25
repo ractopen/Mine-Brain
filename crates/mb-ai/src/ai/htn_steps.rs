@@ -117,6 +117,7 @@ pub enum ActionStep {
         #[serde(default = "default_collect_radius")]
         radius: i32,
     },
+    BuildNetherPortal,
     UseItem {
         item: String,
     },
