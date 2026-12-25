@@ -39,7 +39,6 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
         }
         return Stage::PearlsAndEyes;
     }
-    // Check if we have a recent Overworld death recovery target while carrying minimal gear.
     let best_pick = bb
         .snap
         .slots
@@ -81,8 +80,9 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
         if !has_stone_kit {
             return Stage::StoneAndLoot;
         }
-        if bb.count_any(&["coal", "charcoal"]) < 10
-            || bb.cooked_food_count() < bb.params.cooked_food_min
+        let need_coal = bb.count_any(&["coal", "charcoal"]) < 10;
+        let need_food = bb.cooked_food_count() < bb.params.cooked_food_min;
+        if need_coal || (need_food && (st.is_daytime() || bb.has_shield_equipped() || st.food <= 8))
         {
             return Stage::FoodAndCoal;
         }
@@ -171,7 +171,11 @@ pub fn step_early_stage(
             ];
             let has_wool_set = |b: &Blackboard| WOOL_BEDS.iter().any(|(w, _)| b.count(w) >= 3);
             let food_goal = bb.params.food_target;
-            if bb.any_food_count() < food_goal || (!bb.has_any_bed() && !has_wool_set(bb)) {
+            let safe_surface =
+                bb.snap.state.is_daytime() || bb.has_shield_equipped() || bb.snap.state.food <= 8;
+            if safe_surface
+                && (bb.any_food_count() < food_goal || (!bb.has_any_bed() && !has_wool_set(bb)))
+            {
                 surface_to_sky(ctl, bb, 63, 120)?;
                 for attempt in 0..16 {
                     bb.refresh(ctl)?;

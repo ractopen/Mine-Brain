@@ -7,7 +7,7 @@ use crate::reflex::{ReflexOutcome, evaluate_reflexes};
 use crate::smelt::{finish_smelt, pick_smelt_side_task};
 use crate::trace;
 use mb_protocol::client::HorizonClient;
-use mb_protocol::types::{BlockPos, CtlResult};
+use mb_protocol::types::{BlockPos, CtlError, CtlResult};
 use mb_world::ballistics::{Projectile, aim_at};
 use mb_world::blocks::{is_air_like, is_passable};
 use mb_world::rules::{best_tool_for_block, can_harvest};
@@ -171,6 +171,9 @@ pub(crate) fn handle_nav_reflex(ctl: &dyn HorizonClient, bb: &mut Blackboard) ->
         ReflexOutcome::Clear => Ok(false),
         ReflexOutcome::Handled(tag) => {
             trace::reflex(bb, tag);
+            if tag == "respawn" {
+                return Err(CtlError("respawned".into()));
+            }
             Ok(true)
         }
         ReflexOutcome::RequestEat(food) => {
@@ -270,18 +273,17 @@ pub fn try_sleep_through_night(
         "zombie", "skeleton", "creeper", "spider", "witch", "enderman",
     ];
     let st = &bb.snap.state;
-    if !st.is_overworld() || st.is_daytime() || st.block_pos.y < 52 {
-        return Ok(false);
-    }
-    if last_try.is_some_and(|t| t.elapsed() < Duration::from_secs(30)) {
+    if !st.is_overworld()
+        || st.is_daytime()
+        || st.block_pos.y < 52
+        || last_try.is_some_and(|t| t.elapsed() < Duration::from_secs(30))
+        || bb.nearest_entity(&HOSTILES, 10.0).is_some()
+    {
         return Ok(false);
     }
     let Some(&bed) = BEDS.iter().find(|&&b| bb.count(b) > 0) else {
         return Ok(false);
     };
-    if bb.nearest_entity(&HOSTILES, 10.0).is_some() {
-        return Ok(false);
-    }
     *last_try = Some(Instant::now());
     let base = bb.snap.state.block_pos;
     let _ = bb.world.sync_box(ctl, base, 3, 2);
