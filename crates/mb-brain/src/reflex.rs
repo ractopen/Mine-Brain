@@ -54,14 +54,23 @@ fn close_gui(ctl: &dyn HorizonClient, bb: &Blackboard) {
     }
 }
 
-/// Sample 8 terrain-aware escape bearings against `WorldCache`.
+/// Sample 8 terrain-aware escape bearings away from ALL nearby hostiles (breaks 2-mob pinball!).
 pub fn pick_safe_escape_bearing(bb: &Blackboard, threat: (f64, f64, f64)) -> (f64, f64) {
-    safe_escape_bearing(
-        &bb.world,
-        bb.snap.state.pos,
-        bb.snap.state.block_pos,
-        threat,
-    )
+    let pos = bb.snap.state.pos;
+    let (mut rx, mut rz) = (0.0_f64, 0.0_f64);
+    for e in &bb.snap.entities {
+        if HOSTILES.contains(&e.mob_type.as_str()) && e.distance <= 18.0 {
+            let w = 1.0 / e.distance.max(1.0).powi(2);
+            rx += (pos.0 - e.pos.0) * w;
+            rz += (pos.2 - e.pos.2) * w;
+        }
+    }
+    let eff = if rx.hypot(rz) > 1e-4 {
+        (pos.0 - rx * 8.0, pos.1, pos.2 - rz * 8.0)
+    } else {
+        threat
+    };
+    safe_escape_bearing(&bb.world, pos, bb.snap.state.block_pos, eff)
 }
 
 /// Evaluate all survival reflexes in strict priority order on every tick.

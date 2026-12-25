@@ -123,13 +123,21 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::StoneAndLoot => {
-            // Upgrade to stone_pickaxe IMMEDIATELY at 3 cobblestone — never mine 15 stone with wood!
-            if bb.count("stone_pickaxe") == 0
-                && bb.count("iron_pickaxe") == 0
-                && bb.count("diamond_pickaxe") == 0
+            const ST: [&str; 2] = ["stone", "deepslate"];
+            let cur = bb.snap.state.block_pos;
+            if bb.count_any(STONE_MATS) < 15
+                && cur.y >= 62
+                && !bb
+                    .world
+                    .find_named(&ST, cur, 8.0)
+                    .into_iter()
+                    .any(|p| bb.world.has_exposed_face(p))
             {
+                let _ = navigate_step_blocking(ctl, bb, cur.offset(4, -4, 0), 1, 18);
+            }
+            if bb.count_any(&["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe"]) == 0 {
                 if bb.count_any(STONE_MATS) < 3 {
-                    mine_targets_until(ctl, bb, &["stone", "deepslate"], STONE_MATS, 3, 90)?;
+                    mine_targets_until(ctl, bb, &ST, STONE_MATS, 3, 90)?;
                 }
                 if bb.count_any(STONE_MATS) >= 3 {
                     craft_recipe(ctl, bb, "stone_pickaxe")?;
@@ -137,7 +145,7 @@ pub fn step_early_stage(
                 }
             }
             if bb.count_any(STONE_MATS) < 15 {
-                mine_targets_until(ctl, bb, &["stone", "deepslate"], STONE_MATS, 15, 120)?;
+                mine_targets_until(ctl, bb, &ST, STONE_MATS, 15, 120)?;
             }
             for item in ["stone_axe", "stone_shovel", "stone_sword", "furnace"] {
                 if bb.count(item) == 0 {
