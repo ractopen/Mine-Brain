@@ -38,15 +38,53 @@ pub(super) fn select_item(ctl: &dyn CtlClient, item: &str) -> CtlResult<bool> {
     Ok(false)
 }
 
-fn is_fluid_source(ctl: &dyn CtlClient, pos: BlockPos, fluid: &str) -> bool {
-    let (xs, ys, zs) = (pos.x.to_string(), pos.y.to_string(), pos.z.to_string());
-    let Ok(v) = ctl.run_raw(&["block", &xs, &ys, &zs]) else {
-        return false;
+/// Scan a single `31x25x31` raw `blocks` box (<= 24,025 blocks in 1 RPC) for exact `[level=0]`
+/// fluid source blocks so `find-block`'s top-16 truncation never hides upstream sources behind
+/// flowing `level=1..7` water/lava.
+fn find_fluid_sources(ctl: &dyn CtlClient, center: BlockPos, fluid: &str) -> Vec<BlockPos> {
+    let want = format!("minecraft:{fluid}[level=0]");
+    let scan = |c: BlockPos, rx: i32, ry: i32| -> Vec<BlockPos> {
+        let args = [
+            "blocks".to_string(),
+            (c.x - rx).to_string(),
+            (c.y - ry).max(-63).to_string(),
+            (c.z - rx).to_string(),
+            (c.x + rx).to_string(),
+            (c.y + ry).min(319).to_string(),
+            (c.z + rx).to_string(),
+        ];
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let Ok(v) = ctl.run_raw(&refs) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        if let Some(arr) = v.get("blocks").and_then(|x| x.as_array()) {
+            for row in arr {
+                let Some(a) = row.as_array() else { continue };
+                if a.len() >= 4
+                    && a[3].as_str() == Some(want.as_str())
+                    && let (Some(x), Some(y), Some(z)) =
+                        (a[0].as_i64(), a[1].as_i64(), a[2].as_i64())
+                {
+                    out.push(BlockPos {
+                        x: x as i32,
+                        y: y as i32,
+                        z: z as i32,
+                    });
+                }
+            }
+        }
+        out.sort_by_key(|p| (center.dist2(*p) * 10.0) as i64);
+        out
     };
-    v.get("state")
-        .and_then(|s| s.as_str())
-        .map(|s| s == format!("minecraft:{fluid}[level=0]"))
-        .unwrap_or(false)
+    let mut hits = scan(center, 15, 12);
+    if hits.is_empty()
+        && let Ok(far) = ctl.find_block(fluid, 48)
+        && let Some(&first) = far.first()
+    {
+        hits = scan(first, 12, 10);
+    }
+    hits
 }
 
 fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
@@ -57,15 +95,8 @@ fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
         return Ok(false);
     }
     let cur = ctl.state()?.block_pos;
-    let mut waters = ctl.find_block("water", 48).unwrap_or_default();
-    waters.sort_by_key(|p| (cur.dist2(*p) * 10.0) as i64);
-    let sources: Vec<BlockPos> = waters
-        .into_iter()
-        .take(64)
-        .filter(|&p| is_fluid_source(ctl, p, "water"))
-        .take(6)
-        .collect();
-    for w in sources {
+    let sources = find_fluid_sources(ctl, cur, "water");
+    for w in sources.into_iter().take(6) {
         println!(
             "[Native] Fetching water_bucket from source ({},{},{})",
             w.x, w.y, w.z
@@ -145,13 +176,9 @@ fn find_lava_pour_spot(
     bad: &HashSet<BlockPos>,
 ) -> CtlResult<Option<(BlockPos, BlockPos)>> {
     let cur = ctl.state()?.block_pos;
-    let mut lavas = ctl.find_block("lava", 48).unwrap_or_default();
+    let mut lavas = find_fluid_sources(ctl, cur, "lava");
     lavas.retain(|p| !bad.contains(p));
-    lavas.sort_by_key(|p| (cur.dist2(*p) * 10.0) as i64);
     for lpos in lavas.into_iter().take(24) {
-        if !is_fluid_source(ctl, lpos, "lava") {
-            continue;
-        }
         let min_b = BlockPos {
             x: lpos.x - 2,
             y: lpos.y - 1,
