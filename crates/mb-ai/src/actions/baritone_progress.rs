@@ -58,7 +58,14 @@ impl BaritoneClient {
                     ),
                 );
                 let _ = self.pause(ctl);
-                // Break any soft block right in front at eye/head level so we can climb out of riverbanks/corners.
+                let has_pick = has_any_pickaxe(ctl);
+                if has_pick
+                    && let Ok((slots, _, _)) = ctl.inventory()
+                    && let Some(pick) = crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
+                {
+                    let _ = ctl.select(pick);
+                }
+                // Break blocking soft blocks (or stone when holding a pickaxe) right in front at eye/head level.
                 let yaw_rad = st.yaw.to_radians();
                 let fx = (-yaw_rad.sin()).round() as i32;
                 let fz = yaw_rad.cos().round() as i32;
@@ -69,12 +76,23 @@ impl BaritoneClient {
                         z: st.block_pos.z + fz,
                     };
                     let blk = ctl.block(target).unwrap_or_default();
-                    if blk.ends_with("_leaves")
+                    let is_soft = blk.ends_with("_leaves")
                         || matches!(
                             blk.as_str(),
                             "dirt" | "grass_block" | "sand" | "gravel" | "snow" | "clay"
-                        )
-                    {
+                        );
+                    let is_stone = has_pick
+                        && matches!(
+                            blk.as_str(),
+                            "stone"
+                                | "cobblestone"
+                                | "deepslate"
+                                | "cobbled_deepslate"
+                                | "andesite"
+                                | "diorite"
+                                | "granite"
+                        );
+                    if is_soft || is_stone {
                         let _ = ctl.break_block(target);
                     }
                 }

@@ -1,7 +1,7 @@
 {
   "id": "01_stone_bootstrap",
-  "name": "Stone Axe + Stone Pickaxe -> Fast Wood -> Furnace",
-  "description": "Mine 6 cobble with wooden_pickaxe -> craft stone_axe + stone_pickaxe -> chop 8 logs 3x faster with stone_axe -> mine cobble for furnace + stone_sword.",
+  "name": "Stone Axe + Stone Pickaxe -> Furnace -> Surface -> Fast Wood",
+  "description": "Mine 6 cobble with wooden_pickaxe -> craft stone_axe + stone_pickaxe -> finish cobble + stone_sword + furnace while already underground -> surface -> chop 8 logs 3x faster with stone_axe.",
   "next": "02_food_coal_bed",
   "skip_if": {
     "all": [
@@ -53,28 +53,6 @@
       ]
     },
     {
-      "if": {
-        "all": [
-          "is_daytime",
-          {
-            "item_sum_lt": {
-              "items": ["oak_log", "birch_log", "spruce_log", "dark_oak_log", "acacia_log", "jungle_log", "poplar_log"],
-              "count": 8
-            }
-          }
-        ]
-      },
-      "then": [
-        {
-          "action": "bmine",
-          "target_count": 8,
-          "count_items": ["oak_log", "birch_log", "spruce_log", "dark_oak_log", "acacia_log", "jungle_log", "poplar_log"],
-          "blocks": ["oak_log", "birch_log", "spruce_log", "dark_oak_log"],
-          "timeout_s": 120
-        }
-      ]
-    },
-    {
       "if": { "item_sum_lt": { "items": ["cobblestone", "cobbled_deepslate"], "count": 12 } },
       "then": [
         {
@@ -93,6 +71,29 @@
     {
       "if": { "item_sum_lt": { "items": ["furnace"], "count": 1 } },
       "then": [{ "action": "craft", "recipe": "furnace", "repeat": 1 }]
+    },
+    {
+      "if": {
+        "all": [
+          "is_daytime",
+          {
+            "item_sum_lt": {
+              "items": ["oak_log", "birch_log", "spruce_log", "dark_oak_log", "acacia_log", "jungle_log", "poplar_log"],
+              "count": 8
+            }
+          }
+        ]
+      },
+      "then": [
+        { "action": "surface", "min_y": 63, "timeout_s": 150 },
+        {
+          "action": "bmine",
+          "target_count": 8,
+          "count_items": ["oak_log", "birch_log", "spruce_log", "dark_oak_log", "acacia_log", "jungle_log", "poplar_log"],
+          "blocks": ["oak_log", "birch_log", "spruce_log", "dark_oak_log"],
+          "timeout_s": 120
+        }
+      ]
     },
     { "action": "organize" }
   ]

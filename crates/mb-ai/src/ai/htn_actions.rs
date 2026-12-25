@@ -40,12 +40,26 @@ impl TaskEngine {
                 if ctl.state()?.block_pos.y >= *min_y {
                     return Ok(());
                 }
+                let _ = self.baritone.configure_survival(ctl, false);
+                if let Ok((slots, _, _)) = ctl.inventory()
+                    && let Some(pick) = crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
+                {
+                    let _ = ctl.select(pick);
+                }
                 let sent = self.baritone.surface(ctl)?;
                 println!("[TaskEngine] Surfacing (y >= {min_y}): {sent}");
                 record_event(ctl, "surface_start", format!("min_y={min_y}"));
                 self.baritone
                     .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
-                        Ok(c.state()?.block_pos.y >= *min_y)
+                        let st = c.state()?;
+                        if !st.held.as_deref().is_some_and(|h| h.ends_with("_pickaxe"))
+                            && let Ok((slots, _, _)) = c.inventory()
+                            && let Some(pick) =
+                                crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
+                        {
+                            let _ = c.select(pick);
+                        }
+                        Ok(st.block_pos.y >= *min_y)
                     })
             }
             ActionStep::Bmine {
@@ -74,8 +88,23 @@ impl TaskEngine {
                     }
                 }
                 if soft_only {
+                    let _ = self.baritone.configure_survival(ctl, false);
                     let _ = self.baritone.exec(ctl, "set allowBreak true");
                     let _ = self.baritone.exec(ctl, "set allowPlace true");
+                    if let Ok((slots, _, _)) = ctl.inventory() {
+                        let want_axe = blocks.iter().any(|b| b.ends_with("_log"));
+                        let underground = ctl.state().map(|s| s.block_pos.y < 62).unwrap_or(false);
+                        let preferred = if underground {
+                            crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
+                        } else if want_axe {
+                            crate::tools::pick_best_tool_in_hotbar(&slots, "axe")
+                        } else {
+                            crate::tools::pick_best_tool_in_hotbar(&slots, "shovel")
+                        };
+                        if let Some(tool) = preferred {
+                            let _ = ctl.select(tool);
+                        }
+                    }
                     crate::tick::wait(Duration::from_millis(200));
                 } else {
                     if !crate::baritone::has_any_pickaxe(ctl) {

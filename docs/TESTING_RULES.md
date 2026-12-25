@@ -60,12 +60,22 @@ In `incidents` mode:
    - `baritone-rs v0.1.0`'s `autoTool true` can leave an empty hotbar slot selected while breaking stone, punching stone bare-handed for 7.5s with zero cobblestone drops.
    - Rule: Keep `autoTool false` in `configure_survival`, explicitly call `ctl.select(best_hotbar_pickaxe)` before every non-soft `b.mine`, and re-select during `wait_while` if `held` is no longer a pickaxe (e.g., after eating or combat).
 
-## 5. Every-2-Deaths Analysis & Continuous Improvement Loop
+## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 
-- Every time `player_death` count in `ws2_incidents.jsonl` increases by **2 deaths**, perform a full root-cause analysis:
-  1. Read the incident lines (position, HP/food, nearby mobs, inventory, and 5-step breadcrumbs).
-  2. Identify the exact failure layer (Layer 0 rule, Layer 1 reflex, Layer 2 combat/tool utility, Layer 3 HTN task card, or Layer 4 Baritone/motor).
-  3. Ship a permanent code/JSON fix + unit test, push to `main` (verified by GitHub Actions CI), and update this rules file so the bot never repeats that death class.
+Do **not** wait for multiple deaths — a bot can do wrong things for 10+ minutes with zero deaths. Trigger root-cause analysis and a fix whenever **any** of these occur during a watcher tick:
+
+1. **Any death** (`>= 1` `player_death`), OR
+2. **Repeated friction** (`>= 2` `stalled` / `rejected` / `portal_failed` / `known_failure_loop` events), OR
+3. **Zero meaningful progress** across 2 consecutive ticks (same phase/inventory or stuck underground holding the wrong tool).
+
+### Fast Iteration Hierarchy (Zero Local RAM Waste)
+- **Tier 1 — Instant Data Fix (0s build):** Fix workflow ordering, prerequisites, or rules in `tasks/*.json` or `rules/mc-26.3/*.json`. Takes effect immediately on the next `run-chain` cycle without restarting Horizon.
+- **Tier 2 — Fast CI CLI Hot-Swap (~60s build on GitHub Actions):** For Rust logic fixes (`crates/mb-ai/`, `crates/mb-core/`), push to `main`. CI automatically builds ONLY `mb-cli` (skipping `eframe`/`mb-gui`) and uploads `minebrain-linux-x86_64`. Pull with:
+  ```bash
+  gh run download --repo ractopen/Mine-Brain --name minebrain-linux-x86_64 -D /tmp/mb-ci && install -m 755 /tmp/mb-ci/minebrain ~/.local/bin/minebrain
+  ```
+  Hot-swapping `~/.local/bin/minebrain` applies on the next cycle without closing Horizon.
+- **Tier 3 — Full Release Tag (`v0.4.x`):** Cut only after a batch of verified improvements.
 
 ## 6. Low-RAM Workspace 2 Runner Protocol
 
