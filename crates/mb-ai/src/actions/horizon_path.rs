@@ -238,8 +238,11 @@ pub fn native_navigate_to(
                     tools.held = Some(blk.to_string());
                     let _ = ctl.run_raw(&["key", "space", "down"]);
                     crate::tick::wait(Duration::from_millis(200));
-                    let _ = ctl.place(prev, Some(blk), false);
+                    let placed = ctl.place(prev, Some(blk), false).is_ok();
                     let _ = ctl.run_raw(&["key", "space", "up"]);
+                    if !placed {
+                        return Ok(false);
+                    }
                     vcache.world.insert(prev, blk.to_string());
                     prev = dst;
                     i += 1;
@@ -254,7 +257,9 @@ pub fn native_navigate_to(
                     };
                     let _ = ctl.select(blk);
                     tools.held = Some(blk.to_string());
-                    let _ = ctl.place(floor, Some(blk), true);
+                    if ctl.place(floor, Some(blk), true).is_err() {
+                        return Ok(false);
+                    }
                     vcache.world.insert(floor, blk.to_string());
                     let _ = ctl.goto(dst, 0.3, false, 4);
                     prev = dst;
@@ -265,6 +270,14 @@ pub fn native_navigate_to(
         let after = ctl.state()?.block_pos;
         if after == cur {
             stalled_iters += 1;
+            // Re-center hitbox off any block lip and refresh VoxelCache from ground truth.
+            let _ = ctl.goto(after, 0.2, false, 2);
+            if let Ok(fresh) = VoxelCache::load(ctl, after, 12, 12) {
+                vcache = fresh;
+            }
+            if stalled_iters == 2 {
+                super::horizon_path_ops::native_explore_step(ctl, 2);
+            }
             if stalled_iters >= 3 {
                 return Ok(false);
             }
