@@ -4,9 +4,25 @@ use super::baritone::*;
 use crate::combat::try_block_off;
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::runlog::record_event;
-use crate::tools::FOODS;
+use crate::tools::{FOODS, pick_best_tool_in_hotbar, tool_type_for_block};
+use crate::types::{BlockPos, PlayerState};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+fn is_non_solid_head(blk: &str) -> bool {
+    blk.is_empty()
+        || blk.contains("water")
+        || blk.contains("air")
+        || blk.contains("lava")
+        || blk.contains("fire")
+        || blk.contains("grass")
+        || blk.contains("fern")
+        || blk.contains("kelp")
+        || blk.contains("seagrass")
+        || blk.contains("vine")
+        || blk.contains("torch")
+        || matches!(blk, "leaf_litter" | "snow" | "cobweb" | "sugar_cane")
+}
 
 /// Control flow result of one monitor-loop section.
 pub(super) enum Flow {
@@ -85,17 +101,19 @@ impl BaritoneClient {
             }
 
             let st = ctl.state()?;
+            let took_damage = last_hp.is_some_and(|prev_hp| st.health < prev_hp - 0.1);
             if let Some(prev_hp) = last_hp
-                && st.health < prev_hp - 0.1
+                && took_damage
             {
                 record_event(
                     ctl,
                     "player_hurt",
                     format!(
-                        "HP dropped {:.1} -> {:.1} (damage {:.1})",
+                        "HP dropped {:.1} -> {:.1} (damage {:.1}, air={})",
                         prev_hp,
                         st.health,
-                        prev_hp - st.health
+                        prev_hp - st.health,
+                        st.air
                     ),
                 );
             }
@@ -105,6 +123,10 @@ impl BaritoneClient {
                 let _ = self.stop(ctl);
                 record_event(ctl, "player_death", "Player died while Baritone was active");
                 return Err(CtlError("Player died while Baritone was active".into()));
+            }
+
+            if let Flow::Next = self.handle_environment_hazards(ctl, &st, took_damage)? {
+                continue;
             }
 
             if let Flow::Next = self.handle_hostile(ctl, &st, &mut ws)? {
@@ -181,5 +203,111 @@ impl BaritoneClient {
 
             crate::tick::wait(step);
         }
+    }
+
+    /// Environmental survival reflexes: drowning (`air <= 90`), gravel/sand suffocation, and lava/fire escape.
+    fn handle_environment_hazards(
+        &self,
+        ctl: &dyn CtlClient,
+        st: &PlayerState,
+        took_damage: bool,
+    ) -> CtlResult<Flow> {
+        // 1. Drowning reflex: <= 4.5s of air left (air=300 is full, 0 starts drowning damage).
+        if st.air <= 90 {
+            record_event(
+                ctl,
+                "drowning_escape",
+                format!(
+                    "Low oxygen air={} near ({},{},{}); swimming up",
+                    st.air, st.block_pos.x, st.block_pos.y, st.block_pos.z
+                ),
+            );
+            let _ = self.pause(ctl);
+            // Break an overhead solid block if trapped under an underwater ceiling/ice/stone shelf.
+            let above_head = BlockPos {
+                y: st.block_pos.y + 2,
+                ..st.block_pos
+            };
+            let above_blk = ctl.block(above_head).unwrap_or_default();
+            if !is_non_solid_head(&above_blk) {
+                if let Ok((slots, _, _)) = ctl.inventory()
+                    && let Some(tool) =
+                        pick_best_tool_in_hotbar(&slots, tool_type_for_block(&above_blk, "pickaxe"))
+                {
+                    let _ = ctl.select(tool);
+                }
+                let _ = ctl.break_block(above_head);
+            }
+            let _ = ctl.run_raw(&["key", "space", "down"]);
+            for _ in 0..7 {
+                crate::tick::wait(Duration::from_millis(500));
+                if ctl.state().map(|s| s.air >= 240).unwrap_or(false) {
+                    break;
+                }
+            }
+            let _ = ctl.run_raw(&["key", "space", "up"]);
+            let after_air = ctl.state().map(|s| s.air).unwrap_or(st.air);
+            if after_air <= 30 {
+                let _ = self.stop(ctl);
+                return Err(CtlError(format!(
+                    "Aborted Baritone to prevent drowning (air={after_air})"
+                )));
+            }
+            let _ = self.resume(ctl);
+            return Ok(Flow::Next);
+        }
+
+        // 2. Suffocation & lava/fire reflex when actively taking damage.
+        if took_damage {
+            let feet_blk = ctl.block(st.block_pos).unwrap_or_default();
+            let head_pos = BlockPos {
+                y: st.block_pos.y + 1,
+                ..st.block_pos
+            };
+            let head_blk = ctl.block(head_pos).unwrap_or_default();
+
+            if feet_blk.contains("lava")
+                || head_blk.contains("lava")
+                || feet_blk.contains("fire")
+                || head_blk.contains("fire")
+            {
+                record_event(
+                    ctl,
+                    "lava_escape",
+                    format!("In {feet_blk}/{head_blk} at {:?}", st.block_pos),
+                );
+                let _ = self.pause(ctl);
+                if let Ok((slots, _, _)) = ctl.inventory()
+                    && slots.iter().any(|s| s.item == "water_bucket")
+                {
+                    let _ = ctl.select("water_bucket");
+                    let _ = ctl.place(st.block_pos, Some("water_bucket"), false);
+                }
+                let _ = ctl.run_raw(&["key", "space", "down"]);
+                let _ = ctl.run_raw(&["move", "back", "1.0"]);
+                let _ = ctl.run_raw(&["key", "space", "up"]);
+                let _ = self.resume(ctl);
+                return Ok(Flow::Next);
+            }
+
+            if !is_non_solid_head(&head_blk) {
+                record_event(
+                    ctl,
+                    "suffocation_escape",
+                    format!("Head inside '{head_blk}' at {:?}", head_pos),
+                );
+                let _ = self.pause(ctl);
+                if let Ok((slots, _, _)) = ctl.inventory()
+                    && let Some(tool) =
+                        pick_best_tool_in_hotbar(&slots, tool_type_for_block(&head_blk, "shovel"))
+                {
+                    let _ = ctl.select(tool);
+                }
+                let _ = ctl.break_block(head_pos);
+                let _ = self.resume(ctl);
+                return Ok(Flow::Next);
+            }
+        }
+        Ok(Flow::Proceed)
     }
 }

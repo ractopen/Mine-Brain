@@ -18,6 +18,7 @@ pub fn base_state(dim: &str) -> PlayerState {
     PlayerState {
         health: 20.0,
         food: 20,
+        air: 300,
         pos: (0.0, 64.0, 0.0),
         block_pos: BlockPos { x: 0, y: 64, z: 0 },
         yaw: 0.0,

@@ -19,6 +19,7 @@ pub fn state<C: CtlClient + ?Sized>(c: &C) -> CtlResult<PlayerState> {
     Ok(PlayerState {
         health: p.get("health").and_then(|x| x.as_f64()).unwrap_or(20.0),
         food: p.get("food").and_then(|x| x.as_i64()).unwrap_or(20) as i32,
+        air: p.get("air").and_then(|x| x.as_i64()).unwrap_or(300) as i32,
         pos: (px, py, pz),
         block_pos: BlockPos::from_f64(px, py, pz),
         yaw: p

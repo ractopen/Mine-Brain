@@ -71,6 +71,9 @@ In `incidents` mode:
 12. **Hunger conservation & chunk-exploring hunt (`rd=3`):**
     - When `food <= 10` and inventory holds zero food, `baritone_monitor.rs` sets `allowSprint false` (and allows emergency raw meat at `food <= 6`) so the bot does not sprint itself to starvation.
     - When `HuntUntil` finds no animals within 32 blocks (common at `rd=3`), it runs `/b explore` for 6 seconds between attempts to load fresh surface chunks instead of idling in place.
+13. **Environmental survival reflexes (drowning, suffocation, lava/fire):**
+    - `PlayerState` parses `player.air` (`0..300`). In `baritone_monitor.rs`, when `air <= 90` (`<= 4.5s` oxygen), the bot pauses Baritone, breaks any solid ceiling block directly above its head, swims up with `key space down` until `air >= 240`, and aborts Baritone if oxygen still drops `<= 30`.
+    - When taking damage inside `lava`/`fire`, it deploys `water_bucket` if carried and jumps/backs out; when taking damage with head inside a solid block (falling gravel/sand suffocation), it selects the right tool and breaks the head block.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 

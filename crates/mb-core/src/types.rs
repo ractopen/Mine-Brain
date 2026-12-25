@@ -45,6 +45,8 @@ pub fn strip_mc_prefix(name: &str) -> &str {
 pub struct PlayerState {
     pub health: f64,
     pub food: i32,
+    /// Remaining underwater breath in ticks (`300` = full, `<= 0` = drowning damage).
+    pub air: i32,
     pub pos: (f64, f64, f64),
     pub block_pos: BlockPos,
     pub yaw: f64,

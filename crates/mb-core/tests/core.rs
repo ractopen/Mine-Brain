@@ -12,6 +12,7 @@ impl TelemetrySource for Mock {
         Some(PlayerState {
             health: 18.04,
             food: 15,
+            air: 300,
             pos: (1.0, 64.0, 2.0),
             block_pos: BlockPos { x: 1, y: 64, z: 2 },
             yaw: 0.0,
