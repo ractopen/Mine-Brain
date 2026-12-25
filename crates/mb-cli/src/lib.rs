@@ -111,8 +111,25 @@ pub fn run() -> i32 {
         }
     };
     if no_hacks && !offline_ok {
-        // Turn off all Mors hack-client modules until restart while keeping Baritone (/b) active.
-        let _ = ctl.chat(".panic");
+        // Ensure clean Mors profile with all default-on hack/utility modules turned off, then load it.
+        // Avoids `.panic`, which can trigger a client shutdown in some Mors builds.
+        if let Ok(home) = std::env::var("HOME") {
+            let dir = std::path::PathBuf::from(home)
+                .join(".local/share/horizon/horizon-mods/.horizon-mod-data/mors/profiles");
+            if dir.is_dir() {
+                let profile = "# mors profile 1\n\
+                    off auto_reconnect\n\
+                    off inventory_move\n\
+                    off seed_cracker\n\
+                    off anti_exploit\n\
+                    off anti_vanish\n\
+                    off waypoints\n\
+                    off staff_alert\n\
+                    off macros\n";
+                let _ = std::fs::write(dir.join("NoHacks.mors"), profile);
+            }
+        }
+        let _ = ctl.chat(".profile load NoHacks");
     }
     let mem_path = WorldMemory::default_path();
     let memory = WorldMemory::load(&mem_path);

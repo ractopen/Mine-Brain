@@ -138,8 +138,12 @@ if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then
 fi
 echo "[\$(date +%H:%M:%S)] [${tag}] Game ready on ${sock}. Starting incident-only HTN run-chain loop."
 if [[ "${NO_HACKS}" -eq 1 ]]; then
-  echo "[\$(date +%H:%M:%S)] [${tag}] Disabling Mors hack-client modules (.panic)..."
-  "${HCTL}" --socket "${sock}" chat ".panic" >/dev/null 2>&1 || true
+  echo "[\$(date +%H:%M:%S)] [${tag}] Disabling Mors hack-client modules (profile NoHacks)..."
+  MORS_DIR="\${HOME}/.local/share/horizon/horizon-mods/.horizon-mod-data/mors/profiles"
+  if [[ -d "\$MORS_DIR" ]]; then
+    printf '# mors profile 1\noff auto_reconnect\noff inventory_move\noff seed_cracker\noff anti_exploit\noff anti_vanish\noff waypoints\noff staff_alert\noff macros\n' > "\${MORS_DIR}/NoHacks.mors"
+  fi
+  "${HCTL}" --socket "${sock}" chat ".profile load NoHacks" >/dev/null 2>&1 || true
   sleep 0.5
 fi
 cd "${REPO_DIR}"

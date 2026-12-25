@@ -69,7 +69,7 @@ In `incidents` mode:
 Use [`scripts/run_parallel_datasets.sh`](../scripts/run_parallel_datasets.sh) (1 instance on Hyprland Workspace 2 by default; pass `--dual` only if plenty of RAM is free):
 
 - Horizon flags: `--render-distance 3 --width 480 --height 270` (floated on Workspace 2 so Hyprland does not stretch the Vulkan framebuffer to 1080p).
-- Clean client (`--no-hacks`, enabled by default in `run_parallel_datasets.sh` and available via `minebrain --no-hacks ...` or `MINEBRAIN_NO_HACKS=1`): sends `.panic` at startup to disable all Mors hack-client modules (Auto Reconnect, Inventory Move, Seed Cracker, Anti Exploit, Anti Vanish, Waypoints, Staff Alert, Macros) while keeping Baritone (`/b`) active. Pass `--allow-hacks` to the runner script to opt out.
+- Clean client (`--no-hacks`, enabled by default in `run_parallel_datasets.sh` and available via `minebrain --no-hacks ...` or `MINEBRAIN_NO_HACKS=1`): writes and loads the `NoHacks.mors` profile (`.profile load NoHacks`) to disable all default-on Mors modules (`auto_reconnect`, `inventory_move`, `seed_cracker`, `anti_exploit`, `anti_vanish`, `waypoints`, `staff_alert`, `macros`) while keeping Baritone (`/b`) active without crashing Horizon (unlike `.panic`). Pass `--allow-hacks` to the runner script to opt out.
 - Per-player `options.txt` & `horizon-graphics.txt`: `simulationDistance:4`, `maxFps:20`, `mipmapLevels:0`, `particles:2`, `renderClouds:"false"`, `entityShadows:false`, `resolutionScale:50`, `batteryMode:true`, `animatedTextures:false`, `sky/fog/weather:false`, `workers:1`, audio muted.
 - Systemd cgroup caps: `MemoryHigh=768M`, `MemoryMax=1200M` (allows clean ~560 MB Vulkan startup without swap thrashing while capping peak RAM).
 - Control commands:
