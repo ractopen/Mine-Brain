@@ -44,6 +44,7 @@ pub struct MoveConfig {
     pub allow_bridge: bool,
     pub max_nodes: usize,
     pub goal_radius: i32,
+    pub max_pick_tier: u8,
 }
 
 impl Default for MoveConfig {
@@ -55,6 +56,7 @@ impl Default for MoveConfig {
             allow_bridge: false,
             max_nodes: 5_000,
             goal_radius: 1,
+            max_pick_tier: 4,
         }
     }
 }
@@ -102,9 +104,12 @@ pub fn standable(w: &WorldCache, p: BlockPos) -> bool {
         && !w.is_hazard_at(p.offset(0, -1, 0))
 }
 
-fn mineable(w: &WorldCache, p: BlockPos) -> bool {
+fn mineable(w: &WorldCache, p: BlockPos, max_pick_tier: u8) -> bool {
     let raw = w.name_at(p);
-    !is_unbreakable(raw) && !is_hazard(raw) && w.is_safe_break(p)
+    !is_unbreakable(raw)
+        && !is_hazard(raw)
+        && crate::rules::required_pickaxe_tier(raw) <= max_pick_tier
+        && w.is_safe_break(p)
 }
 
 #[derive(Clone, Copy)]
@@ -231,10 +236,10 @@ pub fn find_path(
                     let floor = dst.offset(0, -1, 0);
                     if w.height_at(floor) >= 0.5
                         && !w.is_hazard_at(floor)
-                        && mineable(w, dst)
-                        && mineable(w, dst.offset(0, 1, 0))
-                        && (dy <= 0 || mineable(w, cur.pos.offset(0, 2, 0)))
-                        && (dy >= 0 || mineable(w, dst.offset(0, 2, 0)))
+                        && mineable(w, dst, cfg.max_pick_tier)
+                        && mineable(w, dst.offset(0, 1, 0), cfg.max_pick_tier)
+                        && (dy <= 0 || mineable(w, cur.pos.offset(0, 2, 0), cfg.max_pick_tier))
+                        && (dy >= 0 || mineable(w, dst.offset(0, 2, 0), cfg.max_pick_tier))
                     {
                         let b0 = w.name_at(dst);
                         let b1 = w.name_at(dst.offset(0, 1, 0));
@@ -249,7 +254,9 @@ pub fn find_path(
                         edges.push((dst, 1.2 + extra, MoveKind::Mine));
                     }
                 }
-                if mineable(w, flat) && mineable(w, flat.offset(0, 1, 0)) {
+                if mineable(w, flat, cfg.max_pick_tier)
+                    && mineable(w, flat.offset(0, 1, 0), cfg.max_pick_tier)
+                {
                     for d in 1..=cfg.max_fall {
                         let down = cur.pos.offset(dx, -d, dz);
                         if !clear(w, down) {
@@ -275,14 +282,14 @@ pub fn find_path(
             }
         }
         if cfg.allow_mine
-            && mineable(w, cur.pos.offset(0, -1, 0))
+            && mineable(w, cur.pos.offset(0, -1, 0), cfg.max_pick_tier)
             && w.height_at(cur.pos.offset(0, -2, 0)) >= 0.5
             && !w.is_hazard_at(cur.pos.offset(0, -2, 0))
         {
             edges.push((cur.pos.offset(0, -1, 0), 3.4, MoveKind::Mine));
         }
         if cfg.allow_pillar
-            && mineable(w, cur.pos.offset(0, 2, 0))
+            && mineable(w, cur.pos.offset(0, 2, 0), cfg.max_pick_tier)
             && !w.is_hazard_at(cur.pos.offset(0, 1, 0))
         {
             edges.push((cur.pos.offset(0, 1, 0), 3.6, MoveKind::Pillar));

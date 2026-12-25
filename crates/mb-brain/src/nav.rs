@@ -8,7 +8,7 @@ use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
 use mb_world::astar::{MoveConfig, MoveKind, coarse_next_waypoint, find_path};
 use mb_world::blocks::{is_air_like, is_hazard, is_liquid, is_utility_station};
-use mb_world::rules::can_harvest;
+use mb_world::rules::{can_harvest, pickaxe_tier};
 use std::time::{Duration, Instant};
 
 /// 2-tier navigation: checked straight-lane sprint hops (Overworld) + coarse chunk waypoints +
@@ -80,6 +80,14 @@ pub fn navigate_step_blocking(
         }
         let sub = coarse_next_waypoint(cur, goal, &bb.visited_cells);
         let has_blk = bb.throwaway_block().is_some();
+        let max_pick_tier = bb
+            .snap
+            .slots
+            .iter()
+            .filter(|s| s.count > 0)
+            .map(|s| pickaxe_tier(&s.item))
+            .max()
+            .unwrap_or(0);
         let cfg = MoveConfig {
             max_fall: bb.params.max_fall,
             allow_mine: true,
@@ -87,6 +95,7 @@ pub fn navigate_step_blocking(
             allow_bridge: has_blk && (bb.snap.state.is_nether() || bb.snap.state.is_end()),
             max_nodes: 5_000,
             goal_radius: radius.max(1),
+            max_pick_tier,
         };
         let Ok(path) = find_path(&bb.world, cur, sub, &cfg) else {
             stalls += 1;

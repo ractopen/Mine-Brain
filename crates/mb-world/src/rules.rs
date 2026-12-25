@@ -106,9 +106,10 @@ pub fn required_pickaxe_tier(block: &str) -> u8 {
         | "deepslate_lapis_ore"
         | "copper_ore"
         | "deepslate_copper_ore" => 2,
-        "stone" | "cobblestone" | "deepslate" | "cobbled_deepslate" | "coal_ore"
-        | "deepslate_coal_ore" | "furnace" | "netherrack" | "nether_bricks" | "stone_bricks"
-        | "iron_bars" | "end_stone" => 1,
+        "stone" | "cobblestone" | "deepslate" | "cobbled_deepslate" | "granite" | "diorite"
+        | "andesite" | "tuff" | "calcite" | "basalt" | "blackstone" | "sandstone"
+        | "red_sandstone" | "dripstone_block" | "coal_ore" | "deepslate_coal_ore" | "furnace"
+        | "netherrack" | "nether_bricks" | "stone_bricks" | "iron_bars" | "end_stone" => 1,
         _ => 0,
     }
 }
