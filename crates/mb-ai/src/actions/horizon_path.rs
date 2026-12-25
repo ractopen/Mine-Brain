@@ -13,6 +13,11 @@ pub use super::horizon_path_ops::{
     native_mine_ore_targets, native_surface_to_sky,
 };
 
+const PASSABLE_EXACT: &str = "leaf_litter wildflowers pink_petals short_grass tall_grass fern \
+    large_fern bush firefly_bush dead_bush torch wall_torch snow vine sugar_cane dandelion poppy \
+    azure_bluet oxeye_daisy cornflower lily_of_the_valley allium lilac rose_bush peony sunflower \
+    azalea flowering_azalea rail lever";
+
 pub(super) fn is_passable_non_solid(blk: &str) -> bool {
     blk.ends_with("_sapling")
         || blk.ends_with("_carpet")
@@ -20,39 +25,7 @@ pub(super) fn is_passable_non_solid(blk: &str) -> bool {
         || blk.ends_with("_button")
         || blk.ends_with("_pressure_plate")
         || blk.ends_with("_sign")
-        || matches!(
-            blk,
-            "leaf_litter"
-                | "wildflowers"
-                | "pink_petals"
-                | "short_grass"
-                | "tall_grass"
-                | "fern"
-                | "large_fern"
-                | "bush"
-                | "firefly_bush"
-                | "dead_bush"
-                | "torch"
-                | "wall_torch"
-                | "snow"
-                | "vine"
-                | "sugar_cane"
-                | "dandelion"
-                | "poppy"
-                | "azure_bluet"
-                | "oxeye_daisy"
-                | "cornflower"
-                | "lily_of_the_valley"
-                | "allium"
-                | "lilac"
-                | "rose_bush"
-                | "peony"
-                | "sunflower"
-                | "azalea"
-                | "flowering_azalea"
-                | "rail"
-                | "lever"
-        )
+        || PASSABLE_EXACT.split_whitespace().any(|w| w == blk)
 }
 
 fn is_hazard_block(blk: &str) -> bool {
@@ -96,6 +69,7 @@ pub fn native_navigate_to(
     let mut no_place = false;
     let mut tools = ToolCache::sync(ctl);
     let mut safety = SafetyClock::new(1500);
+    let rules = crate::brain::GameRules::load_default().ok();
     let st0 = ctl.state()?;
     let mut vcache = VoxelCache::load(ctl, st0.block_pos, 12, 10)?;
 
@@ -109,27 +83,40 @@ pub fn native_navigate_to(
         {
             return Ok(true);
         }
+        let sprint = st.food > 6;
         let hdist = (cur.x - goal.x).abs().max((cur.z - goal.z).abs());
-        if hdist <= 24
-            && (cur.y - goal.y).abs() <= 6
-            && ctl
-                .goto(goal, (goal_radius.max(2)) as f64, st.food > 12, 6)
-                .is_ok()
-        {
-            let after = ctl.state()?.block_pos;
-            if after.dist2(goal) + 1.0 < cur.dist2(goal) {
-                stalled_iters = 0;
-                continue;
+        // Fast continuous straight-lane sprint hop (direct to goal if <= 24m, else 18m lane chunk).
+        if (cur.y - goal.y).abs() <= 10 {
+            let hop = if hdist <= 24 {
+                goal
+            } else {
+                let scale = 18.0 / (hdist as f64);
+                BlockPos {
+                    x: cur.x + ((goal.x - cur.x) as f64 * scale).round() as i32,
+                    y: cur.y,
+                    z: cur.z + ((goal.z - cur.z) as f64 * scale).round() as i32,
+                }
+            };
+            let near = if hdist <= 24 {
+                (goal_radius.max(2)) as f64
+            } else {
+                2.2
+            };
+            if ctl.goto(hop, near, sprint, 6).is_ok() {
+                let after = ctl.state()?.block_pos;
+                if after.dist2(goal) + 2.0 < cur.dist2(goal) {
+                    stalled_iters = 0;
+                    continue;
+                }
             }
         }
         vcache.ensure_near(ctl, cur)?;
         let sub = BlockPos {
-            x: cur.x + (goal.x - cur.x).clamp(-9, 9),
+            x: cur.x + (goal.x - cur.x).clamp(-11, 11),
             y: cur.y + (goal.y - cur.y).clamp(-6, 6),
-            z: cur.z + (goal.z - cur.z).clamp(-9, 9),
+            z: cur.z + (goal.z - cur.z).clamp(-11, 11),
         };
         let grid = build_path_grid(&vcache.world);
-        let rules = crate::brain::GameRules::load_default().ok();
         let slots = ctl.inventory().map(|(s, _, _)| s).unwrap_or_default();
         let throwaway = hotbar_throwaway(ctl);
         let allow_mine = rules.is_some();
@@ -137,7 +124,7 @@ pub fn native_navigate_to(
             max_gap: 1,
             max_fall: 3,
             allow_diagonals: true,
-            mining: rules.map(|r| MiningPolicy::new(r, slots)),
+            mining: rules.clone().map(|r| MiningPolicy::new(r, slots)),
             // Prefer reliable Walk+Mine over brittle Pillar/Bridge whenever we have a pickaxe!
             pillar: throwaway.is_some() && !no_place && !allow_mine,
             bridge: throwaway.is_some() && !no_place && !allow_mine,
@@ -173,7 +160,7 @@ pub fn native_navigate_to(
         };
         let mut prev = cur;
         let mut i = 0;
-        let max_steps = path.steps.len().min(12);
+        let max_steps = path.steps.len().min(20);
         while i < max_steps && start.elapsed() < deadline {
             let step = path.steps[i];
             let dst = BlockPos {
@@ -189,7 +176,7 @@ pub fn native_navigate_to(
                 | MoveKind::Jump => {
                     let mut j = i;
                     while j + 1 < max_steps
-                        && (j - i) < 6
+                        && (j - i) < 16
                         && matches!(
                             path.steps[j + 1].kind,
                             MoveKind::Walk
@@ -206,7 +193,9 @@ pub fn native_navigate_to(
                         y: path.steps[j].pos.1,
                         z: path.steps[j].pos.2,
                     };
-                    let _ = ctl.goto(batch_dst, 0.35, st.food > 12, 6);
+                    // Keep sprint momentum through intermediate walk waypoints instead of braking to 0.35m!
+                    let near = if j + 1 < max_steps { 0.9 } else { 0.35 };
+                    let _ = ctl.goto(batch_dst, near, sprint, 6);
                     prev = batch_dst;
                     i = j + 1;
                 }

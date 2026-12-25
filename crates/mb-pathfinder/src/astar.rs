@@ -179,8 +179,22 @@ pub fn find_path(
         }
         edges.clear();
         neighbors(world, cur.pos, &cfg.moves, &mut edges);
+        let prev_dir = nodes
+            .get(&cur.pos)
+            .and_then(|n| n.parent)
+            .map(|p| ((cur.pos.0 - p.0).signum(), (cur.pos.2 - p.2).signum()));
         for e in &edges {
-            let g = cur.g + e.cost;
+            // Small turn penalty eliminates unnecessary zig-zags so paths pick straight, fast sprint lanes.
+            let turn_pen = match prev_dir {
+                Some((pdx, pdz))
+                    if (e.to.0 - cur.pos.0).signum() != pdx
+                        || (e.to.2 - cur.pos.2).signum() != pdz =>
+                {
+                    0.08
+                }
+                _ => 0.0,
+            };
+            let g = cur.g + e.cost + turn_pen;
             let better = nodes.get(&e.to).is_none_or(|n| g + 1e-9 < n.g);
             if better {
                 nodes.insert(
