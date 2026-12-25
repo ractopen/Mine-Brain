@@ -38,6 +38,17 @@ pub(super) fn select_item(ctl: &dyn CtlClient, item: &str) -> CtlResult<bool> {
     Ok(false)
 }
 
+fn is_fluid_source(ctl: &dyn CtlClient, pos: BlockPos, fluid: &str) -> bool {
+    let (xs, ys, zs) = (pos.x.to_string(), pos.y.to_string(), pos.z.to_string());
+    let Ok(v) = ctl.run_raw(&["block", &xs, &ys, &zs]) else {
+        return false;
+    };
+    v.get("state")
+        .and_then(|s| s.as_str())
+        .map(|s| s == format!("minecraft:{fluid}[level=0]"))
+        .unwrap_or(false)
+}
+
 fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
     if count_one(ctl, "water_bucket") >= 1 {
         return Ok(true);
@@ -48,9 +59,15 @@ fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
     let cur = ctl.state()?.block_pos;
     let mut waters = ctl.find_block("water", 48).unwrap_or_default();
     waters.sort_by_key(|p| (cur.dist2(*p) * 10.0) as i64);
-    for w in waters.into_iter().take(6) {
+    let sources: Vec<BlockPos> = waters
+        .into_iter()
+        .take(64)
+        .filter(|&p| is_fluid_source(ctl, p, "water"))
+        .take(6)
+        .collect();
+    for w in sources {
         println!(
-            "[Native] Fetching water_bucket from ({},{},{})",
+            "[Native] Fetching water_bucket from source ({},{},{})",
             w.x, w.y, w.z
         );
         if !native_navigate_to(ctl, w, 2, 30, min_hp)? {
@@ -131,7 +148,10 @@ fn find_lava_pour_spot(
     let mut lavas = ctl.find_block("lava", 48).unwrap_or_default();
     lavas.retain(|p| !bad.contains(p));
     lavas.sort_by_key(|p| (cur.dist2(*p) * 10.0) as i64);
-    for lpos in lavas.into_iter().take(12) {
+    for lpos in lavas.into_iter().take(24) {
+        if !is_fluid_source(ctl, lpos, "lava") {
+            continue;
+        }
         let min_b = BlockPos {
             x: lpos.x - 2,
             y: lpos.y - 1,
