@@ -2,7 +2,7 @@
 
 use super::horizon_native::{SafetyClock, ToolCache, is_air_like};
 use super::horizon_path::native_navigate_to;
-use super::horizon_path_ops::native_surface_to_sky;
+use super::horizon_path_ops::{native_explore_step, native_surface_to_sky};
 pub use super::horizon_portal_build::native_build_and_enter_nether_portal;
 use super::horizon_portal_build::{count_one, is_safe_obsidian, reclaim_nearby_water, select_item};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
@@ -34,7 +34,7 @@ pub(super) fn find_fluid_sources(
     let want = format!("minecraft:{fluid}[level=0]");
     let scan = |c: BlockPos, rx: i32, ry: i32| -> Vec<BlockPos> {
         let args = [
-            "blocks".to_string(),
+            "blocks".into(),
             (c.x - rx).to_string(),
             (c.y - ry).max(-63).to_string(),
             (c.z - rx).to_string(),
@@ -46,23 +46,24 @@ pub(super) fn find_fluid_sources(
         let Ok(v) = ctl.run_raw(&refs) else {
             return Vec::new();
         };
-        let mut out = Vec::new();
-        if let Some(arr) = v.get("blocks").and_then(|x| x.as_array()) {
-            for row in arr {
-                let Some(a) = row.as_array() else { continue };
-                if a.len() >= 4
-                    && a[3].as_str() == Some(want.as_str())
-                    && let (Some(x), Some(y), Some(z)) =
-                        (a[0].as_i64(), a[1].as_i64(), a[2].as_i64())
-                {
-                    out.push(BlockPos {
-                        x: x as i32,
-                        y: y as i32,
-                        z: z as i32,
-                    });
+        let mut out: Vec<BlockPos> = v
+            .get("blocks")
+            .and_then(|x| x.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|row| {
+                let a = row.as_array()?;
+                if a.len() >= 4 && a[3].as_str() == Some(want.as_str()) {
+                    Some(BlockPos {
+                        x: a[0].as_i64()? as i32,
+                        y: a[1].as_i64()? as i32,
+                        z: a[2].as_i64()? as i32,
+                    })
+                } else {
+                    None
                 }
-            }
-        }
+            })
+            .collect();
         out.sort_by_key(|p| (center.dist2(*p) * 10.0) as i64);
         out
     };
@@ -133,10 +134,15 @@ fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
     if try_scoop_water_sources(ctl, min_hp)? {
         return Ok(true);
     }
-    if ctl.state()?.block_pos.y < 58 && native_surface_to_sky(ctl, 62, 120, min_hp)? {
-        return try_scoop_water_sources(ctl, min_hp);
+    if ctl.state()?.block_pos.y < 58 && native_surface_to_sky(ctl, 62, 240, min_hp)? {
+        for hop in 0..6 {
+            if try_scoop_water_sources(ctl, min_hp)? {
+                return Ok(true);
+            }
+            native_explore_step(ctl, hop);
+        }
     }
-    Ok(false)
+    Ok(count_one(ctl, "water_bucket") >= 1)
 }
 
 fn mine_nearby_obsidian(
@@ -183,7 +189,6 @@ fn mine_nearby_obsidian(
             .is_ok()
         {
             mined += 1;
-            // Walk directly over the broken obsidian block instead of `collect(6)` so we never re-pick thrown junk!
             let _ = ctl.goto(pos, 0.5, false, 4);
         }
     }
@@ -226,12 +231,10 @@ fn find_lava_pour_spot(
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let edge = bp(lpos.x + dx, lpos.y, lpos.z + dz);
                 let stand = bp(edge.x, edge.y + 1, edge.z);
-                let head = bp(edge.x, edge.y + 2, edge.z);
-                let edge_solid = box_w
-                    .get(&edge)
-                    .map(|b| !is_air_like(b) && !b.contains("lava") && !b.contains("water"))
-                    .unwrap_or(false);
-                if edge_solid && !is_fluid(stand) && !is_fluid(head) {
+                let edge_solid = box_w.get(&edge).is_some_and(|b| {
+                    !is_air_like(b) && !b.contains("lava") && !b.contains("water")
+                });
+                if edge_solid && !is_fluid(stand) && !is_fluid(bp(edge.x, edge.y + 2, edge.z)) {
                     return Ok(Some((lpos, stand)));
                 }
             }
@@ -264,22 +267,19 @@ pub fn native_gather_obsidian(
     }
 
     while start.elapsed() < deadline {
-        if count_one(ctl, "obsidian") >= target_count {
-            return Ok(true);
-        }
-        let (met, _) = mine_nearby_obsidian(ctl, target_count, min_hp)?;
-        if met {
+        if count_one(ctl, "obsidian") >= target_count
+            || mine_nearby_obsidian(ctl, target_count, min_hp)?.0
+        {
             return Ok(true);
         }
         let cur = ctl.state()?.block_pos;
         let scan_w = box_around(ctl, cur, 16, 8).unwrap_or_default();
-        let mut found_obs: Vec<BlockPos> = scan_w
+        let next_obs = scan_w
             .keys()
             .copied()
             .filter(|&p| !bad_obs.contains(&p) && is_safe_obsidian(&scan_w, p))
-            .collect();
-        found_obs.sort_by_key(|p| (cur.dist2(*p) * 10.0) as i64);
-        if let Some(&opos) = found_obs.first() {
+            .min_by_key(|p| (cur.dist2(*p) * 10.0) as i64);
+        if let Some(opos) = next_obs {
             println!(
                 "[Native] Navigating to safe obsidian at ({},{},{})",
                 opos.x, opos.y, opos.z
@@ -300,6 +300,21 @@ pub fn native_gather_obsidian(
             ));
         }
         let Some((lpos, stand)) = find_lava_pour_spot(ctl, &bad_lava)? else {
+            let p = ctl.state()?.block_pos;
+            if p.y > -48 {
+                let _ = native_navigate_to(
+                    ctl,
+                    BlockPos {
+                        x: p.x + 8,
+                        y: (p.y - 8).max(-54),
+                        z: p.z,
+                    },
+                    1,
+                    35,
+                    min_hp,
+                );
+                continue;
+            }
             return Err(CtlError(
                 "No accessible lava pool found to cast obsidian".into(),
             ));

@@ -189,17 +189,12 @@ pub fn native_surface_to_sky(
             }
             continue;
         }
-        let step_floor = BlockPos {
-            x: nx,
-            y: cur.y,
-            z: nz,
-        };
-        let needs_floor = vcache
+        let step_floor = bp(nx, cur.y, nz);
+        if vcache
             .world
             .get(&step_floor)
-            .map(|b| is_air_like(b) || is_passable_non_solid(b))
-            .unwrap_or(true);
-        if needs_floor {
+            .is_none_or(|b| is_air_like(b) || is_passable_non_solid(b))
+        {
             if throwaway.is_none() {
                 throwaway = hotbar_throwaway(ctl);
             }
@@ -208,17 +203,15 @@ pub fn native_surface_to_sky(
                     let _ = ctl.select(blk);
                     tools.held = Some(blk.to_string());
                 }
-                if ctl.place(step_floor, Some(blk), false).is_ok() {
+                let place_ok = ctl.place(step_floor, Some(blk), false).is_ok()
+                    || (ctl.place(bp(nx, cur.y - 1, nz), Some(blk), false).is_ok()
+                        && ctl.place(step_floor, Some(blk), false).is_ok());
+                if place_ok {
                     vcache.world.insert(step_floor, blk.to_string());
                 }
             }
         }
-        let next_pos = BlockPos {
-            x: nx,
-            y: cur.y + 1,
-            z: nz,
-        };
-        let moved = ctl.goto(next_pos, 0.3, false, 4).is_ok();
+        let moved = ctl.goto(bp(nx, cur.y + 1, nz), 0.3, false, 4).is_ok();
         let after = ctl.state()?.block_pos;
         if !moved || after.y <= cur.y {
             dir_idx += 1;
@@ -339,11 +332,15 @@ pub fn native_explore_step(ctl: &dyn CtlClient, idx: usize) {
     ];
     if let Ok(st) = ctl.state() {
         let (dx, dz) = DIRS[idx % 8];
-        let dst = BlockPos {
-            x: st.block_pos.x + dx,
-            y: st.block_pos.y,
-            z: st.block_pos.z + dz,
-        };
-        let _ = ctl.goto(dst, 3.0, st.food > 12, 6);
+        let _ = ctl.goto(
+            BlockPos {
+                x: st.block_pos.x + dx,
+                y: st.block_pos.y,
+                z: st.block_pos.z + dz,
+            },
+            3.0,
+            st.food > 12,
+            6,
+        );
     }
 }
