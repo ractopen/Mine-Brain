@@ -4,8 +4,39 @@ use super::baritone::*;
 use super::baritone_monitor::WaitState;
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::runlog::record_event;
-use crate::types::BlockPos;
-use crate::types::PlayerState;
+use crate::types::{BlockPos, PlayerState};
+
+fn is_clearable_unstick_block(blk: &str, has_pick: bool) -> bool {
+    let is_soft = blk.ends_with("_leaves")
+        || matches!(
+            blk,
+            "dirt" | "grass_block" | "sand" | "gravel" | "snow" | "clay" | "soul_sand"
+        );
+    let is_stone = has_pick
+        && (blk.ends_with("_ore")
+            || matches!(
+                blk,
+                "stone"
+                    | "cobblestone"
+                    | "deepslate"
+                    | "cobbled_deepslate"
+                    | "andesite"
+                    | "diorite"
+                    | "granite"
+                    | "tuff"
+                    | "calcite"
+                    | "sandstone"
+                    | "netherrack"
+            ));
+    is_soft || is_stone
+}
+
+fn try_clear(ctl: &dyn CtlClient, pos: BlockPos, has_pick: bool) {
+    let blk = ctl.block(pos).unwrap_or_default();
+    if is_clearable_unstick_block(&blk, has_pick) {
+        let _ = ctl.break_block(pos);
+    }
+}
 
 impl BaritoneClient {
     /// Track inventory/position progress; auto-unstick, fail fast on rejected goals, and abort stalls.
@@ -46,14 +77,14 @@ impl BaritoneClient {
             if ws.stall_polls == 12 && !ws.unstuck_tried {
                 ws.unstuck_tried = true;
                 println!(
-                    "[Unstick] Stuck near ({},{},{}) — clearing blocking dirt/leaves & stepping back...",
+                    "[Unstick] Stuck near ({},{},{}) — clearing headroom/pit walls & stepping back...",
                     st.block_pos.x, st.block_pos.y, st.block_pos.z
                 );
                 record_event(
                     ctl,
                     "auto_unstick",
                     format!(
-                        "Stuck near ({},{},{}); breaking soft corner block + backing up",
+                        "Stuck near ({},{},{}); clearing headroom + blocking blocks",
                         st.block_pos.x, st.block_pos.y, st.block_pos.z
                     ),
                 );
@@ -65,36 +96,42 @@ impl BaritoneClient {
                 {
                     let _ = ctl.select(pick);
                 }
-                // Break blocking soft blocks (or stone when holding a pickaxe) right in front at eye/head level.
+                // Normalize Y if caught mid-jump in a 1x1 pit.
+                let below = BlockPos {
+                    y: st.block_pos.y - 1,
+                    ..st.block_pos
+                };
+                let base_y = if ctl.block(below).unwrap_or_default() == "air" {
+                    st.block_pos.y - 1
+                } else {
+                    st.block_pos.y
+                };
+                // Clear overhead ceiling so jump-outs from 1x1 pits cannot bonk head.
+                for dy in [2_i32, 3] {
+                    try_clear(
+                        ctl,
+                        BlockPos {
+                            x: st.block_pos.x,
+                            y: base_y + dy,
+                            z: st.block_pos.z,
+                        },
+                        has_pick,
+                    );
+                }
+                // Clear forward blocking blocks at feet/eye/head level.
                 let yaw_rad = st.yaw.to_radians();
                 let fx = (-yaw_rad.sin()).round() as i32;
                 let fz = yaw_rad.cos().round() as i32;
                 for dy in [1_i32, 0, 2] {
-                    let target = BlockPos {
-                        x: st.block_pos.x + fx,
-                        y: st.block_pos.y + dy,
-                        z: st.block_pos.z + fz,
-                    };
-                    let blk = ctl.block(target).unwrap_or_default();
-                    let is_soft = blk.ends_with("_leaves")
-                        || matches!(
-                            blk.as_str(),
-                            "dirt" | "grass_block" | "sand" | "gravel" | "snow" | "clay"
-                        );
-                    let is_stone = has_pick
-                        && matches!(
-                            blk.as_str(),
-                            "stone"
-                                | "cobblestone"
-                                | "deepslate"
-                                | "cobbled_deepslate"
-                                | "andesite"
-                                | "diorite"
-                                | "granite"
-                        );
-                    if is_soft || is_stone {
-                        let _ = ctl.break_block(target);
-                    }
+                    try_clear(
+                        ctl,
+                        BlockPos {
+                            x: st.block_pos.x + fx,
+                            y: base_y + dy,
+                            z: st.block_pos.z + fz,
+                        },
+                        has_pick,
+                    );
                 }
                 let _ = ctl.run_raw(&["move", "back", "0.8"]);
                 let _ = self.resume(ctl);

@@ -21,8 +21,16 @@ pub fn state<C: CtlClient + ?Sized>(c: &C) -> CtlResult<PlayerState> {
         food: p.get("food").and_then(|x| x.as_i64()).unwrap_or(20) as i32,
         pos: (px, py, pz),
         block_pos: BlockPos::from_f64(px, py, pz),
-        yaw: p.get("yaw").and_then(|x| x.as_f64()).unwrap_or(0.0),
-        pitch: p.get("pitch").and_then(|x| x.as_f64()).unwrap_or(0.0),
+        yaw: p
+            .get("yaw")
+            .or_else(|| v.get("yaw"))
+            .and_then(|x| x.as_f64())
+            .unwrap_or(0.0),
+        pitch: p
+            .get("pitch")
+            .or_else(|| v.get("pitch"))
+            .and_then(|x| x.as_f64())
+            .unwrap_or(0.0),
         dimension: v
             .get("dimension")
             .and_then(|x| x.as_str())
@@ -42,6 +50,7 @@ pub fn state<C: CtlClient + ?Sized>(c: &C) -> CtlResult<PlayerState> {
         time_of_day: v
             .get("time")
             .and_then(|t| t.get("time_of_day"))
+            .or_else(|| v.get("day_time"))
             .and_then(|x| x.as_i64())
             .unwrap_or(6000),
     })

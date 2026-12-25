@@ -53,7 +53,7 @@ In `incidents` mode:
    - If the same `DragonPhase` runs 3 consecutive times with unchanged `(total_item_count, occupied_slots)`, emit `known_failure_loop` and stop cleanly instead of spinning forever.
 6. **Stall / unstick discipline:**
    - Fail fast at 4 stall polls if Baritone chat reports `"Unable to mine"`, `"No path to the goal"`, or `"Unable to do it"`.
-   - Wait 12 stall polls before attempting one corner-clear + step-back (avoids interrupting legitimate 3-5s bare-hand wood/ore breaks), and abort with `stalled` at 24 polls.
+   - Wait 12 stall polls before `[Unstick]`: normalize `base_y` if caught mid-jump, clear overhead ceiling (`base_y + 2`, `base_y + 3`) so jump-outs from 1x1 pits cannot bonk head, and clear forward soft/stone/ore blocks with the best pickaxe selected. Abort with `stalled` at 24 polls.
 7. **Use `run-chain 00_get_wood` for full crafting progression:**
    - `tasks/00_get_wood.json` .. `09_end_crystals_and_dragon.json` execute full crafting, smelting, and gear upgrades (unlike raw `dragon-run` resource-gathering stubs). Run `minebrain run-chain 00_get_wood` from the repo root so `./tasks` resolves.
 8. **Explicit pickaxe selection (`autoTool false` in `baritone-rs v0.1.0`):**
