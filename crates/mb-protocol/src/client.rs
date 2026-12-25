@@ -111,7 +111,9 @@ pub trait HorizonClient: Send + Sync {
         let col = self.blocks_box_raw(pos.offset(0, 1, 0), top)?;
         let roofed = col.values().any(|raw| {
             let b = clean_block_name(raw);
-            !matches!(b, "" | "air" | "cave_air" | "void_air") && !b.ends_with("_leaves")
+            !matches!(b, "" | "air" | "cave_air" | "void_air")
+                && !b.ends_with("_leaves")
+                && !b.ends_with("_log")
         });
         Ok(if roofed { 0 } else { 15 })
     }

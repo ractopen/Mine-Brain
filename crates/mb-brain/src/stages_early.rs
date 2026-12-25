@@ -92,8 +92,11 @@ pub fn step_early_stage(
 ) -> CtlResult<Option<ActiveAction>> {
     match stage {
         Stage::WoodBootstrap => {
-            surface_to_sky(ctl, bb, 63, 90)?;
-            if bb.count_any(ALL_LOGS) < 3 && bb.wood_plank_equivalents() < 12 {
+            let need_wood = bb.count_any(ALL_LOGS) < 3 && bb.wood_plank_equivalents() < 12;
+            if need_wood {
+                if bb.snap.state.block_pos.y < 60 {
+                    surface_to_sky(ctl, bb, 63, 90)?;
+                }
                 mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 3, 90)?;
             }
             if bb.count_any(STONE_MATS) >= 3 {
