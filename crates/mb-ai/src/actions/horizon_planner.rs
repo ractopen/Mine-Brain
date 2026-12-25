@@ -224,7 +224,6 @@ pub fn run_furnace_wait_window(ctl: &dyn CtlClient, fpos: BlockPos, wait_s: u64,
                         .unwrap_or((false, 0));
                 if mined == 0 {
                     if !organized {
-                        organized = true;
                         let _ = prune_inventory_clutter(ctl, 10);
                         let _ = crate::inventory::organize_inventory(ctl);
                     }
