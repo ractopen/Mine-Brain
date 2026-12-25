@@ -216,7 +216,7 @@ pub fn choose_trash_slots(bb: &Blackboard) -> Vec<(i32, String)> {
             }
             "furnace" => {
                 furns += 1;
-                furns > 1
+                furns > 2
             }
             "wooden_pickaxe" => has_iron_pick,
             "stone_pickaxe" => has_dia_pick,

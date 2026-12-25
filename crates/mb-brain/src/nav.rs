@@ -276,6 +276,9 @@ pub fn mine_targets_until(
         if !blocks.iter().any(|b| can_harvest(b, &bb.snap.slots)) {
             return Ok(false);
         }
+        if bb.free_slots() <= 2 {
+            let _ = crate::inventory::prune_clutter(ctl, bb, 8);
+        }
         let mut cur = bb.snap.state.block_pos;
         let local: Vec<BlockPos> = bb
             .world
