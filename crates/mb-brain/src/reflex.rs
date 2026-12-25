@@ -1,9 +1,4 @@
 //! Priority Reflex Layer (`Reflex > Combat > Goal`) evaluated EVERY tick at 10-20 Hz.
-//!
-//! Handles: death detection (+ `run_state.json` death save), live `mlg::plan_water_clutch`,
-//! Nether-aware single-click lava/fire escape, drowning escape, shielded Creeper block+retreat,
-//! Ghast fireball deflection/cover, close hostile defense + 6-bearing hazard-checked sprint-away,
-//! Dragon's Breath (`area_effect_cloud`) dodge, and ranked cooked-first interruptible auto-eat.
 
 use crate::blackboard::Blackboard;
 use crate::inventory::select_or_swap;
@@ -192,7 +187,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
 
     // 6. Shielded Creeper, ranged shooter (16m / 20m on hit), and close hostile reflex (no 4.5-7.5m dead zone!).
     let shielded = bb.has_shield_equipped();
-    let took_damage = st.health + 0.25 < bb.last_hp;
+    let took_damage = bb.damage_taken.take().is_some() || st.health + 0.25 < bb.last_hp;
     if let Some(mob) = bb
         .snap
         .entities
@@ -238,13 +233,17 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             if let Some(weapon) = bb.best_weapon() {
                 let _ = select_or_swap(ctl, bb, &weapon);
             }
-            if mdist > 4.5 {
-                let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);
-                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+            let mut in_reach = mdist <= 4.2;
+            if !in_reach {
                 let _ = ctl.goto(BlockPos::from_f64(mpos.0, mpos.1, mpos.2), 2.5, true, 3);
-                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                in_reach = ctl
+                    .entities(6)
+                    .map(|es| es.iter().any(|e| e.id == mid && e.distance <= 4.2))
+                    .unwrap_or(false);
             }
-            let _ = ctl.attack(&mid);
+            if in_reach {
+                let _ = ctl.attack(&mid);
+            }
             return Ok(ReflexOutcome::Handled("melee_defense"));
         }
         close_gui(ctl, bb);
@@ -256,6 +255,10 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
     } else if took_damage && st.health < 18.0 {
         close_gui(ctl, bb);
         let _ = ctl.stop();
+        let rad = st.yaw.to_radians();
+        let (ax, az) =
+            pick_safe_escape_bearing(bb, (st.pos.0 - rad.sin(), st.pos.1, st.pos.2 + rad.cos()));
+        let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
         let _ = ctl.run_raw(&["move", "forward", "1.0", "--sprint", "--jump"]);
         return Ok(ReflexOutcome::Handled("damage_evade"));
     }

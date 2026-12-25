@@ -164,8 +164,8 @@ impl ActiveAction {
 
 /// Evaluate reflexes inside long nav/mine loops, executing interruptible `ActiveAction::Eat`.
 pub(crate) fn handle_nav_reflex(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
-    if bb.snap.state.health + 0.5 <= bb.last_hp {
-        trace::hp_drop(bb, bb.last_hp, bb.snap.state.health);
+    if let Some((from, to)) = bb.damage_taken.filter(|(f, t)| f - t >= 0.5) {
+        trace::hp_drop(bb, from, to);
     }
     match evaluate_reflexes(ctl, bb)? {
         ReflexOutcome::Clear => Ok(false),
@@ -270,11 +270,10 @@ pub fn try_sleep_through_night(
         "zombie", "skeleton", "creeper", "spider", "witch", "enderman",
     ];
     let st = &bb.snap.state;
-    if !st.is_overworld()
-        || st.is_daytime()
-        || st.block_pos.y < 52
-        || last_try.is_some_and(|t| t.elapsed() < Duration::from_secs(30))
-    {
+    if !st.is_overworld() || st.is_daytime() || st.block_pos.y < 52 {
+        return Ok(false);
+    }
+    if last_try.is_some_and(|t| t.elapsed() < Duration::from_secs(30)) {
         return Ok(false);
     }
     let Some(&bed) = BEDS.iter().find(|&&b| bb.count(b) > 0) else {
@@ -333,9 +332,10 @@ pub fn try_sleep_through_night(
         bb.snap.state.time_of_day, bpos.x, bpos.y, bpos.z
     );
     let hp0 = bb.snap.state.health;
+    let _ = ctl.goto(bpos, 1.8, false, 3);
     let _ = ctl.interact(bpos, None);
     let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_secs(7) {
+    while t0.elapsed() < Duration::from_secs(9) {
         std::thread::sleep(Duration::from_millis(250));
         bb.refresh(ctl)?;
         if bb.snap.state.is_daytime()

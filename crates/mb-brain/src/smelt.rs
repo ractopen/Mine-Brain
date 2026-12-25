@@ -84,13 +84,17 @@ pub fn start_smelt(
         bb.refresh(ctl)?;
         if let Ok(fpos2) = place_station_spot(ctl, bb, "furnace") {
             bb.refresh(ctl)?;
-            if let (Some(in2), Some(fl2)) = (
+            let loaded = match (
                 find_slot_any(bb, &[input_item], 1),
                 find_slot_any(bb, FUELS, 1),
             ) {
-                if load_furnace(ctl, fpos2, in2, fl2, false).is_ok() {
-                    furnaces.push(fpos2);
-                }
+                (Some(in2), Some(fl2)) => load_furnace(ctl, fpos2, in2, fl2, false).is_ok(),
+                _ => false,
+            };
+            if loaded {
+                furnaces.push(fpos2);
+            } else {
+                pickup_station(ctl, bb, fpos2, "furnace");
             }
         }
     }

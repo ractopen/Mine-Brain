@@ -105,8 +105,10 @@ impl BrainEngine {
         self.bb.refresh(ctl)?;
         let stage_now = select_stage(&self.bb);
         self.bb.current_stage = stage_now.label();
-        if self.bb.snap.state.health + 0.5 <= self.bb.last_hp {
-            trace::hp_drop(&self.bb, self.bb.last_hp, self.bb.snap.state.health);
+        if let Some((from, to)) = self.bb.damage_taken {
+            if from - to >= 0.5 {
+                trace::hp_drop(&self.bb, from, to);
+            }
         }
         let cur_bp = self.bb.snap.state.block_pos;
         if self.last_crumb.0.elapsed() >= Duration::from_secs(2)

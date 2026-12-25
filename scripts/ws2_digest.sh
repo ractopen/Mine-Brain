@@ -36,9 +36,9 @@ last_task = last_err = ""
 if os.path.exists(log_f):
     lines = open(log_f).read().splitlines()[-60:]
     for ln in reversed(lines):
-        if not last_task and ("[TaskEngine] Running " in ln or "[TaskEngine] Completed " in ln):
+        if not last_task and "[Brain] Stage -> " in ln:
             last_task = ln.strip()
-        if not last_err and ("error:" in ln.lower() or "Stalled" in ln):
+        if not last_err and ("[Brain] tick error:" in ln or "[Reflex] Player died" in ln):
             last_err = ln.strip()
 inc_n = sum(1 for _ in open(inc_f)) if os.path.exists(inc_f) else 0
 mem_avail = next((l.split()[1] for l in open("/proc/meminfo") if l.startswith("MemAvailable:")), "0")

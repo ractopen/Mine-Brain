@@ -128,6 +128,7 @@ pub struct Blackboard {
     pub params: Params,
     pub tick: u64,
     pub last_hp: f64,
+    pub damage_taken: Option<(f64, f64)>,
     pub last_dim: String,
     pub drowning_swimming: bool,
     pub furnace_active_at: Option<(Vec<BlockPos>, Instant)>,
@@ -156,6 +157,7 @@ impl Blackboard {
             },
             tick: 0,
             last_hp: 20.0,
+            damage_taken: None,
             last_dim: String::new(),
             drowning_swimming: false,
             furnace_active_at: None,
@@ -182,6 +184,10 @@ impl Blackboard {
         self.tick += 1;
         if self.tick > 1 {
             self.last_hp = prev_hp;
+            if self.snap.state.health + 0.25 < prev_hp {
+                let from = self.damage_taken.map_or(prev_hp, |(f, _)| f);
+                self.damage_taken = Some((from, self.snap.state.health));
+            }
         } else {
             self.last_hp = self.snap.state.health;
         }
