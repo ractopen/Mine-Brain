@@ -2,9 +2,10 @@
 
 use super::htn_runner::TaskEngine;
 use super::htn_steps::ActionStep;
+use crate::actions::horizon_native::is_open_sky;
 use crate::baritone::locate_structure;
 use crate::craft::{craft_3x3, smelt_items};
-use crate::ctl::{CtlClient, CtlError, CtlResult};
+use crate::ctl::{CtlClient, CtlResult};
 use crate::inventory::organize_inventory;
 use crate::runlog::record_event;
 use crate::tools::select_tool_for_looking;
@@ -46,7 +47,8 @@ impl TaskEngine {
                 Ok(())
             }
             ActionStep::Surface { min_y, timeout_s } => {
-                if ctl.state()?.block_pos.y >= *min_y {
+                let st0 = ctl.state()?;
+                if st0.block_pos.y >= *min_y && is_open_sky(ctl, st0.block_pos) {
                     return Ok(());
                 }
                 let _ = self.baritone.configure_survival(ctl, false);
@@ -63,11 +65,14 @@ impl TaskEngine {
                         .take(3)
                         .any(|m| m.contains("No higher location found"))
                 {
-                    // Open-air valley/ravine floor below min_y: `/b surface` sees sky and exits;
-                    // climb out via GoalYLevel (`/b goto <min_y>`) instead.
-                    sent = self.baritone.exec(ctl, &format!("goto {min_y}"))?;
+                    let climb_y = if is_open_sky(ctl, st0.block_pos) {
+                        *min_y
+                    } else {
+                        st0.block_pos.y.max(*min_y) + 12
+                    };
+                    sent = self.baritone.exec(ctl, &format!("goto {climb_y}"))?;
                 }
-                println!("[TaskEngine] Surfacing (y >= {min_y}): {sent}");
+                println!("[TaskEngine] Surfacing (y >= {min_y} & open sky): {sent}");
                 record_event(ctl, "surface_start", format!("min_y={min_y}"));
                 self.baritone
                     .wait_while(ctl, *timeout_s, 250, self.min_hp, |c| {
@@ -75,7 +80,7 @@ impl TaskEngine {
                         if let Ok((slots, _, _)) = c.inventory() {
                             select_tool_for_looking(c, &slots, Some("pickaxe"));
                         }
-                        Ok(st.block_pos.y >= *min_y)
+                        Ok(st.block_pos.y >= *min_y && is_open_sky(c, st.block_pos))
                     })
             }
             ActionStep::Descend { max_y, timeout_s } => {
@@ -100,132 +105,7 @@ impl TaskEngine {
                 count_items,
                 blocks,
                 timeout_s,
-            } => {
-                let soft_only = blocks.iter().all(|blk| {
-                    blk.ends_with("_log")
-                        || blk.ends_with("_leaves")
-                        || matches!(
-                            blk.as_str(),
-                            "dirt" | "grass_block" | "sand" | "gravel" | "clay"
-                        )
-                });
-                let _ = organize_inventory(ctl);
-                // Enforce hardline Minecraft harvest-tier rules from rules/minecraft_26_3.json BEFORE starting Baritone!
-                if let Ok(rules) = crate::brain::GameRules::load_default()
-                    && let Ok((slots, _, _)) = ctl.inventory()
-                {
-                    for blk in blocks {
-                        if let Err(reason) = rules.check_can_harvest(blk, &slots) {
-                            return Err(CtlError(reason));
-                        }
-                    }
-                }
-                if soft_only {
-                    let _ = self.baritone.configure_survival(ctl, false);
-                    let _ = self.baritone.exec(ctl, "set allowBreak true");
-                    let _ = self.baritone.exec(ctl, "set allowPlace true");
-                    if let Ok((slots, _, _)) = ctl.inventory() {
-                        let want_axe = blocks.iter().any(|b| b.ends_with("_log"));
-                        let underground = ctl.state().map(|s| s.block_pos.y < 62).unwrap_or(false);
-                        let preferred = if underground {
-                            crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
-                        } else if want_axe {
-                            crate::tools::pick_best_tool_in_hotbar(&slots, "axe")
-                        } else {
-                            crate::tools::pick_best_tool_in_hotbar(&slots, "shovel")
-                        };
-                        if let Some(tool) = preferred {
-                            let _ = ctl.select(tool);
-                        }
-                    }
-                    crate::tick::wait(Duration::from_millis(200));
-                } else {
-                    if !crate::baritone::has_any_pickaxe(ctl) {
-                        return Err(CtlError(format!(
-                            "Refusing to mine {:?} bare-handed! Craft a wooden_pickaxe first.",
-                            blocks
-                        )));
-                    }
-                    let _ = self.baritone.configure_survival(ctl, false);
-                    // baritone-rs v0.1.0 autoTool can select an empty slot and punch stone bare-handed;
-                    // disable autoTool and explicitly hold our best hotbar pickaxe instead.
-                    let _ = self.baritone.exec(ctl, "set autoTool false");
-                    if let Ok((slots, _, _)) = ctl.inventory()
-                        && let Some(pick) =
-                            crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
-                    {
-                        let _ = ctl.select(pick);
-                    }
-                    crate::tick::wait(Duration::from_millis(200));
-                }
-                let blk_refs: Vec<&str> = blocks.iter().map(String::as_str).collect();
-                // For probabilistic drops (e.g., flint from gravel), don't cap Baritone's block count at target+4;
-                // let wait_while stop Baritone the instant inventory reaches target_count.
-                let probabilistic = count_items.iter().any(|it| it == "flint");
-                let baritone_qty = if probabilistic {
-                    None
-                } else {
-                    Some(*target_count + 4)
-                };
-                let sent = self.baritone.mine(ctl, baritone_qty, &blk_refs)?;
-                println!(
-                    "[TaskEngine] {sent} (target {:?} >= {target_count})",
-                    count_items
-                );
-                record_event(
-                    ctl,
-                    "bmine_start",
-                    format!("{sent} (target {count_items:?} >= {target_count})"),
-                );
-                let fallback_tool = if !soft_only {
-                    Some("pickaxe")
-                } else if blocks.iter().any(|b| b.ends_with("_log")) {
-                    Some("axe")
-                } else {
-                    Some("shovel")
-                };
-                let rules = crate::brain::GameRules::load_default().ok();
-                let res = self
-                    .baritone
-                    .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
-                        let (mut slots, _, _) = c.inventory()?;
-                        if !soft_only
-                            && crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe").is_none()
-                        {
-                            // Pull any backup pickaxe from main inventory (9..35) into hotbar slot 1.
-                            let _ = organize_inventory(c);
-                            slots = c.inventory()?.0;
-                            if crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe").is_none() {
-                                let _ = self.baritone.stop(c);
-                                return Err(CtlError(format!(
-                                    "Pickaxe broke mid-mine on {blocks:?}; aborting to craft replacement"
-                                )));
-                            }
-                        }
-                        if !soft_only
-                            && let Some(r) = &rules
-                        {
-                            for blk in blocks {
-                                if let Err(reason) = r.check_can_harvest(blk, &slots) {
-                                    let _ = self.baritone.stop(c);
-                                    return Err(CtlError(format!(
-                                        "Pickaxe tier dropped mid-mine: {reason}"
-                                    )));
-                                }
-                            }
-                        }
-                        select_tool_for_looking(c, &slots, fallback_tool);
-                        let sum: i32 = slots
-                            .iter()
-                            .filter(|s| count_items.iter().any(|it| strip_mc_prefix(it) == s.item))
-                            .map(|s| s.count)
-                            .sum();
-                        Ok(sum >= *target_count)
-                    });
-                let _ = ctl.collect(8);
-                let _ = organize_inventory(ctl);
-                res
-            }
+            } => self.run_bmine(ctl, *target_count, count_items, blocks, *timeout_s),
             ActionStep::Bgoto { x, y, z, timeout_s } => {
                 let pos = BlockPos {
                     x: *x,

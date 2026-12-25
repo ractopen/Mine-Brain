@@ -3,6 +3,7 @@
 use crate::trait_ctl::{CtlClient, CtlResult, InventoryView};
 use mb_core::types::{BlockPos, InventorySlot, PlayerState, remaining_durability, strip_mc_prefix};
 use serde_json::Value;
+use std::collections::HashMap;
 
 pub fn state<C: CtlClient + ?Sized>(c: &C) -> CtlResult<PlayerState> {
     let v = c.run_raw(&["state"])?;
@@ -128,6 +129,52 @@ pub fn block<C: CtlClient + ?Sized>(c: &C, pos: BlockPos) -> CtlResult<String> {
     let v = c.run_raw(&["block", &xs, &ys, &zs])?;
     let raw = v.get("block").and_then(|x| x.as_str()).unwrap_or("air");
     Ok(strip_mc_prefix(raw).to_string())
+}
+
+/// Bulk-read all non-air blocks in `[min..=max]` via Horizon's `blocks` command (up to 32,768 blocks/call).
+pub fn blocks_box<C: CtlClient + ?Sized>(
+    c: &C,
+    min: BlockPos,
+    max: BlockPos,
+) -> CtlResult<HashMap<BlockPos, String>> {
+    let (x1, x2) = (min.x.min(max.x).to_string(), min.x.max(max.x).to_string());
+    let (y1, y2) = (min.y.min(max.y).to_string(), min.y.max(max.y).to_string());
+    let (z1, z2) = (min.z.min(max.z).to_string(), min.z.max(max.z).to_string());
+    let v = c.run_raw(&["blocks", &x1, &y1, &z1, &x2, &y2, &z2])?;
+    let mut map = HashMap::new();
+    if let Some(arr) = v.get("blocks").and_then(|x| x.as_array()) {
+        for entry in arr {
+            if let Some(a) = entry.as_array()
+                && a.len() >= 4
+                && let (Some(x), Some(y), Some(z), Some(raw)) =
+                    (a[0].as_i64(), a[1].as_i64(), a[2].as_i64(), a[3].as_str())
+            {
+                map.insert(
+                    BlockPos {
+                        x: x as i32,
+                        y: y as i32,
+                        z: z as i32,
+                    },
+                    strip_mc_prefix(raw).to_string(),
+                );
+            }
+        }
+    }
+    Ok(map)
+}
+
+/// Query sky light (`0..=15`) at `pos` via Horizon's `light` command (`15` = full open sky).
+pub fn sky_light<C: CtlClient + ?Sized>(c: &C, pos: BlockPos) -> CtlResult<u8> {
+    let xs = pos.x.to_string();
+    let ys = pos.y.to_string();
+    let zs = pos.z.to_string();
+    let v = c.run_raw(&["light", &xs, &ys, &zs, &xs, &ys, &zs])?;
+    let ch = v
+        .get("sky")
+        .and_then(|x| x.as_str())
+        .and_then(|s| s.chars().next())
+        .unwrap_or('0');
+    Ok(ch.to_digit(16).unwrap_or(0) as u8)
 }
 
 pub fn find_block<C: CtlClient + ?Sized>(

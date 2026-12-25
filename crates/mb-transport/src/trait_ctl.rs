@@ -2,6 +2,7 @@
 
 use mb_core::types::{BlockPos, InventorySlot, PlayerState};
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// Structured error returned by `horizon-ctl` or process invocation.
 #[derive(Debug, Clone)]
@@ -42,6 +43,14 @@ pub trait CtlClient {
 
     fn block(&self, pos: BlockPos) -> CtlResult<String> {
         crate::protocol::block(self, pos)
+    }
+
+    fn blocks_box(&self, min: BlockPos, max: BlockPos) -> CtlResult<HashMap<BlockPos, String>> {
+        crate::protocol::blocks_box(self, min, max)
+    }
+
+    fn sky_light(&self, pos: BlockPos) -> CtlResult<u8> {
+        crate::protocol::sky_light(self, pos)
     }
 
     fn find_block(&self, name: &str, radius: i32) -> CtlResult<Vec<BlockPos>> {
