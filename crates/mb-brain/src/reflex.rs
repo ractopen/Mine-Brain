@@ -225,7 +225,19 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             let _ = ctl.run_raw(&["move", "forward", "1.1", "--sprint", "--jump"]);
             return Ok(ReflexOutcome::Handled("creeper_reflex"));
         }
-        if mtype != "creeper" && shielded && st.health >= 10.0 && mdist <= 14.0 {
+        let lone_melee = !RANGED_HOSTILES.contains(&mtype.as_str())
+            && mtype != "creeper"
+            && st.health >= 14.0
+            && mdist <= 5.5
+            && bb.best_weapon().is_some()
+            && bb
+                .snap
+                .entities
+                .iter()
+                .filter(|e| HOSTILES.contains(&e.mob_type.as_str()) && e.distance <= 9.0)
+                .count()
+                <= 1;
+        if mtype != "creeper" && ((shielded && st.health >= 10.0 && mdist <= 14.0) || lone_melee) {
             close_gui(ctl, bb);
             let _ = ctl.stop();
             if let Some(weapon) = bb.best_weapon() {

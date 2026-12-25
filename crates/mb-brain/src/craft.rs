@@ -177,6 +177,7 @@ pub(crate) fn place_station_spot(
                 let above = bb.world.name_at(p.offset(0, 1, 0));
                 if !(is_air_like(b) || is_passable(b))
                     || is_air_like(below)
+                    || is_passable(below)
                     || is_liquid(below)
                     || is_liquid(above)
                 {
@@ -184,6 +185,7 @@ pub(crate) fn place_station_spot(
                 }
                 if !is_air_like(b) && is_passable(b) {
                     let _ = ctl.break_block(p, 2);
+                    let _ = select_or_swap(ctl, bb, station);
                 }
                 if ctl.place(p, Some(station), false).is_ok() {
                     bb.world.set_block(p, format!("minecraft:{station}"));
