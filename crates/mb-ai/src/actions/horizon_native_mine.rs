@@ -8,14 +8,14 @@ use crate::ctl::{CtlClient, CtlResult};
 use crate::types::{BlockPos, strip_mc_prefix};
 use std::time::{Duration, Instant};
 
-/// True when `pos` has open sky overhead (`sky_light >= 12`) AND is not trapped at the bottom of a 1x1 pit
-/// (at least 1 cardinal neighbor has clear body space at `y` and `y+1`, or is a 1-block step-up).
+/// True when `pos` has surface sky light (`sky_light >= 8`, covering shaded forest canopies where sky=9..12
+/// while excluding caves/tunnels where sky=0..3) AND is not trapped at the bottom of a 1x1 pit.
 pub fn is_open_sky(ctl: &dyn CtlClient, pos: BlockPos) -> bool {
     let head = BlockPos {
         y: pos.y + 1,
         ..pos
     };
-    if !ctl.sky_light(head).map(|s| s >= 12).unwrap_or(false) {
+    if !ctl.sky_light(head).map(|s| s >= 8).unwrap_or(false) {
         return false;
     }
     let Ok(box_map) = ctl.blocks_box(

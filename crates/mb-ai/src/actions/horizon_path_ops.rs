@@ -148,6 +148,7 @@ pub fn native_surface_to_sky(
     let mut dir_idx = best_stair_dir_index(&vcache, st0.block_pos);
     let mut throwaway = hotbar_throwaway(ctl);
     let mut cur = st0.block_pos;
+    let mut stuck_turns = 0u32;
 
     while start.elapsed() < deadline {
         safety.tick(ctl, min_hp, false)?;
@@ -188,6 +189,10 @@ pub fn native_surface_to_sky(
         );
         if !ok {
             dir_idx += 1;
+            stuck_turns += 1;
+            if stuck_turns >= 8 {
+                return Ok(false);
+            }
             continue;
         }
         let step_floor = BlockPos {
@@ -223,8 +228,20 @@ pub fn native_surface_to_sky(
         let after = ctl.state()?.block_pos;
         if !moved || after.y <= cur.y {
             dir_idx += 1;
+            stuck_turns += 1;
             cur = after;
+            if stuck_turns >= 4 {
+                // If already above min_y (e.g. under a tree overhang), walk horizontally out to open sky.
+                if cur.y >= min_y {
+                    native_explore_step(ctl, stuck_turns as usize);
+                    cur = ctl.state()?.block_pos;
+                }
+                if stuck_turns >= 8 {
+                    return Ok(cur.y >= min_y && is_open_sky(ctl, cur));
+                }
+            }
         } else {
+            stuck_turns = 0;
             cur = after;
         }
     }
