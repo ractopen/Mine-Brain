@@ -153,6 +153,29 @@ pub fn navigate_step_blocking(
                     i = j + 1;
                 }
                 MoveKind::Mine => {
+                    if step.pos.y < prev.y {
+                        let (mut n, mut creeper) = (0usize, false);
+                        for e in &bb.snap.entities {
+                            if matches!(
+                                e.mob_type.as_str(),
+                                "zombie"
+                                    | "skeleton"
+                                    | "creeper"
+                                    | "spider"
+                                    | "cave_spider"
+                                    | "witch"
+                            ) && BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2).dist(step.pos)
+                                <= 6.0
+                            {
+                                n += 1;
+                                creeper |= e.mob_type == "creeper";
+                            }
+                        }
+                        if creeper || n >= 2 {
+                            trace::nav_event(bb, "nav_stall", "mob_pit_avoid", step.pos, 0.0);
+                            return Ok(false);
+                        }
+                    }
                     let mut ok = true;
                     if step.pos.y > prev.y {
                         ok &= break_block_cached(ctl, bb, prev.offset(0, 2, 0), 5);
