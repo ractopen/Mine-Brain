@@ -56,7 +56,7 @@ prepare_low_ram_player_dir() {
   set_kv "$opt" "pauseOnLostFocus" "false"
   set_kv "$opt" "renderDistance" "3"
   set_kv "$opt" "simulationDistance" "4"
-  set_kv "$opt" "maxFps" "20"
+  set_kv "$opt" "maxFps" "60"
   set_kv "$opt" "mipmapLevels" "0"
   set_kv "$opt" "particles" "2"
   set_kv "$opt" "renderClouds" '"false"'
@@ -69,9 +69,9 @@ prepare_low_ram_player_dir() {
   fi
   touch "$gfx"
   set_kv "$gfx" "lodDistance" "0"
-  set_kv "$gfx" "resolutionScale" "50"
-  set_kv "$gfx" "targetFps" "20"
-  set_kv "$gfx" "batteryMode" "true"
+  set_kv "$gfx" "resolutionScale" "70"
+  set_kv "$gfx" "targetFps" "60"
+  set_kv "$gfx" "batteryMode" "false"
   set_kv "$gfx" "animatedTextures" "false"
   set_kv "$gfx" "sky" "false"
   set_kv "$gfx" "fog" "false"
