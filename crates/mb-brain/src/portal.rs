@@ -359,7 +359,12 @@ pub fn safe_dig_down_to(
             && (is_air_like(&bname) || can_harvest(&bname, &bb.snap.slots))
         {
             if is_air_like(&bname) {
-                let _ = ctl.goto(below, 0.2, false, 2);
+                if same_y > 0 {
+                    let _ = ctl.look_at(cur.x as f64 + 0.5, cur.y as f64, cur.z as f64 + 0.5);
+                    let _ = ctl.run_raw(&["move", "forward", "0.35"]);
+                } else {
+                    let _ = ctl.goto(below, 0.2, false, 2);
+                }
                 step_n += 1;
                 continue;
             }

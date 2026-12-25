@@ -210,6 +210,20 @@ pub fn navigate_step_blocking(
         } else {
             stalls += 1;
             trace::nav_event(bb, "nav_oscillate", "no_progress", goal, best_dist2);
+            let now = bb.snap.state.block_pos;
+            if is_air_like(bb.world.name_at(now.offset(0, -1, 0))) {
+                let step_to = path.steps.first().map(|s| s.pos).unwrap_or(now);
+                let _ = ctl.look_at(
+                    step_to.x as f64 + 0.5,
+                    step_to.y as f64,
+                    step_to.z as f64 + 0.5,
+                );
+                let _ = if step_to.y > now.y {
+                    ctl.run_raw(&["move", "forward", "0.35", "--jump"])
+                } else {
+                    ctl.run_raw(&["move", "forward", "0.35"])
+                };
+            }
             if stalls >= 3 {
                 return Ok(false);
             }
