@@ -94,6 +94,15 @@ impl TaskEngine {
                     }
                     if after.y >= cur.y - 1 {
                         dir_idx += 1;
+                        if dir_idx.is_multiple_of(4) {
+                            let (ex, ez) = DIRS[(dir_idx / 4) % 4];
+                            let esc = BlockPos {
+                                x: after.x + ex * 10,
+                                y: after.y,
+                                z: after.z + ez * 10,
+                            };
+                            let _ = native_navigate_to(ctl, esc, 2, 20, self.min_hp);
+                        }
                     }
                 }
                 Err(CtlError(format!(

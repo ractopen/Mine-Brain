@@ -27,17 +27,11 @@ impl VoxelCache {
         half_xz: i32,
         half_y: i32,
     ) -> CtlResult<Self> {
-        let min_b = BlockPos {
-            x: center.x - half_xz,
-            y: center.y - half_y,
-            z: center.z - half_xz,
-        };
-        let max_b = BlockPos {
-            x: center.x + half_xz,
-            y: center.y + half_y,
-            z: center.z + half_xz,
-        };
-        let world = ctl.blocks_box(min_b, max_b)?;
+        let bp = |x, y, z| BlockPos { x, y, z };
+        let world = ctl.blocks_box(
+            bp(center.x - half_xz, center.y - half_y, center.z - half_xz),
+            bp(center.x + half_xz, center.y + half_y, center.z + half_xz),
+        )?;
         Ok(Self {
             center,
             half_xz,
@@ -87,8 +81,22 @@ pub fn clear_if_solid_fast(
     if !is_safe_voxel_break(world, pos) {
         return false;
     }
+    let is_falling = matches!(blk.as_str(), "gravel" | "sand" | "red_sand");
     if tools.break_block_fast(ctl, pos, &blk) {
         world.remove(&pos);
+        // Gravity blocks (gravel/sand) fall straight back into `pos` — drain the column until clear!
+        if is_falling {
+            for _ in 0..8 {
+                std::thread::sleep(Duration::from_millis(260));
+                let Ok(cur_b) = ctl.block(pos) else { break };
+                if is_air_like(&cur_b) || is_passable_non_solid(&cur_b) {
+                    break;
+                }
+                if !tools.break_block_fast(ctl, pos, &cur_b) {
+                    return false;
+                }
+            }
+        }
         true
     } else {
         false
