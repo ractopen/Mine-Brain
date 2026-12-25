@@ -99,7 +99,9 @@ pub fn native_surface_to_sky(
             y: cur.y + 1,
             z: nz,
         };
-        if ctl.goto(next_pos, 0.85, false, 4).is_err() {
+        if ctl.goto(next_pos, 0.3, false, 5).is_err()
+            || ctl.state().map(|s| s.block_pos.y <= cur.y).unwrap_or(true)
+        {
             dir_idx += 1;
         }
     }

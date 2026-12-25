@@ -232,7 +232,7 @@ pub fn native_navigate_to(
                         y: path.steps[j].pos.1,
                         z: path.steps[j].pos.2,
                     };
-                    let _ = ctl.goto(batch_dst, 0.9, st.food > 12, 5);
+                    let _ = ctl.goto(batch_dst, 0.35, st.food > 12, 6);
                     prev = batch_dst;
                     i = j + 1;
                 }
@@ -259,7 +259,7 @@ pub fn native_navigate_to(
                     if !ok1 || !ok2 {
                         return Ok(false);
                     }
-                    let _ = ctl.goto(dst, 0.85, false, 4);
+                    let _ = ctl.goto(dst, 0.3, false, 5);
                     prev = dst;
                     i += 1;
                 }
@@ -298,7 +298,7 @@ pub fn native_navigate_to(
                         Some(&blk),
                         true,
                     );
-                    let _ = ctl.goto(dst, 0.85, false, 4);
+                    let _ = ctl.goto(dst, 0.3, false, 5);
                     prev = dst;
                     i += 1;
                 }

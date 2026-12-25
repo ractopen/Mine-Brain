@@ -123,7 +123,7 @@ pub fn native_dig_down_for_stone(
             y: cur.y - 1,
             z: nz,
         };
-        let _ = ctl.goto(target_step, 0.85, false, 4);
+        let _ = ctl.goto(target_step, 0.3, false, 5);
         let _ = ctl.collect(6);
         if let Ok(fresh) = ctl.blocks_box(
             BlockPos {
