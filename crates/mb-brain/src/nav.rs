@@ -91,13 +91,28 @@ pub fn navigate_step_blocking(
             continue;
         };
         let mut prev = cur;
-        for step in path.steps.iter().take(16) {
-            if start.elapsed() >= deadline {
-                break;
-            }
+        let max_steps = path.steps.len().min(18);
+        let mut i = 0;
+        while i < max_steps && start.elapsed() < deadline {
+            let step = path.steps[i];
             match step.kind {
                 MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall => {
-                    let _ = ctl.goto(step.pos, 0.75, sprint, 5);
+                    // Batch all contiguous walk/step/fall steps into ONE smooth `goto` call (zero 1-block stutter!).
+                    let mut j = i;
+                    while j + 1 < max_steps
+                        && (j - i) < 14
+                        && matches!(
+                            path.steps[j + 1].kind,
+                            MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall
+                        )
+                    {
+                        j += 1;
+                    }
+                    let dst = path.steps[j].pos;
+                    let near = if j + 1 < max_steps { 0.9 } else { 0.35 };
+                    let _ = ctl.goto(dst, near, sprint, 6);
+                    prev = dst;
+                    i = j + 1;
                 }
                 MoveKind::Mine => {
                     if step.pos.y > prev.y {
@@ -108,6 +123,8 @@ pub fn navigate_step_blocking(
                     let _ = break_block_cached(ctl, bb, step.pos.offset(0, 1, 0), 5);
                     let _ = break_block_cached(ctl, bb, step.pos, 5);
                     let _ = ctl.goto(step.pos, 0.35, false, 4);
+                    prev = step.pos;
+                    i += 1;
                 }
                 MoveKind::Pillar => {
                     if let Some(blk) = bb.throwaway_block() {
@@ -118,6 +135,8 @@ pub fn navigate_step_blocking(
                             bb.world.set_block(prev, format!("minecraft:{blk}"));
                         }
                     }
+                    prev = step.pos;
+                    i += 1;
                 }
                 MoveKind::Bridge => {
                     if let Some(blk) = bb.throwaway_block() {
@@ -128,9 +147,10 @@ pub fn navigate_step_blocking(
                             let _ = ctl.goto(step.pos, 0.35, false, 4);
                         }
                     }
+                    prev = step.pos;
+                    i += 1;
                 }
             }
-            prev = step.pos;
         }
         bb.refresh(ctl)?;
         if bb.snap.state.block_pos == cur {
@@ -223,35 +243,38 @@ pub fn mine_targets_until(
         if bb.count_any(count_items) >= target_count {
             return Ok(true);
         }
-        let cur = bb.snap.state.block_pos;
+        let mut cur = bb.snap.state.block_pos;
         let local: Vec<BlockPos> = bb
             .world
-            .find_named(blocks, cur, 5.5)
+            .find_named(blocks, cur, 4.5)
             .into_iter()
             .filter(|&p| bb.world.is_safe_break(p) && !is_utility_station(bb.world.name_at(p)))
             .collect();
         if !local.is_empty() {
             let before = bb.count_any(count_items);
             let mut last = None;
+            let mut mined = 0i32;
             for p in local {
-                if bb.count_any(count_items) >= target_count {
+                if before + mined >= target_count {
                     break;
                 }
-                if cur.dist(p) > 4.0 {
-                    let _ = ctl.goto(p, 1.8, false, 4);
+                // Stand still and mine everything within 4.2m reach (zero back-and-forth jitter!).
+                if cur.dist(p) > 4.2 {
+                    let _ = ctl.goto(p, 2.2, false, 4);
+                    if let Ok(st) = ctl.state() {
+                        cur = st.block_pos;
+                    }
                 }
                 if break_block_cached(ctl, bb, p, 8) {
                     last = Some(p);
+                    mined += 1;
                 }
             }
             if let Some(lp) = last {
-                safe_collect_drop(ctl, bb, lp, 7);
                 bb.refresh(ctl)?;
+                // Only move to pick up drops if inventory didn't already receive them.
                 if bb.count_any(count_items) <= before {
-                    let (dry, water) = bb.world.safe_step_info(lp);
-                    if dry || water {
-                        let _ = ctl.goto(lp, if water { 1.4 } else { 0.45 }, false, 4);
-                    }
+                    safe_collect_drop(ctl, bb, lp, 6);
                 }
             }
             continue;

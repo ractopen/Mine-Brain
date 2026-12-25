@@ -104,14 +104,24 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::StoneAndLoot => {
+            // Upgrade to stone_pickaxe IMMEDIATELY at 3 cobblestone — never mine 15 stone with wood!
+            if bb.count("stone_pickaxe") == 0
+                && bb.count("iron_pickaxe") == 0
+                && bb.count("diamond_pickaxe") == 0
+            {
+                if bb.count_any(STONE_MATS) < 3 {
+                    mine_targets_until(ctl, bb, &["stone", "deepslate"], STONE_MATS, 3, 90)?;
+                }
+                if bb.count_any(STONE_MATS) >= 3 {
+                    craft_recipe(ctl, bb, "stone_pickaxe")?;
+                    organize_and_pin(ctl, bb)?;
+                }
+            }
             if bb.count_any(STONE_MATS) < 15 {
                 mine_targets_until(ctl, bb, &["stone", "deepslate"], STONE_MATS, 15, 120)?;
             }
             if bb.count("stone_axe") == 0 {
                 craft_recipe(ctl, bb, "stone_axe")?;
-            }
-            if bb.count("stone_pickaxe") == 0 {
-                craft_recipe(ctl, bb, "stone_pickaxe")?;
             }
             if bb.count("stone_shovel") == 0 {
                 craft_recipe(ctl, bb, "stone_shovel")?;
