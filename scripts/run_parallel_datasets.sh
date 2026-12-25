@@ -5,7 +5,6 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MINEBRAIN="${REPO_DIR}/target/release/minebrain"
 HCTL="${HORIZON_CTL:-/home/ryme/Apps/mors-baritone/versions/native-2caa528-17a7035c98a2/horizon-ctl}"
 STATE_DIR="${HOME}/.local/state/horizon-mine/datasets"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -14,9 +13,15 @@ if [[ "${1:-}" == "--dual" ]]; then
   DUAL=1
 fi
 
-if [[ ! -x "$MINEBRAIN" ]]; then
-  echo "Building release minebrain (CARGO_BUILD_JOBS=2)..."
-  (cd "$REPO_DIR" && CARGO_BUILD_JOBS=2 cargo build --release -p mb-cli)
+# Prefer installed binary in ~/.local/bin (offload heavy release builds to GitHub Actions).
+if [[ -x "${HOME}/.local/bin/minebrain" ]]; then
+  MINEBRAIN="${HOME}/.local/bin/minebrain"
+elif [[ -x "${REPO_DIR}/target/release/minebrain" ]]; then
+  MINEBRAIN="${REPO_DIR}/target/release/minebrain"
+else
+  echo "Error: minebrain binary not found in ~/.local/bin or target/release." >&2
+  echo "Download a release from GitHub Actions or run ./setup.sh first." >&2
+  exit 1
 fi
 
 mkdir -p "$STATE_DIR"
@@ -43,7 +48,6 @@ prepare_low_ram_player_dir() {
     cp "${HOME}/.local/share/horizon/options.txt" "$opt"
   fi
   touch "$opt"
-  # Minimal RAM/VRAM Minecraft options for headless/background AI testing
   set_kv "$opt" "pauseOnLostFocus" "false"
   set_kv "$opt" "renderDistance" "3"
   set_kv "$opt" "simulationDistance" "4"
@@ -81,12 +85,15 @@ prepare_low_ram_player_dir() {
   fi
 }
 
-move_pid_to_ws() {
+place_window_ws() {
   local pid="$1" ws="$2"
   command -v hyprctl >/dev/null 2>&1 || return 0
-  for _ in $(seq 1 20); do
+  for _ in $(seq 1 30); do
     if hyprctl clients -j | grep -q "\"pid\": ${pid}"; then
-      hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == ${pid} then hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}', silent = true })) return end end" >/dev/null 2>&1 || true
+      # Float window so Hyprland keeps the tiny 480x270 framebuffer instead of stretching to 1080p
+      hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == ${pid} then hl.dispatch(hl.dsp.window.float({ window = w, action = 'on' })) hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}', silent = true })) return end end" >/dev/null 2>&1 \
+        || hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == ${pid} then hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}', silent = true })) return end end" >/dev/null 2>&1 \
+        || true
       return 0
     fi
     sleep 0.5
@@ -138,10 +145,10 @@ done
 EOF
   chmod +x "$job_sh"
 
-  echo "[${tag}] Starting low-RAM unit ${unit}.service (workspace ${ws}, MemoryHigh=384M, MemoryMax=640M)..."
+  echo "[${tag}] Starting low-RAM unit ${unit}.service (workspace ${ws}, MemoryHigh=768M, MemoryMax=1200M)..."
   systemd-run --user --unit="${unit}" \
-    --property="MemoryHigh=384M" \
-    --property="MemoryMax=640M" \
+    --property="MemoryHigh=768M" \
+    --property="MemoryMax=1200M" \
     --setenv="WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}" \
     --setenv="DISPLAY=${DISPLAY:-:0}" \
     --setenv="XDG_RUNTIME_DIR=${RUNTIME_DIR}" \
@@ -160,11 +167,10 @@ EOF
   local pid
   pid="$(pgrep -f "horizon-client.*${sock}" | head -n 1 || true)"
   if [[ -n "$pid" ]]; then
-    move_pid_to_ws "$pid" "$ws"
+    place_window_ws "$pid" "$ws"
   fi
 }
 
-# Stop ws3 if running in single-instance mode
 if [[ "$DUAL" -eq 0 ]]; then
   systemctl --user stop minebrain-ws3.service >/dev/null 2>&1 || true
   start_instance "ws2" 2 "DragonTest_WS2" 1024

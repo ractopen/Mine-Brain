@@ -1,16 +1,27 @@
-# Mine-Brain Testing & Logic Gap Rules (Linux)
+# Mine-Brain Testing, Build & Anti-Loop Rules (Linux)
 
-Rules for running repeatable, low-RAM, low-token automated tests of `minebrain` on Linux (Hyprland + Horizon + Baritone).
+Rules for keeping local testing fast, low-RAM, token-efficient, and loop-free on Linux (Hyprland + Horizon + Baritone).
 
-## 1. Stateless Testing (No Cross-Run World Memory)
+## 1. Offload Heavy Builds to GitHub Actions (Protect Local RAM)
 
-- **Fresh state per test run**: Never let the bot reuse saved chest, portal, or coordinate memory from an earlier run. Point each test instance at a fresh world and ephemeral memory path (`MINEBRAIN_MEMORY_PATH=/tmp/...`) so every run proves genuine discovery and execution from scratch.
-- **No persistent block-placement cheat memory**: Do not persist placed/broken block coordinates across restarts or between worlds.
-- **Ephemeral in-run guard only**: Within a single active process, the bot may verify blocks it just placed (such as a Nether portal frame) strictly to prevent breaking its own structure during the same session. Once the process exits, that runtime state is discarded.
+This workstation has **7.5 GiB RAM**. Compiling full release binaries (especially `eframe`/`egui` and `aws-lc-sys`) locally while running Horizon causes swap thrashing.
 
-## 2. Token-Efficient Incident-Only Logging
+- **Use GitHub Actions for release builds:** Push commits/tags to GitHub and let `.github/workflows/ci.yml` and `.github/workflows/release.yml` build and test the workspace.
+- **Pull prebuilt binaries when testing:**
+  ```bash
+  gh release download v0.4.0 --repo ractopen/Mine-Brain --pattern '*linux-gnu.tar.gz' -D /tmp
+  ```
+- **Local checks only when strictly needed:** Run targeted checks (`CARGO_BUILD_JOBS=2 cargo test -p <crate>`) with Horizon stopped, and clean `target/` (`cargo clean`) once binaries are copied to `~/.local/bin/`.
 
-Full tick-by-tick `run_events.jsonl` logs grow to megabytes and waste AI tokens. Run automated tests with:
+## 2. Stateless Testing (No Cross-Run World Memory)
+
+- **Fresh state per test run:** Point each test run at a clean world and ephemeral memory file (`MINEBRAIN_MEMORY_PATH=/tmp/minebrain_ws2_mem.json`) so the bot never cheats with coordinates from an earlier run.
+- **No persistent placed-block memory:** Do not save placed/broken block positions across restarts or worlds.
+- **Ephemeral in-run guard only:** Within one active process, the bot may verify blocks it just placed (such as a Nether portal frame) strictly to avoid breaking its own structure; discard that state on exit.
+
+## 3. Token-Efficient Incident-Only Logging
+
+Full `run_events.jsonl` logs grow to megabytes and waste AI tokens. Always test with:
 
 ```bash
 export MINEBRAIN_LOG_MODE=incidents
@@ -19,39 +30,39 @@ export MINEBRAIN_LOG_PATH=~/.local/state/horizon-mine/datasets/ws2_incidents.jso
 
 In `incidents` mode:
 - Routine events (`baritone_cmd`, `goal_done`, `auto_eat`, `auto_unstick`, `task_start`, `note`, `player_hurt`) stay in a 5-entry in-memory ring buffer and are **not written to disk**.
-- Disk writes happen **only** on actionable failures:
+- Disk writes happen **only** on actionable incidents:
   - `player_death`
-  - `known_failure_loop` (same phase repeated without inventory progress)
+  - `known_failure_loop`
   - `stalled` / `rejected` / `timeout` / `safety_stop`
   - `portal_failed` / `task_error`
-- Each incident line includes the last 5 buffered breadcrumbs in `detail`, plus position, HP, food, nearby mobs, and key inventory counts.
+- Each incident line attaches the last 5 buffered breadcrumbs plus position, HP, food, nearby mobs, and key inventory counts.
 
-## 3. Known Baritone & Execution Logic Gaps (Track & Guard)
+## 4. Anti-Loop & Baritone Logic Rules (Never Repeat Known Bugs)
 
-1. **Mined items left behind (`mineDropLoiterDurationMSThanksLouca`)**:
-   - Setting loiter to `50` ms (1 tick) makes Baritone walk away before item entities settle and get picked up.
-   - Rule: Keep `mineDropLoiterDurationMSThanksLouca >= 450` ms and call `ctl.collect(8)` right after `b.mine` completes.
-2. **G0 stone mining without wooden pickaxe (`allowBreak false`)**:
-   - Calling `b.configure_survival` before crafting `wooden_pickaxe` resets `allowBreak` to `false`, causing Baritone to reject `mine stone`.
-   - Rule: Craft `wooden_pickaxe` right after gathering logs in `G0` before re-applying `configure_survival` and mining cobblestone.
-3. **Watering lava without tracking obsidian / bucket state**:
-   - When Baritone or a survival reflex places water on lava, lava turns into obsidian and `water_bucket` becomes an empty `bucket`.
-   - Rule: Never assume `water_bucket` stays full after lava contact; check inventory after obsidian/lava phases and re-scan blocks after liquid interaction.
-4. **Portal build failure -> re-mining placed obsidian**:
-   - Blindly calling `ctl.place` 10 times without checking placement or ignition causes `detect_phase` to see `obsidian < 10`, drop back to `G3DiamondAndObsidian`, and order Baritone to mine the obsidian blocks it just placed.
-   - Rule: Check for an existing lit `nether_portal` first; verify every placed frame block (`ctl.block(pos) == "obsidian"` with retries); verify ignition produced `nether_portal`; if build fails, emit `portal_failed` and stop rather than falling back to mining your own frame.
-5. **Infinite retry loops on rejected/unprogressing phases**:
-   - Rule: Detect 3 consecutive executions of the same phase with unchanged inventory, emit `known_failure_loop`, and halt cleanly.
+1. **G0 bootstrap order (no bare-hand stone rejection):**
+   - After mining logs, always craft `wooden_pickaxe` **before** calling `configure_survival` and `b.mine stone`. Otherwise `allowBreak` stays `false` and Baritone loops on `"Unable to mine when allowBreak is false"`.
+2. **Mined item pickup (no abandoned drops):**
+   - Keep `mineDropLoiterDurationMSThanksLouca >= 450` ms (never `50` ms) and call `ctl.collect(8)` immediately after every `b.mine` wait finishes.
+3. **Watering lava awareness (obsidian & bucket state):**
+   - Water placed on lava turns lava into obsidian and leaves an empty `bucket`. Never assume `water_bucket` stays full or the target cell stays lava/air; verify inventory and re-scan blocks after liquid contact.
+4. **Portal build verification (never re-mine placed obsidian):**
+   - Before placing obsidian in `G4`, check `find_block("nether_portal", 16)` and enter an existing lit portal if present.
+   - Verify every single obsidian frame block (`ctl.block(pos) == "obsidian"`, up to 2 retries) and verify ignition produced `nether_portal`.
+   - If placement or ignition fails, emit `portal_failed` and stop instead of falling back to `G3` and ordering Baritone to mine the frame it just placed.
+5. **Phase-repeat loop breaker:**
+   - If the same `DragonPhase` runs 3 consecutive times with unchanged `(total_item_count, occupied_slots)`, emit `known_failure_loop` and stop cleanly instead of spinning forever.
+6. **Stall / unstick discipline:**
+   - Fail fast at 4 stall polls if Baritone chat reports `"Unable to mine"`, `"No path to the goal"`, or `"Unable to do it"`.
+   - Attempt one corner-clear + step-back at 8 stall polls (buffered, not logged as a standalone incident) and abort with `stalled` at 18 polls.
 
-## 4. Low-RAM Linux Test Runner (8 GB Host Safe)
+## 5. Low-RAM Workspace 2 Runner Protocol
 
-Running two Horizon Vulkan instances plus parallel Rust compilation exceeds 7.5 GiB RAM. Use `./scripts/run_parallel_datasets.sh`:
+Use [`scripts/run_parallel_datasets.sh`](../scripts/run_parallel_datasets.sh) (1 instance on Hyprland Workspace 2 by default; pass `--dual` only if plenty of RAM is free):
 
-- **Default (1 instance, Workspace 2):**
-  - Launches `minebrain-ws2.service` on Hyprland Workspace 2 (`DragonTest_WS2`, seed `1024`).
-  - Minimal RAM/VRAM profile: `--render-distance 3`, `simulationDistance:4`, `--width 480 --height 270`, `maxFps:20`, `mipmapLevels:0`, `particles:2`, `renderClouds:"false"`, `entityShadows:false`, `resolutionScale:50`, `batteryMode:true`, `animatedTextures:false`, `sky/fog/weather:false`, `workers:1`, audio muted.
-  - Systemd memory guardrail: `MemoryHigh=384M`, `MemoryMax=640M`.
-  - Always build Rust with `CARGO_BUILD_JOBS=2` while Horizon is running.
-- **Optional Dual Mode (`./scripts/run_parallel_datasets.sh --dual`):**
-  - Adds a second isolated instance (`minebrain-ws3.service`, `DragonTest_WS3`, seed `2048`) on Workspace 3 when sufficient RAM is free.
-- **Stop anytime:** `systemctl --user stop minebrain-ws2 minebrain-ws3`
+- Horizon flags: `--render-distance 3 --width 480 --height 270` (floated on Workspace 2 so Hyprland does not stretch the Vulkan framebuffer to 1080p).
+- Per-player `options.txt` & `horizon-graphics.txt`: `simulationDistance:4`, `maxFps:20`, `mipmapLevels:0`, `particles:2`, `renderClouds:"false"`, `entityShadows:false`, `resolutionScale:50`, `batteryMode:true`, `animatedTextures:false`, `sky/fog/weather:false`, `workers:1`, audio muted.
+- Systemd cgroup caps: `MemoryHigh=768M`, `MemoryMax=1200M` (allows clean ~560 MB Vulkan startup without swap thrashing while capping peak RAM).
+- Control commands:
+  - Status: `systemctl --user status minebrain-ws2`
+  - Incidents: `cat ~/.local/state/horizon-mine/datasets/ws2_incidents.jsonl`
+  - Stop: `systemctl --user stop minebrain-ws2`

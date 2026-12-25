@@ -23,10 +23,12 @@ crates/
   mb-cli/             # `minebrain` CLI binary
   mb-gui/             # `minebrain-gui` native Linux egui desktop panel
 themes/               # JSON themes for `minebrain-gui`
+scripts/              # Low-RAM Workspace 2 test runner (`run_parallel_datasets.sh`)
 docs/                 # GOAL.md, ARCHITECTURE.md, TESTING_RULES.md, DRAGON_RUN_LOG.md
 ```
 
 ### Hard Engineering Rules
+- **Build on GitHub Actions, test locally:** Do NOT run full `cargo build --release --workspace` locally while Minecraft/Horizon is running on this 8 GB host. Let GitHub Actions (`.github/workflows/ci.yml` and `.github/workflows/release.yml`) compile release archives, and pull prebuilt binaries via `gh release download` when testing. Use `CARGO_BUILD_JOBS=2 cargo test -p <crate>` for targeted local checks, and `cargo clean` to avoid multi-GB `target/` bloat.
 - **Clean-room MIT Rust only:** Never copy or translate GPL-3.0 code (such as UnionClef). Implement physics, pathfinding, aim, and ballistics strictly from first principles.
 - **File-size cap:** Keep every `.rs` source file `<= 350` lines.
 - **Zero panics in production:** Never use `.unwrap()` or `.expect()` outside `#[cfg(test)]`.
@@ -39,17 +41,12 @@ docs/                 # GOAL.md, ARCHITECTURE.md, TESTING_RULES.md, DRAGON_RUN_L
 
 - **Slot IDs:** Furnace `300` (input), `301` (fuel), `302` (output). Crafting grid `100..108` (`100..103` in 2x2), result `200`. Armor `500..503`, offhand `504`.
 - **UI & Timing:** Close stray screens (`screen != "playing"`) before inventory/interact calls; poll `screen` after `interact`; wait `>= 120ms` after `click-slot` before `close`.
-- **Baritone Sync & Drops:** Wait `>= 200ms` after changing `/b set allowBreak`; keep `mineDropLoiterDurationMSThanksLouca >= 450` and call `ctl.collect(8)` after `b.mine`; fail-fast on `"Unable to mine"` / `"No path to the goal"`.
+- **Baritone Sync & Drops:** Wait `>= 200ms` after changing `/b set allowBreak`; craft `wooden_pickaxe` before `b.mine stone`; keep `mineDropLoiterDurationMSThanksLouca >= 450` and call `ctl.collect(8)` after `b.mine`; fail-fast on `"Unable to mine"` / `"No path to the goal"`.
 - **Entities & Combat:** `horizon-ctl hunt` requires the numeric entity ID. `horizon-ctl mouse right down/up` controls offhand shield blocking.
 
 ---
 
-## 3. Telemetry & Verification Gate
+## 3. Testing, Anti-Loop & Verification
 
-- See [`docs/TESTING_RULES.md`](docs/TESTING_RULES.md) for stateless low-RAM testing and `MINEBRAIN_LOG_MODE=incidents`.
-- Before committing:
-  ```bash
-  cargo fmt --all -- --check
-  cargo clippy --workspace --all-targets -- -D warnings
-  CARGO_BUILD_JOBS=2 cargo test --workspace
-  ```
+- Follow [`docs/TESTING_RULES.md`](docs/TESTING_RULES.md) for stateless testing, `MINEBRAIN_LOG_MODE=incidents`, portal/lava/pickup guards, and low-RAM Workspace 2 execution.
+- Let GitHub Actions CI run the full `fmt` / `clippy` / `test --workspace` gate on every push to `main`.
