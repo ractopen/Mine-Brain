@@ -285,14 +285,14 @@ pub(crate) fn craft_recipe_direct(
         let _ = crate::action::mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 2, 60);
         let _ = bb.refresh(ctl);
     }
-    while bb.count_any(ALL_PLANKS) < need_planks && bb.count_any(ALL_LOGS) > 0 {
-        craft_2x2_raw(ctl, bb, "planks")?;
-    }
     while bb.count("stick") < need_sticks && bb.wood_plank_equivalents() >= 2 {
         if bb.count_any(ALL_PLANKS) < 2 && bb.count_any(ALL_LOGS) > 0 {
             craft_2x2_raw(ctl, bb, "planks")?;
         }
         craft_2x2_raw(ctl, bb, "sticks")?;
+    }
+    while bb.count_any(ALL_PLANKS) < need_planks && bb.count_any(ALL_LOGS) > 0 {
+        craft_2x2_raw(ctl, bb, "planks")?;
     }
     // Pre-check exact ingredient totals BEFORE opening any GUI so we never flash-spam partial grids!
     let mut needed: Vec<(&[&str], i32)> = Vec::new();

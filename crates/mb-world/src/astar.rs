@@ -208,12 +208,23 @@ pub fn find_path(
             .and_then(|n| n.parent)
             .map(|p| ((cur.pos.x - p.x).signum(), (cur.pos.z - p.z).signum()));
         edges.clear();
+        let in_water = w.name_at(cur.pos).contains("water");
         for &(dx, dz) in &D4 {
             let flat = cur.pos.offset(dx, 0, dz);
             if standable(w, flat) {
                 edges.push((flat, 1.0, MoveKind::Walk));
+            } else if w.name_at(flat).contains("water")
+                && clear(w, flat.offset(0, 1, 0))
+                && !w.is_hazard_at(flat)
+            {
+                edges.push((flat, 2.4, MoveKind::Walk));
             } else if clear(w, cur.pos.offset(0, 2, 0)) && standable(w, cur.pos.offset(dx, 1, dz)) {
                 edges.push((cur.pos.offset(dx, 1, dz), 1.8, MoveKind::StepUp));
+            } else if in_water
+                && w.name_at(cur.pos.offset(dx, 1, dz)).contains("water")
+                && clear(w, cur.pos.offset(dx, 2, dz))
+            {
+                edges.push((cur.pos.offset(dx, 1, dz), 2.6, MoveKind::StepUp));
             } else if clear(w, flat) && clear(w, flat.offset(0, 1, 0)) {
                 let mut fell = false;
                 for d in 1..=cfg.max_fall {
@@ -280,6 +291,13 @@ pub fn find_path(
             {
                 edges.push((diag, std::f64::consts::SQRT_2, MoveKind::Diagonal));
             }
+        }
+        if in_water
+            && (w.name_at(cur.pos.offset(0, 1, 0)).contains("water")
+                || clear(w, cur.pos.offset(0, 1, 0)))
+            && clear(w, cur.pos.offset(0, 2, 0))
+        {
+            edges.push((cur.pos.offset(0, 1, 0), 2.2, MoveKind::StepUp));
         }
         if cfg.allow_mine
             && mineable(w, cur.pos.offset(0, -1, 0), cfg.max_pick_tier)
