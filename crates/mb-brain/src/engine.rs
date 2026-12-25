@@ -102,6 +102,9 @@ impl BrainEngine {
             "black_bed",
             "brown_bed",
         ];
+        const HOSTILES: [&str; 6] = [
+            "zombie", "skeleton", "creeper", "spider", "witch", "enderman",
+        ];
         let st = &self.bb.snap.state;
         if !st.is_overworld() || st.is_daytime() || st.block_pos.y < 52 {
             return Ok(false);
@@ -115,16 +118,7 @@ impl BrainEngine {
         let Some(&bed) = BEDS.iter().find(|&&b| self.bb.count(b) > 0) else {
             return Ok(false);
         };
-        if self
-            .bb
-            .nearest_entity(
-                &[
-                    "zombie", "skeleton", "creeper", "spider", "witch", "enderman",
-                ],
-                10.0,
-            )
-            .is_some()
-        {
+        if self.bb.nearest_entity(&HOSTILES, 10.0).is_some() {
             return Ok(false);
         }
         self.last_sleep_try = Some(Instant::now());
@@ -134,9 +128,11 @@ impl BrainEngine {
         'scan: for dx in -2_i32..=2 {
             for dz in -2_i32..=2 {
                 let p1 = base.offset(dx, 0, dz);
+                if p1 == base {
+                    continue;
+                }
                 let b1_air = is_air_like(self.bb.world.name_at(p1));
-                let b1_ok = b1_air || is_passable(self.bb.world.name_at(p1));
-                if !b1_ok
+                if !(b1_air || is_passable(self.bb.world.name_at(p1)))
                     || self.bb.world.height_at(p1.offset(0, -1, 0)) < 1.0
                     || self.bb.world.is_hazard_at(p1.offset(0, -1, 0))
                 {
@@ -144,9 +140,11 @@ impl BrainEngine {
                 }
                 for (ox, oz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     let p2 = p1.offset(ox, 0, oz);
+                    if p2 == base {
+                        continue;
+                    }
                     let b2_air = is_air_like(self.bb.world.name_at(p2));
-                    let b2_ok = b2_air || is_passable(self.bb.world.name_at(p2));
-                    if b2_ok
+                    if (b2_air || is_passable(self.bb.world.name_at(p2)))
                         && self.bb.world.height_at(p2.offset(0, -1, 0)) >= 1.0
                         && !self.bb.world.is_hazard_at(p2.offset(0, -1, 0))
                     {
@@ -156,6 +154,8 @@ impl BrainEngine {
                         if !b2_air {
                             let _ = ctl.break_block(p2, 2);
                         }
+                        let _ =
+                            ctl.look_at(p2.x as f64 + 0.5, p2.y as f64 + 0.5, p2.z as f64 + 0.5);
                         if select_or_swap(ctl, &self.bb, bed).unwrap_or(false)
                             && ctl.place(p1, Some(bed), false).is_ok()
                         {
@@ -179,7 +179,10 @@ impl BrainEngine {
         while t0.elapsed() < Duration::from_secs(7) {
             std::thread::sleep(Duration::from_millis(250));
             self.bb.refresh(ctl)?;
-            if self.bb.snap.state.is_daytime() || self.bb.snap.state.health + 0.1 < hp0 {
+            if self.bb.snap.state.is_daytime()
+                || self.bb.snap.state.health + 0.1 < hp0
+                || self.bb.nearest_entity(&HOSTILES, 6.0).is_some()
+            {
                 break;
             }
         }

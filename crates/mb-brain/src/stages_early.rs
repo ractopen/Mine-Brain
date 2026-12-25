@@ -8,6 +8,7 @@ use crate::loot::prescan_and_loot;
 use crate::portal::{build_and_enter_nether_portal, ensure_water_bucket, gather_obsidian};
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::CtlResult;
+use mb_world::blocks::is_air_like;
 use mb_world::rules::{ALL_LOGS, RAW_MEATS, STONE_MATS, pickaxe_tier};
 
 /// Determine the current active stage strictly from live `Blackboard` state (zero stale flags!).
@@ -138,19 +139,23 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::FoodAndCoal => {
-            // Hunt sheep/meat FIRST with best weapon (and summon sheep in cheat mode if none nearby).
+            const WOOL_BEDS: [(&str, &str); 5] = [
+                ("white_wool", "white_bed"),
+                ("light_gray_wool", "light_gray_bed"),
+                ("gray_wool", "gray_bed"),
+                ("black_wool", "black_bed"),
+                ("brown_wool", "brown_bed"),
+            ];
+            let has_wool_set = |b: &Blackboard| WOOL_BEDS.iter().any(|(w, _)| b.count(w) >= 3);
             let food_goal = bb.params.food_target;
-            let need_sheep = !bb.has_any_bed() && bb.count("white_wool") < 3;
-            if bb.any_food_count() < food_goal || need_sheep {
+            if bb.any_food_count() < food_goal || (!bb.has_any_bed() && !has_wool_set(bb)) {
                 surface_to_sky(ctl, bb, 63, 120)?;
                 for attempt in 0..16 {
                     bb.refresh(ctl)?;
                     if crate::nav::handle_nav_reflex(ctl, bb)? {
                         continue;
                     }
-                    if bb.any_food_count() >= food_goal
-                        && (bb.has_any_bed() || bb.count("white_wool") >= 3)
-                    {
+                    if bb.any_food_count() >= food_goal && (bb.has_any_bed() || has_wool_set(bb)) {
                         break;
                     }
                     if let Some(weapon) = bb.best_weapon() {
@@ -167,14 +172,16 @@ pub fn step_early_stage(
                     if !hit {
                         let cur = bb.snap.state.block_pos;
                         if bb.cheat_locate {
-                            for (sx, sz) in [(3, 0), (-3, 0), (0, 3)] {
-                                let cmd = format!(
-                                    "summon minecraft:sheep {} {} {}",
-                                    cur.x + sx,
-                                    cur.y + 1,
-                                    cur.z + sz
-                                );
-                                let _ = ctl.command(&cmd);
+                            for (sx, sz) in [(3, 0), (-3, 0), (0, 3), (0, -3)] {
+                                let sp = cur.offset(sx, 1, sz);
+                                if is_air_like(bb.world.name_at(sp))
+                                    && is_air_like(bb.world.name_at(sp.offset(0, 1, 0)))
+                                {
+                                    let _ = ctl.command(&format!(
+                                        "summon minecraft:sheep {} {} {}",
+                                        sp.x, sp.y, sp.z
+                                    ));
+                                }
                             }
                             continue;
                         }
@@ -209,13 +216,7 @@ pub fn step_early_stage(
                 }
             }
             if !bb.has_any_bed() {
-                for (wool, recipe) in [
-                    ("white_wool", "white_bed"),
-                    ("light_gray_wool", "light_gray_bed"),
-                    ("gray_wool", "gray_bed"),
-                    ("black_wool", "black_bed"),
-                    ("brown_wool", "brown_bed"),
-                ] {
+                for (wool, recipe) in WOOL_BEDS {
                     if bb.count(wool) >= 3 {
                         let _ = craft_recipe(ctl, bb, recipe);
                         break;

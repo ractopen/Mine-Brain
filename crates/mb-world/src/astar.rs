@@ -228,10 +228,14 @@ pub fn find_path(
                         && (dy <= 0 || mineable(w, cur.pos.offset(0, 2, 0)))
                         && (dy >= 0 || mineable(w, dst.offset(0, 2, 0)))
                     {
-                        let extra = if is_air_like(w.name_at(dst))
-                            && is_air_like(w.name_at(dst.offset(0, 1, 0)))
-                        {
+                        let b0 = w.name_at(dst);
+                        let b1 = w.name_at(dst.offset(0, 1, 0));
+                        let extra = if is_air_like(b0) && is_air_like(b1) {
                             0.0
+                        } else if (is_air_like(b0) || b0.ends_with("_leaves"))
+                            && (is_air_like(b1) || b1.ends_with("_leaves"))
+                        {
+                            1.2
                         } else {
                             4.5
                         };

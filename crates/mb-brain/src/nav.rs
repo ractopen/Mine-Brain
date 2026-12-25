@@ -52,6 +52,7 @@ pub fn navigate_step_blocking(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(6));
     let mut stalls = 0u8;
+    let mut best_dist2 = f64::INFINITY;
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
         if handle_nav_reflex(ctl, bb)? {
@@ -85,6 +86,8 @@ pub fn navigate_step_blocking(
                     cur.z + ((hop.z - cur.z) as f64 * t).round() as i32,
                 );
                 !bb.world.is_hazard_at(p)
+                    && bb.world.height_at(p) <= 0.0
+                    && bb.world.height_at(p.offset(0, 1, 0)) <= 0.0
                     && (1..=3).any(|d| {
                         let b = bb.world.name_at(p.offset(0, -d, 0));
                         !is_air_like(b) && !is_hazard(b)
@@ -146,13 +149,18 @@ pub fn navigate_step_blocking(
                     i = j + 1;
                 }
                 MoveKind::Mine => {
+                    let mut ok = true;
                     if step.pos.y > prev.y {
-                        let _ = break_block_cached(ctl, bb, prev.offset(0, 2, 0), 5);
+                        ok &= break_block_cached(ctl, bb, prev.offset(0, 2, 0), 5);
                     } else if step.pos.y < prev.y {
-                        let _ = break_block_cached(ctl, bb, step.pos.offset(0, 2, 0), 5);
+                        ok &= break_block_cached(ctl, bb, step.pos.offset(0, 2, 0), 5);
                     }
-                    let _ = break_block_cached(ctl, bb, step.pos.offset(0, 1, 0), 5);
-                    let _ = break_block_cached(ctl, bb, step.pos, 5);
+                    ok &= break_block_cached(ctl, bb, step.pos.offset(0, 1, 0), 5);
+                    ok &= break_block_cached(ctl, bb, step.pos, 5);
+                    if !ok {
+                        let _ = bb.world.sync_box(ctl, cur, 6, 4);
+                        break;
+                    }
                     let _ = ctl.goto(step.pos, 0.35, false, 4);
                     prev = step.pos;
                     i += 1;
@@ -184,13 +192,15 @@ pub fn navigate_step_blocking(
             }
         }
         bb.refresh(ctl)?;
-        if bb.snap.state.block_pos == cur {
+        let new_dist2 = bb.snap.state.block_pos.dist2(goal);
+        if new_dist2 + 1.0 < best_dist2 {
+            best_dist2 = new_dist2;
+            stalls = 0;
+        } else {
             stalls += 1;
             if stalls >= 3 {
                 return Ok(false);
             }
-        } else {
-            stalls = 0;
         }
     }
     Ok(false)
@@ -280,7 +290,11 @@ pub fn mine_targets_until(
             .world
             .find_named(blocks, cur, 4.5)
             .into_iter()
-            .filter(|&p| bb.world.is_safe_break(p) && !is_utility_station(bb.world.name_at(p)))
+            .filter(|&p| {
+                !bb.bad_targets.contains(&p)
+                    && bb.world.is_safe_break(p)
+                    && !is_utility_station(bb.world.name_at(p))
+            })
             .collect();
         if !local.is_empty() {
             let before = bb.count_any(count_items);
@@ -290,7 +304,6 @@ pub fn mine_targets_until(
                 if before + mined >= target_count {
                     break;
                 }
-                // Stand still and mine everything within 4.2m reach (zero back-and-forth jitter!).
                 if cur.dist(p) > 4.2 {
                     let _ = ctl.goto(p, 2.2, false, 4);
                     if let Ok(st) = ctl.state() {
@@ -300,6 +313,8 @@ pub fn mine_targets_until(
                 if break_block_cached(ctl, bb, p, 8) {
                     last = Some(p);
                     mined += 1;
+                } else {
+                    bb.bad_targets.insert(p);
                 }
             }
             if let Some(lp) = last {

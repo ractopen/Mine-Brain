@@ -125,10 +125,12 @@ impl ActiveAction {
                         {
                             bb.bad_targets.insert(target);
                         }
-                        if bb.snap.state.block_pos.dist(target) <= 4.5
-                            && break_block_cached(ctl, bb, target, 5)
-                        {
-                            safe_collect_drop(ctl, bb, target, 5);
+                        if bb.snap.state.block_pos.dist(target) <= 4.5 {
+                            if break_block_cached(ctl, bb, target, 5) {
+                                safe_collect_drop(ctl, bb, target, 5);
+                            } else {
+                                bb.bad_targets.insert(target);
+                            }
                         }
                     }
                 } else if bb.snap.state.block_pos.dist(*fpos) > 4.5 {
@@ -209,7 +211,12 @@ pub fn break_block_cached(
     if let Some(tool) = best_tool_for_block(&blk, &bb.snap.slots) {
         let _ = select_or_swap(ctl, bb, &tool);
     }
-    if ctl.break_block(pos, timeout_s).is_ok() {
+    if let Ok(v) = ctl.break_block(pos, timeout_s) {
+        let failed = v.get("ok").and_then(|x| x.as_bool()) == Some(false)
+            || v.get("broken").and_then(|x| x.as_bool()) == Some(false);
+        if failed {
+            return false;
+        }
         bb.world.clear_block(pos);
         if matches!(blk.as_str(), "gravel" | "sand" | "red_sand") {
             for _ in 0..6 {
