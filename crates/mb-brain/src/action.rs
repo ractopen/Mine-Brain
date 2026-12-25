@@ -1,13 +1,16 @@
 //! Interruptible `Action` state machine (`Running | Done | Failed`) + cached block break & safe pickup.
 
 use crate::blackboard::Blackboard;
-use crate::craft::{finish_smelt, pickup_station};
+use crate::craft::pickup_station;
 use crate::inventory::{organize_and_pin, prune_clutter, select_or_swap};
+use crate::reflex::{ReflexOutcome, evaluate_reflexes};
+use crate::smelt::{finish_smelt, pick_smelt_side_task};
+use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
 use mb_world::ballistics::{Projectile, aim_at};
 use mb_world::blocks::{is_air_like, is_passable};
-use mb_world::rules::{ALL_LOGS, STONE_MATS, best_tool_for_block, can_harvest};
+use mb_world::rules::{best_tool_for_block, can_harvest};
 use std::time::{Duration, Instant};
 
 pub use crate::nav::{mine_targets_until, navigate_step_blocking, surface_to_sky};
@@ -34,7 +37,7 @@ pub enum ActiveAction {
         holding: bool,
     },
     SmeltWait {
-        fpos: BlockPos,
+        furnaces: Vec<BlockPos>,
         ends_at: Instant,
         organized: bool,
     },
@@ -103,12 +106,14 @@ impl ActiveAction {
                 Ok(ActionStatus::Running)
             }
             Self::SmeltWait {
-                fpos,
+                furnaces,
                 ends_at,
                 organized,
             } => {
-                if bb.world.name_at(*fpos) != "furnace" || Instant::now() >= *ends_at {
-                    finish_smelt(ctl, bb, *fpos)?;
+                let anchor = furnaces.first().copied().unwrap_or_default();
+                let any_alive = furnaces.iter().any(|&p| bb.world.name_at(p) == "furnace");
+                if !any_alive || Instant::now() >= *ends_at {
+                    finish_smelt(ctl, bb, furnaces)?;
                     return Ok(ActionStatus::Done);
                 }
                 let rem = ends_at.saturating_duration_since(Instant::now()).as_secs();
@@ -119,26 +124,28 @@ impl ActiveAction {
                     return Ok(ActionStatus::Running);
                 }
                 if rem >= 6 {
-                    if let Some(target) = pick_smelt_side_task(bb, *fpos) {
+                    if let Some(target) = pick_smelt_side_task(bb, anchor) {
+                        trace::action(bb, "smelt_side_start", bb.world.name_at(target));
                         if bb.snap.state.block_pos.dist(target) > 4.2
                             && !navigate_step_blocking(ctl, bb, target, 2, 6)?
                         {
                             bb.bad_targets.insert(target);
                         }
                         bb.refresh(ctl)?;
-                        if crate::nav::handle_nav_reflex(ctl, bb)? {
+                        if handle_nav_reflex(ctl, bb)? {
                             return Ok(ActionStatus::Running);
                         }
                         if bb.snap.state.block_pos.dist(target) <= 4.5 {
                             if break_block_cached(ctl, bb, target, 5) {
                                 safe_collect_drop(ctl, bb, target, 5);
+                                trace::action(bb, "smelt_side_ok", "mined");
                             } else {
                                 bb.bad_targets.insert(target);
                             }
                         }
                     }
-                } else if bb.snap.state.block_pos.dist(*fpos) > 4.5 {
-                    let _ = navigate_step_blocking(ctl, bb, *fpos, 2, 6);
+                } else if bb.snap.state.block_pos.dist(anchor) > 4.5 {
+                    let _ = navigate_step_blocking(ctl, bb, anchor, 2, 6);
                 }
                 Ok(ActionStatus::Running)
             }
@@ -155,47 +162,40 @@ impl ActiveAction {
     }
 }
 
-/// Pick one high-value harvestable block within 14m of an active furnace (ores, wood, coal, flint, stone)
-/// so `SmeltWait` never stands idle while nearby resources sit unmined.
-fn pick_smelt_side_task(bb: &Blackboard, fpos: BlockPos) -> Option<BlockPos> {
-    let cur = bb.snap.state.block_pos;
-    let mut pools: Vec<&[&str]> = vec![&[
-        "diamond_ore",
-        "deepslate_diamond_ore",
-        "iron_ore",
-        "deepslate_iron_ore",
-        "gold_ore",
-        "deepslate_gold_ore",
-    ]];
-    if bb.count_any(&["coal", "charcoal"]) < 24 {
-        pools.push(&["coal_ore", "deepslate_coal_ore"]);
+/// Evaluate reflexes inside long nav/mine loops, executing interruptible `ActiveAction::Eat`.
+pub(crate) fn handle_nav_reflex(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
+    if bb.snap.state.health + 0.5 <= bb.last_hp {
+        trace::hp_drop(bb, bb.last_hp, bb.snap.state.health);
     }
-    if bb.count_any(ALL_LOGS) < 16 {
-        pools.push(ALL_LOGS);
-    }
-    if bb.count("flint") == 0 && bb.count("flint_and_steel") == 0 {
-        pools.push(&["gravel"]);
-    }
-    if bb.count_any(STONE_MATS) < 64 {
-        pools.push(&["stone", "deepslate"]);
-    }
-    for names in pools {
-        if let Some(pos) = bb
-            .world
-            .find_named(names, cur, 14.0)
-            .into_iter()
-            .find(|&p| {
-                p.dist(fpos) <= 14.0
-                    && (p.y - fpos.y).abs() <= 5
-                    && !bb.bad_targets.contains(&p)
-                    && bb.world.is_safe_break(p)
-                    && can_harvest(bb.world.name_at(p), &bb.snap.slots)
-            })
-        {
-            return Some(pos);
+    match evaluate_reflexes(ctl, bb)? {
+        ReflexOutcome::Clear => Ok(false),
+        ReflexOutcome::Handled(tag) => {
+            trace::reflex(bb, tag);
+            Ok(true)
+        }
+        ReflexOutcome::RequestEat(food) => {
+            trace::reflex(bb, "RequestEat");
+            let mut eat = ActiveAction::Eat {
+                food,
+                started: Instant::now(),
+                hp0: bb.snap.state.health,
+                holding: false,
+            };
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_secs(3) {
+                bb.refresh(ctl)?;
+                if matches!(evaluate_reflexes(ctl, bb)?, ReflexOutcome::Handled(_)) {
+                    eat.cancel(ctl);
+                    break;
+                }
+                if eat.tick(ctl, bb)? != ActionStatus::Running {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(true)
         }
     }
-    None
 }
 
 /// Break one block with optimal tool selection and update `WorldCache` immediately.
@@ -219,9 +219,11 @@ pub fn break_block_cached(
         let failed = v.get("ok").and_then(|x| x.as_bool()) == Some(false)
             || v.get("broken").and_then(|x| x.as_bool()) == Some(false);
         if failed {
+            trace::break_event(bb, false, pos, &blk);
             return false;
         }
         bb.world.clear_block(pos);
+        trace::break_event(bb, true, pos, &blk);
         if matches!(blk.as_str(), "gravel" | "sand" | "red_sand") {
             for _ in 0..6 {
                 let Ok(cur) = ctl.block(pos) else { break };
@@ -233,6 +235,7 @@ pub fn break_block_cached(
         }
         true
     } else {
+        trace::break_event(bb, false, pos, &blk);
         false
     }
 }
@@ -321,8 +324,10 @@ pub fn try_sleep_through_night(
         }
     }
     let Some(bpos) = placed else {
+        trace::action(bb, "sleep_place_fail", bed);
         return Ok(false);
     };
+    trace::action(bb, "sleep_night", bed);
     println!(
         "[Brain] Nighttime ({}): sleeping in {bed} at ({},{},{})",
         bb.snap.state.time_of_day, bpos.x, bpos.y, bpos.z

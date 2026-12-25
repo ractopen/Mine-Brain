@@ -1,6 +1,8 @@
 //! Unified Reactive FSM — Early Overworld Stages (`00_Wood` through `05_NetherPortal`).
 
-use crate::action::{ActiveAction, mine_targets_until, navigate_step_blocking, surface_to_sky};
+use crate::action::{
+    ActiveAction, handle_nav_reflex, mine_targets_until, navigate_step_blocking, surface_to_sky,
+};
 use crate::blackboard::{Blackboard, Stage};
 use crate::craft::{craft_recipe, start_smelt};
 use crate::inventory::{organize_and_pin, select_or_swap};
@@ -16,9 +18,9 @@ fn smelt_act(
     bb: &mut Blackboard,
     item: &str,
 ) -> CtlResult<Option<ActiveAction>> {
-    let (fpos, ends_at) = start_smelt(ctl, bb, item)?;
+    let (furnaces, ends_at) = start_smelt(ctl, bb, item)?;
     Ok(Some(ActiveAction::SmeltWait {
-        fpos,
+        furnaces,
         ends_at,
         organized: false,
     }))
@@ -165,7 +167,7 @@ pub fn step_early_stage(
                 surface_to_sky(ctl, bb, 63, 120)?;
                 for attempt in 0..16 {
                     bb.refresh(ctl)?;
-                    if crate::nav::handle_nav_reflex(ctl, bb)? {
+                    if handle_nav_reflex(ctl, bb)? {
                         continue;
                     }
                     if bb.any_food_count() >= food_goal && (bb.has_any_bed() || has_wool_set(bb)) {
@@ -245,14 +247,8 @@ pub fn step_early_stage(
         }
         Stage::FastIronKit => {
             if bb.count("raw_iron") + bb.count("iron_ingot") < 11 {
-                mine_targets_until(
-                    ctl,
-                    bb,
-                    &["iron_ore", "deepslate_iron_ore"],
-                    &["raw_iron", "iron_ingot"],
-                    11,
-                    200,
-                )?;
+                const IO: [&str; 2] = ["iron_ore", "deepslate_iron_ore"];
+                mine_targets_until(ctl, bb, &IO, &["raw_iron", "iron_ingot"], 11, 200)?;
             }
             if bb.count("flint_and_steel") == 0 && bb.count("flint") == 0 {
                 mine_targets_until(ctl, bb, &["gravel"], &["flint"], 1, 90)?;
@@ -284,19 +280,15 @@ pub fn step_early_stage(
             }
             let dia_goal = bb.params.diamond_count;
             if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") < dia_goal {
-                // Carve diagonal staircase legs down to Y = -50.
                 let mut dir = 0usize;
-                while bb.snap.state.block_pos.y > -50 {
+                while bb.snap.state.block_pos.y > -50 && dir < 16 {
                     let cur = bb.snap.state.block_pos;
                     let dy = (cur.y + 50).clamp(4, 10);
                     let (dx, dz) = [(1, 0), (0, 1), (-1, 0), (0, -1)][dir % 4];
-                    let leg = cur.offset(dx * dy, -dy, dz * dy);
-                    let _ = navigate_step_blocking(ctl, bb, leg, 1, 30)?;
+                    let _ =
+                        navigate_step_blocking(ctl, bb, cur.offset(dx * dy, -dy, dz * dy), 1, 30)?;
                     if bb.snap.state.block_pos.y >= cur.y - 1 {
                         dir += 1;
-                    }
-                    if dir >= 16 {
-                        break;
                     }
                 }
                 if bb.count("iron_pickaxe") == 0 && bb.count("iron_ingot") >= 3 {

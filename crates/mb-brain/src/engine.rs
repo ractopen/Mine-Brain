@@ -8,8 +8,9 @@ use crate::reflex::{ReflexOutcome, evaluate_reflexes};
 use crate::stages_early::{select_stage, step_early_stage};
 use crate::stages_end::{step_ender_dragon, step_stronghold};
 use crate::stages_nether::{step_nether_stage, step_recover_loot};
+use crate::trace;
 use mb_protocol::client::HorizonClient;
-use mb_protocol::types::CtlResult;
+use mb_protocol::types::{BlockPos, CtlResult};
 use serde_json::json;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -71,6 +72,7 @@ pub struct BrainEngine {
     pub params: ParamWatcher,
     last_stage: Option<Stage>,
     last_sleep_try: Option<Instant>,
+    last_crumb: (Instant, BlockPos),
 }
 
 impl BrainEngine {
@@ -87,6 +89,7 @@ impl BrainEngine {
             params,
             last_stage: None,
             last_sleep_try: None,
+            last_crumb: (Instant::now(), BlockPos::default()),
         }
     }
 
@@ -100,10 +103,29 @@ impl BrainEngine {
             self.cfg.tick_ms = self.bb.params.tick_ms;
         }
         self.bb.refresh(ctl)?;
+        let stage_now = select_stage(&self.bb);
+        self.bb.current_stage = stage_now.label();
+        if self.bb.snap.state.health + 0.5 <= self.bb.last_hp {
+            trace::hp_drop(&self.bb, self.bb.last_hp, self.bb.snap.state.health);
+        }
+        let cur_bp = self.bb.snap.state.block_pos;
+        if self.last_crumb.0.elapsed() >= Duration::from_secs(2)
+            || cur_bp.dist(self.last_crumb.1) >= 2.0
+        {
+            let act_lbl = match &self.active {
+                Some(ActiveAction::Eat { .. }) => "eat",
+                Some(ActiveAction::DrawBow { .. }) => "draw_bow",
+                Some(ActiveAction::SmeltWait { .. }) => "smelt_wait",
+                None => "none",
+            };
+            trace::breadcrumb(&self.bb, act_lbl);
+            self.last_crumb = (Instant::now(), cur_bp);
+        }
 
         // Priority Layer 1: Survival Reflexes preempt any active goal/action immediately!
         match evaluate_reflexes(ctl, &mut self.bb)? {
             ReflexOutcome::Handled(tag) => {
+                trace::reflex(&self.bb, tag);
                 if tag == "respawn" {
                     self.bb.furnace_active_at = None;
                     if let Some(act) = self.active.take() {
@@ -118,6 +140,7 @@ impl BrainEngine {
                 return Ok(false);
             }
             ReflexOutcome::RequestEat(food) => {
+                trace::reflex(&self.bb, "RequestEat");
                 if !matches!(self.active, Some(ActiveAction::Eat { .. })) {
                     if let Some(act) = self.active.take() {
                         act.cancel(ctl);
@@ -135,9 +158,9 @@ impl BrainEngine {
 
         // Priority Layer 2: Advance active interruptible action (resuming any active furnace smelt).
         if self.active.is_none() {
-            if let Some((fpos, ends_at)) = self.bb.furnace_active_at {
+            if let Some((furnaces, ends_at)) = self.bb.furnace_active_at.clone() {
                 self.active = Some(ActiveAction::SmeltWait {
-                    fpos,
+                    furnaces,
                     ends_at,
                     organized: true,
                 });

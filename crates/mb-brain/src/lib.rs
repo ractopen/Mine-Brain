@@ -13,9 +13,11 @@ pub mod params;
 pub mod portal;
 pub mod portal_build;
 pub mod reflex;
+pub mod smelt;
 pub mod stages_early;
 pub mod stages_end;
 pub mod stages_nether;
+pub mod trace;
 
 pub use blackboard::{Blackboard, Stage};
 pub use engine::{BrainConfig, BrainEngine};

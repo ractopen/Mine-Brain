@@ -3,13 +3,15 @@
 use crate::action::navigate_step_blocking;
 use crate::blackboard::Blackboard;
 use crate::inventory::select_or_swap;
+use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
 use mb_world::blocks::{is_air_like, is_liquid, is_passable};
-use mb_world::rules::{ALL_LOGS, ALL_PLANKS, FUELS, best_tool_for_block, recipe_grid};
-use std::time::{Duration, Instant};
+use mb_world::rules::{ALL_LOGS, ALL_PLANKS, best_tool_for_block, recipe_grid};
 
-fn find_slot_any(bb: &Blackboard, accepted: &[&str], min_count: i32) -> Option<i32> {
+pub use crate::smelt::{finish_smelt, start_smelt};
+
+pub(crate) fn find_slot_any(bb: &Blackboard, accepted: &[&str], min_count: i32) -> Option<i32> {
     bb.snap
         .slots
         .iter()
@@ -142,9 +144,19 @@ pub fn ensure_station(
         }
         let _ = bb.refresh(ctl);
     }
+    place_station_spot(ctl, bb, station).map(|p| (p, true))
+}
+
+/// Place a `station` block from inventory onto a nearby dry solid-floor spot.
+pub(crate) fn place_station_spot(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    station: &str,
+) -> CtlResult<BlockPos> {
     if !select_or_swap(ctl, bb, station)? {
         return Err(CtlError(format!("No {station} in inventory to place")));
     }
+    let cur = bb.snap.state.block_pos;
     let _ = bb.world.sync_box(ctl, cur, 3, 2);
     for dy in [0_i32, 1, -1] {
         for dx in -2_i32..=2 {
@@ -168,14 +180,13 @@ pub fn ensure_station(
                 }
                 if ctl.place(p, Some(station), false).is_ok() {
                     bb.world.set_block(p, format!("minecraft:{station}"));
-                    return Ok((p, true));
+                    return Ok(p);
                 }
             }
         }
     }
-    Err(CtlError(format!(
-        "Could not find dry spot to place {station}"
-    )))
+    trace::action(bb, "place_fail", station);
+    Err(CtlError(format!("No dry spot to place {station}")))
 }
 
 fn fill_grid(
@@ -207,6 +218,15 @@ pub fn craft_recipe(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) ->
     {
         return Ok(());
     }
+    craft_recipe_direct(ctl, bb, name)
+}
+
+/// Craft `name` directly without skipping via pre-placed station reclaim (used to craft a 2nd furnace).
+pub(crate) fn craft_recipe_direct(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    name: &str,
+) -> CtlResult<()> {
     let Some((is_3x3, grid)) = recipe_grid(name) else {
         return Err(CtlError(format!("Unknown recipe '{name}'")));
     };
@@ -266,6 +286,9 @@ pub fn craft_recipe(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) ->
     {
         pickup_station(ctl, bb, table, "crafting_table");
     }
+    if res.is_err() {
+        trace::action(bb, "craft_fail", name);
+    }
     res
 }
 
@@ -277,72 +300,8 @@ fn craft_2x2_raw(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) -> Ct
     let res = fill_grid(ctl, bb, &grid);
     let _ = ctl.close_screen();
     let _ = bb.refresh(ctl);
+    if res.is_err() {
+        trace::action(bb, "craft_fail", name);
+    }
     res
-}
-
-/// Start smelting `input_item` in a dry furnace and record `(fpos, finish_instant)` on Blackboard
-/// so the non-blocking 20 Hz engine runs wait-window tasks instead of blocking `sleep()`!
-pub fn start_smelt(
-    ctl: &dyn HorizonClient,
-    bb: &mut Blackboard,
-    input_item: &str,
-) -> CtlResult<(BlockPos, Instant)> {
-    if find_slot_any(bb, &[input_item], 1).is_none() {
-        return Err(CtlError(format!("No {input_item} to smelt")));
-    }
-    if find_slot_any(bb, FUELS, 1).is_none() {
-        return Err(CtlError("No fuel in inventory for furnace".into()));
-    }
-    let (fpos, _) = ensure_station(ctl, bb, "furnace")?;
-    bb.refresh(ctl)?;
-    let Some(in_slot) = find_slot_any(bb, &[input_item], 1) else {
-        return Err(CtlError(format!("No {input_item} to smelt")));
-    };
-    let in_count = bb
-        .snap
-        .slots
-        .iter()
-        .find(|s| s.slot == in_slot)
-        .map(|s| s.count.max(1) as u64)
-        .unwrap_or(1);
-    let Some(fuel_slot) = find_slot_any(bb, FUELS, 1) else {
-        return Err(CtlError("No fuel in inventory for furnace".into()));
-    };
-    ctl.interact(fpos, None)?;
-    ctl.click_slot(in_slot, false, false)?;
-    ctl.click_slot(300, false, false)?;
-    ctl.click_slot(fuel_slot, false, false)?;
-    ctl.click_slot(301, false, false)?;
-    let _ = ctl.close_screen();
-    let finish = Instant::now() + Duration::from_secs((in_count * 10 + 3).min(180));
-    bb.furnace_active_at = Some((fpos, finish));
-    println!(
-        "[Craft] Started smelting {in_count}x {input_item} at ({},{},{}) (~{}s)",
-        fpos.x,
-        fpos.y,
-        fpos.z,
-        in_count * 10 + 3
-    );
-    Ok((fpos, finish))
-}
-
-/// Collect finished output + leftover fuel/input from `fpos` and reclaim furnace if carrying 0.
-pub fn finish_smelt(ctl: &dyn HorizonClient, bb: &mut Blackboard, fpos: BlockPos) -> CtlResult<()> {
-    let _ = navigate_step_blocking(ctl, bb, fpos, 2, 16);
-    if ctl.interact(fpos, None).is_ok() {
-        let _ = ctl.click_slot(302, false, true);
-        let _ = ctl.click_slot(301, false, true);
-        let _ = ctl.click_slot(300, false, true);
-        let _ = ctl.close_screen();
-    }
-    bb.furnace_active_at = None;
-    let _ = bb.refresh(ctl);
-    if bb.count("furnace") == 0
-        && bb
-            .nearest_entity(&["zombie", "skeleton", "creeper", "spider"], 10.0)
-            .is_none()
-    {
-        pickup_station(ctl, bb, fpos, "furnace");
-    }
-    Ok(())
 }

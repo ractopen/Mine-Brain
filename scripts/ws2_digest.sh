@@ -31,6 +31,7 @@ items = ", ".join(f"{k}={counts[k]}" for k in key_order if counts.get(k))
 foods = sum(v for k, v in counts.items() if any(f in k for f in ("beef", "pork", "mutton", "chicken", "bread", "apple", "carrot", "potato")))
 log_f = os.path.join(sdir, "ws2_runner.log")
 inc_f = os.path.join(sdir, "ws2_incidents.jsonl")
+trace_f = os.environ.get("MINEBRAIN_TRACE_PATH") or os.path.join(sdir, "ws2_trace.jsonl")
 last_task = last_err = ""
 if os.path.exists(log_f):
     lines = open(log_f).read().splitlines()[-60:]
@@ -46,4 +47,25 @@ print(f"ITEMS: {items}")
 print(f"TASK: {last_task or 'n/a'} | INCIDENTS={inc_n}")
 if last_err:
     print(f"LAST_ERR: {last_err}")
+
+# Automatically show last 10 trace events whenever HP dropped, stalled/oscillating, or trace has failures.
+if os.path.exists(trace_f):
+    raw = open(trace_f).read().splitlines()[-30:]
+    evs = []
+    for ln in raw:
+        try:
+            evs.append(json.loads(ln))
+        except Exception:
+            pass
+    tail10 = evs[-10:]
+    has_alert = p["health"] < 18.0 or any(e.get("ev") in ("hp_drop", "nav_stall", "nav_oscillate", "break_fail", "reflex") for e in tail10)
+    crumbs = [e.get("pos") for e in evs if e.get("ev") == "breadcrumb"][-6:]
+    if len(crumbs) >= 4:
+        xs = [c[0] for c in crumbs]; zs = [c[2] for c in crumbs]
+        if max(xs) - min(xs) <= 4 and max(zs) - min(zs) <= 4:
+            has_alert = True
+    if has_alert and tail10:
+        print("TRACE_TAIL:")
+        for e in tail10:
+            print(f"  {e.get('ev')} st={e.get('stage')} pos={e.get('pos')} hp={e.get('hp')} held={e.get('held')} d={json.dumps(e.get('d'), separators=(',',':'))}")
 PY

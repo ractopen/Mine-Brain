@@ -147,9 +147,9 @@ pub fn step_nether_stage(
                         );
                     }
                     if bb.count("raw_gold") > 0 {
-                        let (fpos, ends_at) = start_smelt(ctl, bb, "raw_gold")?;
+                        let (furnaces, ends_at) = start_smelt(ctl, bb, "raw_gold")?;
                         return Ok(Some(ActiveAction::SmeltWait {
-                            fpos,
+                            furnaces,
                             ends_at,
                             organized: false,
                         }));

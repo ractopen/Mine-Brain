@@ -1,44 +1,14 @@
 //! 2-tier navigation, upward cavern-bridging surfacing, and pre-cached TSP verified mining.
 
-use crate::action::{ActionStatus, ActiveAction, break_block_cached, safe_collect_drop};
+use crate::action::{break_block_cached, handle_nav_reflex, safe_collect_drop};
 use crate::blackboard::Blackboard;
 use crate::inventory::select_or_swap;
-use crate::reflex::{ReflexOutcome, evaluate_reflexes};
+use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
 use mb_world::astar::{MoveConfig, MoveKind, coarse_next_waypoint, find_path};
 use mb_world::blocks::{is_air_like, is_hazard, is_utility_station};
 use std::time::{Duration, Instant};
-
-/// Evaluate reflexes inside long nav/mine loops, actually executing interruptible `ActiveAction::Eat`
-/// whenever `ReflexOutcome::RequestEat` fires (never drops eat requests!).
-pub(crate) fn handle_nav_reflex(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
-    match evaluate_reflexes(ctl, bb)? {
-        ReflexOutcome::Clear => Ok(false),
-        ReflexOutcome::Handled(_) => Ok(true),
-        ReflexOutcome::RequestEat(food) => {
-            let mut eat = ActiveAction::Eat {
-                food,
-                started: Instant::now(),
-                hp0: bb.snap.state.health,
-                holding: false,
-            };
-            let t0 = Instant::now();
-            while t0.elapsed() < Duration::from_secs(3) {
-                bb.refresh(ctl)?;
-                if matches!(evaluate_reflexes(ctl, bb)?, ReflexOutcome::Handled(_)) {
-                    eat.cancel(ctl);
-                    break;
-                }
-                if eat.tick(ctl, bb)? != ActionStatus::Running {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Ok(true)
-        }
-    }
-}
 
 /// 2-tier navigation: checked straight-lane sprint hops (Overworld) + coarse chunk waypoints +
 /// fast local slab/stair A* (`<= 5,000` nodes) with Nether-safe bridging and live reflex checks.
@@ -104,6 +74,7 @@ pub fn navigate_step_blocking(
                     stalls = 0;
                     continue;
                 }
+                trace::nav_event(bb, "nav_stall", "fast_hop_fallback", goal, best_dist2);
             }
         }
         let sub = coarse_next_waypoint(cur, goal, &bb.visited_cells);
@@ -118,6 +89,7 @@ pub fn navigate_step_blocking(
         };
         let Ok(path) = find_path(&bb.world, cur, sub, &cfg) else {
             stalls += 1;
+            trace::nav_event(bb, "nav_stall", "astar_no_path", goal, best_dist2);
             let _ = bb.world.sync_box(ctl, cur, 14, 10);
             if stalls >= 3 {
                 return Ok(false);
@@ -131,20 +103,18 @@ pub fn navigate_step_blocking(
             let step = path.steps[i];
             match step.kind {
                 MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall => {
-                    // Batch all contiguous walk/step/fall steps into ONE smooth `goto` call (zero 1-block stutter!).
-                    let mut j = i;
-                    while j + 1 < max_steps
-                        && (j - i) < 14
-                        && matches!(
-                            path.steps[j + 1].kind,
+                    let is_walk = |k| {
+                        matches!(
+                            k,
                             MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall
                         )
-                    {
+                    };
+                    let mut j = i;
+                    while j + 1 < max_steps && (j - i) < 14 && is_walk(path.steps[j + 1].kind) {
                         j += 1;
                     }
                     let dst = path.steps[j].pos;
-                    let near = if j + 1 < max_steps { 0.9 } else { 0.35 };
-                    let _ = ctl.goto(dst, near, sprint, 6);
+                    let _ = ctl.goto(dst, if j + 1 < max_steps { 0.9 } else { 0.35 }, sprint, 6);
                     prev = dst;
                     i = j + 1;
                 }
@@ -198,6 +168,7 @@ pub fn navigate_step_blocking(
             stalls = 0;
         } else {
             stalls += 1;
+            trace::nav_event(bb, "nav_oscillate", "no_progress", goal, best_dist2);
             if stalls >= 3 {
                 return Ok(false);
             }
