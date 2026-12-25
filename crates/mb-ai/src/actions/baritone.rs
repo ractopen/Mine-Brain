@@ -84,6 +84,11 @@ impl BaritoneClient {
             .inventory()
             .map(|(slots, _, _)| slots.iter().any(|s| s.item == "water_bucket"))
             .unwrap_or(false);
+        let avoid_breaking = if can_break {
+            "crafting_table,furnace,chest,trapped_chest"
+        } else {
+            "crafting_table,furnace,chest,trapped_chest,stone,cobblestone,deepslate,andesite,diorite,granite,tuff"
+        };
         let settings = [
             ("allowSprint", "true"),
             ("allowBreak", if can_break { "true" } else { "false" }),
@@ -100,7 +105,11 @@ impl BaritoneClient {
             ("autoTool", "false"),
             ("enterPortal", "false"),
             ("antiCheatCompatibility", "false"),
-            ("blockBreakAdditionalPenalty", "0.5"),
+            (
+                "blockBreakAdditionalPenalty",
+                if can_break { "0.5" } else { "8.0" },
+            ),
+            ("blocksToAvoidBreaking", avoid_breaking),
             // Wait long enough for mined item entities to settle & get picked up instead of walking away.
             ("mineDropLoiterDurationMSThanksLouca", "450"),
             ("legitMine", if legit_mine { "true" } else { "false" }),

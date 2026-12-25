@@ -11,6 +11,7 @@
   },
   "steps": [
     { "action": "close_screen" },
+    { "action": "surface", "min_y": 63, "timeout_s": 120 },
     {
       "if": { "block_nearby": { "block": "crafting_table", "radius": 24 } },
       "then": [

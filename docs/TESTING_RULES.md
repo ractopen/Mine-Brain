@@ -77,6 +77,9 @@ In `incidents` mode:
 14. **Never call `close_screen` on the death screen (Horizon zombie-death guard):**
     - Calling `horizon-ctl close` while `screen == "dead"` dismisses the death screen without respawning, trapping Horizon in `health = 0.0, screen = "playing"` where `horizon-ctl respawn` refuses to run.
     - Rule: `TaskEngine::run_task` calls `ensure_alive()` (which invokes `ctl.respawn()`) before any step; `CloseScreen`, `ensure_playing`, and `organize_inventory` never call `close_screen()` on a `dead`/`death` screen.
+15. **Bare-hand ravine/stone-cliff avoidance (`00_get_wood`):**
+    - Without a pickaxe, setting `allowBreak true` for `soft_only` logs lets `baritone-rs` path through stone walls bare-handed (7.5s > 5s `TimedOut`).
+    - Rule: `00_get_wood.json` surfaces to `y >= 63` first if the bot fell into a ravine/cave, and `configure_survival()` adds `stone,cobblestone,deepslate,andesite,diorite,granite,tuff` to `blocksToAvoidBreaking` (plus `blockBreakAdditionalPenalty = 8.0`) whenever `!has_any_pickaxe(ctl)`.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 
