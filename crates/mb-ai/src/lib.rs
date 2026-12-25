@@ -9,7 +9,7 @@ pub mod runlog;
 pub mod tick;
 
 pub use actions::{baritone, craft, dragon_run, inventory, storage, tasks, tools};
-pub use ai::{brain, combat, goap, task_engine};
+pub use ai::{aim_windmouse, ballistics, brain, combat, goap, mlg, task_engine};
 pub use mb_core::{memory, types};
 
 #[cfg(test)]

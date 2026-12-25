@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-014
+- Current Next Task: TASK-015
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -91,7 +91,7 @@ Verify: Benchmark test solving a 64-block 3D obstacle grid in < 10 ms.
 [x] TASK-013: Extend mb-pathfinder — Mining, Pillaring & Bridging Moves
 Goal: Add block-break cost (tool-tier aware via mb-rules), vertical pillaring, and edge bridging moves to A* node expansion.
 Verify: Unit tests for tunnel mining, vertical pillar-up, and 10-block chasm bridge plans.
-[ ] TASK-014: Build Clean-Room Combat & Aim Module (mb-ai/src/aim_windmouse.rs & mlg.rs)
+[x] TASK-014: Build Clean-Room Combat & Aim Module (mb-ai/src/aim_windmouse.rs & mlg.rs)
 Goal: Original Rust implementation of WindMouse-style smooth camera curves (gravity + wind damping math), bow/ender-pearl ballistic pitch solver, and water-bucket/pearl fall-clutch timing.
 Verify: Unit tests verifying smooth monotonic yaw/pitch convergence and ballistic hit accuracy within 0.5 blocks.
 [ ] TASK-015: Wire mb-pathfinder as Native Rust Motor Backend (--backend native)
