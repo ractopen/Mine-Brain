@@ -139,7 +139,7 @@ pub fn navigate_step_blocking(
                         let _ = bb.world.sync_box(ctl, cur, 6, 4);
                         break;
                     }
-                    let _ = ctl.goto(step.pos, 0.35, false, 4);
+                    let _ = ctl.goto(step.pos, 0.75, false, 2);
                     prev = step.pos;
                     i += 1;
                 }

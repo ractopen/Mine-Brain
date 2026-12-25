@@ -7,7 +7,9 @@ use crate::blackboard::{Blackboard, Stage};
 use crate::craft::{craft_recipe, start_smelt};
 use crate::inventory::{organize_and_pin, select_or_swap};
 use crate::loot::prescan_and_loot;
-use crate::portal::{build_and_enter_nether_portal, ensure_water_bucket, gather_obsidian};
+use crate::portal::{
+    build_and_enter_nether_portal, ensure_water_bucket, gather_obsidian, safe_dig_down_to,
+};
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::CtlResult;
 use mb_world::blocks::is_air_like;
@@ -297,17 +299,7 @@ pub fn step_early_stage(
             }
             let dia_goal = bb.params.diamond_count;
             if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") < dia_goal {
-                let mut dir = 0usize;
-                while bb.snap.state.block_pos.y > -50 && dir < 16 {
-                    let cur = bb.snap.state.block_pos;
-                    let dy = (cur.y + 50).clamp(4, 10);
-                    let (dx, dz) = [(1, 0), (0, 1), (-1, 0), (0, -1)][dir % 4];
-                    let _ =
-                        navigate_step_blocking(ctl, bb, cur.offset(dx * dy, -dy, dz * dy), 1, 30)?;
-                    if bb.snap.state.block_pos.y >= cur.y - 1 {
-                        dir += 1;
-                    }
-                }
+                let _ = safe_dig_down_to(ctl, bb, -50, 210)?;
                 if bb.count("iron_pickaxe") == 0 && bb.count("iron_ingot") >= 3 {
                     let _ = craft_recipe(ctl, bb, "iron_pickaxe");
                 }
