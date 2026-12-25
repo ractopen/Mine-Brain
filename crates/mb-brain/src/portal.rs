@@ -4,11 +4,12 @@ use crate::action::{
     break_block_cached, handle_nav_reflex, navigate_step_blocking, surface_to_sky,
 };
 use crate::blackboard::Blackboard;
+use crate::craft::craft_recipe;
 use crate::inventory::{prune_clutter, select_or_swap};
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
 use mb_world::blocks::{is_air_like, is_hazard, is_liquid, is_unbreakable};
-use mb_world::rules::can_harvest;
+use mb_world::rules::{STONE_MATS, can_harvest};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -29,7 +30,15 @@ pub fn find_fluid_sources(
     }
     if hits.is_empty() {
         if let Ok(far) = ctl.find_block(fluid, 48) {
-            if let Some(&first) = far.first() {
+            let pick = if fluid == "water" && cur.y >= 50 {
+                far.iter()
+                    .copied()
+                    .find(|p| p.y >= 55)
+                    .or_else(|| far.first().copied())
+            } else {
+                far.first().copied()
+            };
+            if let Some(first) = pick {
                 let _ = bb.world.sync_box(ctl, first, 12, 10);
                 hits = bb.world.find_raw_state(&want, cur, 64.0);
             }
@@ -50,13 +59,20 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
         let mut sources = find_fluid_sources(ctl, bb, "water");
         let cur = bb.snap.state.block_pos;
         sources.sort_by(|a, b| {
+            let a_surf = a.y >= 55 && is_air_like(bb.world.name_at(a.offset(0, 1, 0)));
+            let b_surf = b.y >= 55 && is_air_like(bb.world.name_at(b.offset(0, 1, 0)));
             let a_open = is_air_like(bb.world.name_at(a.offset(0, 1, 0)));
             let b_open = is_air_like(bb.world.name_at(b.offset(0, 1, 0)));
-            b_open
-                .cmp(&a_open)
+            b_surf
+                .cmp(&a_surf)
+                .then_with(|| b_open.cmp(&a_open))
                 .then_with(|| a.dist2(cur).total_cmp(&b.dist2(cur)))
         });
-        for w in sources.into_iter().take(3) {
+        for w in sources
+            .into_iter()
+            .filter(|w| (w.y - cur.y).abs() <= 12)
+            .take(3)
+        {
             let nav_s = ((bb.snap.state.block_pos.dist(w) * 1.8) as u64).clamp(15, 35);
             if !navigate_step_blocking(ctl, bb, w.offset(0, 1, 0), 1, nav_s)? {
                 continue;
@@ -269,6 +285,13 @@ pub fn safe_dig_down_to(
         }
         if bb.free_slots() <= 2 {
             let _ = prune_clutter(ctl, bb, 8);
+        }
+        if bb.count("stone_pickaxe") == 0
+            && bb.count("diamond_pickaxe") == 0
+            && bb.count_any(STONE_MATS) >= 3
+            && bb.wood_plank_equivalents() >= 2
+        {
+            let _ = craft_recipe(ctl, bb, "stone_pickaxe");
         }
         if step_n % 4 == 0 {
             let _ = bb.world.sync_box(ctl, cur, 3, 8);

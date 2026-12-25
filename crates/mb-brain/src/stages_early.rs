@@ -7,9 +7,7 @@ use crate::blackboard::{Blackboard, Stage};
 use crate::craft::{craft_recipe, start_smelt};
 use crate::inventory::{organize_and_pin, select_or_swap};
 use crate::loot::prescan_and_loot;
-use crate::portal::{
-    build_and_enter_nether_portal, ensure_water_bucket, gather_obsidian, safe_dig_down_to,
-};
+use crate::portal::{build_and_enter_nether_portal, gather_obsidian, safe_dig_down_to};
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::CtlResult;
 use mb_world::blocks::is_air_like;
@@ -287,9 +285,6 @@ pub fn step_early_stage(
             }
             if bb.count("bucket") + bb.count("water_bucket") == 0 {
                 craft_recipe(ctl, bb, "bucket")?;
-            }
-            if bb.count("water_bucket") == 0 && bb.count("bucket") > 0 {
-                let _ = ensure_water_bucket(ctl, bb);
             }
             organize_and_pin(ctl, bb)?;
         }
