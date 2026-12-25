@@ -102,6 +102,15 @@ pub fn navigate_step_blocking(
         let mut i = 0;
         while i < max_steps && start.elapsed() < deadline {
             let step = path.steps[i];
+            if !matches!(
+                step.kind,
+                MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall
+            ) {
+                bb.refresh(ctl)?;
+                if handle_nav_reflex(ctl, bb)? {
+                    break;
+                }
+            }
             match step.kind {
                 MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall => {
                     let is_walk = |k| {

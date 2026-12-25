@@ -142,8 +142,8 @@ impl BrainEngine {
                 return Ok(false);
             }
             ReflexOutcome::RequestEat(food) => {
-                trace::reflex(&self.bb, "RequestEat");
                 if !matches!(self.active, Some(ActiveAction::Eat { .. })) {
+                    trace::reflex(&self.bb, "RequestEat");
                     if let Some(act) = self.active.take() {
                         act.cancel(ctl);
                     }
@@ -174,7 +174,8 @@ impl BrainEngine {
                     self.active = Some(act);
                     return Ok(false);
                 }
-                ActionStatus::Done | ActionStatus::Failed => {}
+                ActionStatus::Done => return Ok(false),
+                ActionStatus::Failed => {}
             }
         }
 
@@ -286,6 +287,10 @@ mod tests {
         });
         assert_eq!(engine.step_once(&mock).ok(), Some(false));
         assert_eq!(engine.bb.tick, 1);
-        assert!(matches!(engine.active, Some(ActiveAction::Eat { .. })));
+        assert!(
+            mock.recorded_commands()
+                .iter()
+                .any(|c| c == "use-item --hold 1.75")
+        );
     }
 }

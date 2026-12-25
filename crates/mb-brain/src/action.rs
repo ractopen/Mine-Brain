@@ -65,9 +65,12 @@ impl ActiveAction {
                     if !select_or_swap(ctl, bb, food)? {
                         return Ok(ActionStatus::Failed);
                     }
-                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
                     *holding = true;
                     *started = Instant::now();
+                    if ctl.run_raw(&["use-item", "--hold", "1.75"]).is_ok() {
+                        return Ok(ActionStatus::Done);
+                    }
+                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
                     return Ok(ActionStatus::Running);
                 }
                 if started.elapsed() >= Duration::from_millis(1680) {
