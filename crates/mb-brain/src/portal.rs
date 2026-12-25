@@ -274,7 +274,7 @@ pub fn gather_obsidian(
         }
         let Some((lpos, stand)) = pour_spot else {
             if cur.y > -46 {
-                let _ = safe_dig_down_to(ctl, bb, (cur.y - 24).max(-52), 60)?;
+                let _ = safe_dig_down_to(ctl, bb, (cur.y - 24).max(-52), 60, false)?;
                 continue;
             }
             return Err(CtlError("No accessible lava source for obsidian".into()));
@@ -308,6 +308,7 @@ pub fn safe_dig_down_to(
     bb: &mut Blackboard,
     target_y: i32,
     timeout_s: u64,
+    stop_for_diamonds: bool,
 ) -> CtlResult<bool> {
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(30));
@@ -353,7 +354,8 @@ pub fn safe_dig_down_to(
         }
         if step_n % 4 == 0 {
             let _ = bb.world.sync_box(ctl, cur, 6, 8);
-            if cur.y <= -16
+            if stop_for_diamonds
+                && cur.y <= -16
                 && !ctl
                     .find_block("deepslate_diamond_ore", 20)
                     .unwrap_or_default()

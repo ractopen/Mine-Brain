@@ -316,6 +316,9 @@ pub fn prune_clutter(
                 )
             })
     };
+    if lava_opt.is_none() && pit_opt.is_none() && aim_target.is_none() {
+        return Ok(0);
+    }
     let mut dropped = 0usize;
     for (slot, name) in trash.into_iter().take(10) {
         if (0..=8).contains(&slot) {

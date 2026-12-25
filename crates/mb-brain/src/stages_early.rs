@@ -296,7 +296,7 @@ pub fn step_early_stage(
                 if bb.count("stone_pickaxe") == 0 && bb.count_any(STONE_MATS) >= 3 {
                     let _ = craft_recipe(ctl, bb, "stone_pickaxe");
                 }
-                let _ = safe_dig_down_to(ctl, bb, -50, 210)?;
+                let _ = safe_dig_down_to(ctl, bb, -50, 210, true)?;
                 if bb.count("iron_pickaxe") == 0 && bb.count("iron_ingot") >= 3 {
                     let _ = craft_recipe(ctl, bb, "iron_pickaxe");
                 }
