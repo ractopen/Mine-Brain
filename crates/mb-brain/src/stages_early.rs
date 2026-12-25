@@ -170,7 +170,7 @@ pub fn step_early_stage(
                 ("brown_wool", "brown_bed"),
             ];
             let has_wool_set = |b: &Blackboard| WOOL_BEDS.iter().any(|(w, _)| b.count(w) >= 3);
-            let food_goal = bb.params.food_target;
+            let food_goal = bb.params.cooked_food_min.max(10);
             let safe_surface =
                 bb.snap.state.is_daytime() || bb.has_shield_equipped() || bb.snap.state.food <= 8;
             if safe_surface
@@ -197,7 +197,7 @@ pub fn step_early_stage(
                         continue;
                     }
                     let cur = bb.snap.state.block_pos;
-                    if bb.cheat_locate {
+                    if bb.cheat_locate && bb.nearest_entity(&["sheep"], 20.0).is_none() {
                         let mut summoned = 0u8;
                         for (sx, sz) in [(2, 0), (-2, 0), (0, 2), (0, -2), (3, 0), (-3, 0)] {
                             if summoned >= 3 {

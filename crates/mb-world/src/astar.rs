@@ -1,5 +1,4 @@
-//! 2-tier pathfinder: coarse long-range chunk waypoint stepper + fast local slab/stair-aware A*
-//! (`<= 5,000` nodes, straight-lane `+0.08` turn penalty, visited-cell penalty, mining/bridging/pillaring).
+//! 2-tier pathfinder: coarse chunk waypoint stepper + local slab/stair-aware A*.
 
 use crate::blocks::{is_air_like, is_hazard, is_unbreakable};
 use crate::cache::WorldCache;
@@ -95,8 +94,6 @@ fn clear(w: &WorldCache, p: BlockPos) -> bool {
     w.height_at(p) <= 0.0 && !w.is_hazard_at(p)
 }
 
-/// Slab/stair-aware standing check (`block_height >= 0.5`): navigates Villages, Nether Fortresses,
-/// and Stronghold stairways smoothly!
 pub fn standable(w: &WorldCache, p: BlockPos) -> bool {
     p.y > -63
         && clear(w, p)
@@ -230,11 +227,10 @@ pub fn find_path(
                     {
                         let b0 = w.name_at(dst);
                         let b1 = w.name_at(dst.offset(0, 1, 0));
+                        let is_leaf = |s: &str| is_air_like(s) || s.ends_with("_leaves");
                         let extra = if is_air_like(b0) && is_air_like(b1) {
                             0.0
-                        } else if (is_air_like(b0) || b0.ends_with("_leaves"))
-                            && (is_air_like(b1) || b1.ends_with("_leaves"))
-                        {
+                        } else if is_leaf(b0) && is_leaf(b1) {
                             1.2
                         } else {
                             4.5
