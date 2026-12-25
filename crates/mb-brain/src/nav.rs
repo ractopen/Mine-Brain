@@ -123,7 +123,14 @@ pub fn navigate_step_blocking(
                     if step.pos.y > prev.y {
                         ok &= break_block_cached(ctl, bb, prev.offset(0, 2, 0), 5);
                     } else if step.pos.y < prev.y {
-                        ok &= break_block_cached(ctl, bb, step.pos.offset(0, 2, 0), 5);
+                        for h in (step.pos.y + 2)..=(prev.y + 1) {
+                            ok &= break_block_cached(
+                                ctl,
+                                bb,
+                                BlockPos::new(step.pos.x, h, step.pos.z),
+                                5,
+                            );
+                        }
                     }
                     ok &= break_block_cached(ctl, bb, step.pos.offset(0, 1, 0), 5);
                     ok &= break_block_cached(ctl, bb, step.pos, 5);

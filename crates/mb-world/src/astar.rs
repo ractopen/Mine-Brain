@@ -242,6 +242,18 @@ pub fn find_path(
                         edges.push((dst, 1.2 + extra, MoveKind::Mine));
                     }
                 }
+                if mineable(w, flat) && mineable(w, flat.offset(0, 1, 0)) {
+                    for d in 1..=cfg.max_fall {
+                        let down = cur.pos.offset(dx, -d, dz);
+                        if !clear(w, down) {
+                            break;
+                        }
+                        if standable(w, down) {
+                            edges.push((down, 2.2 + 0.4 * (d as f64), MoveKind::Mine));
+                            break;
+                        }
+                    }
+                }
             }
         }
         for &(dx, dz) in &D8 {
@@ -254,6 +266,13 @@ pub fn find_path(
             {
                 edges.push((diag, std::f64::consts::SQRT_2, MoveKind::Diagonal));
             }
+        }
+        if cfg.allow_mine
+            && mineable(w, cur.pos.offset(0, -1, 0))
+            && w.height_at(cur.pos.offset(0, -2, 0)) >= 0.5
+            && !w.is_hazard_at(cur.pos.offset(0, -2, 0))
+        {
+            edges.push((cur.pos.offset(0, -1, 0), 3.4, MoveKind::Mine));
         }
         if cfg.allow_pillar
             && mineable(w, cur.pos.offset(0, 2, 0))
