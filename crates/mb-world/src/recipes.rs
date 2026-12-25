@@ -173,39 +173,56 @@ pub fn recipe_grid(name: &str) -> Option<RecipeGrid> {
             true,
             vec![(101, &["flint"]), (104, &["stick"]), (107, &["feather"])],
         ),
-        "bed" => (
+        "white_bed" | "bed" => (
             true,
             vec![
-                (
-                    103,
-                    &[
-                        "white_wool",
-                        "light_gray_wool",
-                        "gray_wool",
-                        "black_wool",
-                        "brown_wool",
-                    ],
-                ),
-                (
-                    104,
-                    &[
-                        "white_wool",
-                        "light_gray_wool",
-                        "gray_wool",
-                        "black_wool",
-                        "brown_wool",
-                    ],
-                ),
-                (
-                    105,
-                    &[
-                        "white_wool",
-                        "light_gray_wool",
-                        "gray_wool",
-                        "black_wool",
-                        "brown_wool",
-                    ],
-                ),
+                (103, &["white_wool"]),
+                (104, &["white_wool"]),
+                (105, &["white_wool"]),
+                (106, ALL_PLANKS),
+                (107, ALL_PLANKS),
+                (108, ALL_PLANKS),
+            ],
+        ),
+        "light_gray_bed" => (
+            true,
+            vec![
+                (103, &["light_gray_wool"]),
+                (104, &["light_gray_wool"]),
+                (105, &["light_gray_wool"]),
+                (106, ALL_PLANKS),
+                (107, ALL_PLANKS),
+                (108, ALL_PLANKS),
+            ],
+        ),
+        "gray_bed" => (
+            true,
+            vec![
+                (103, &["gray_wool"]),
+                (104, &["gray_wool"]),
+                (105, &["gray_wool"]),
+                (106, ALL_PLANKS),
+                (107, ALL_PLANKS),
+                (108, ALL_PLANKS),
+            ],
+        ),
+        "black_bed" => (
+            true,
+            vec![
+                (103, &["black_wool"]),
+                (104, &["black_wool"]),
+                (105, &["black_wool"]),
+                (106, ALL_PLANKS),
+                (107, ALL_PLANKS),
+                (108, ALL_PLANKS),
+            ],
+        ),
+        "brown_bed" => (
+            true,
+            vec![
+                (103, &["brown_wool"]),
+                (104, &["brown_wool"]),
+                (105, &["brown_wool"]),
                 (106, ALL_PLANKS),
                 (107, ALL_PLANKS),
                 (108, ALL_PLANKS),

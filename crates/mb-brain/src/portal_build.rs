@@ -9,7 +9,8 @@ use mb_world::blocks::{is_air_like, is_liquid, is_passable};
 use std::time::{Duration, Instant};
 
 /// Scan `WorldCache` for an existing 4x5 unlit obsidian frame on BOTH X and Z axes.
-pub fn find_existing_unlit_frame(bb: &Blackboard) -> Option<(BlockPos, BlockPos)> {
+/// Returns `(interior, stand_pos, is_z_axis)`.
+pub fn find_existing_unlit_frame(bb: &Blackboard) -> Option<(BlockPos, BlockPos, bool)> {
     const REL: [(i32, i32); 9] = [
         (1, 0),
         (-1, 1),
@@ -27,13 +28,13 @@ pub fn find_existing_unlit_frame(bb: &Blackboard) -> Option<(BlockPos, BlockPos)
             .iter()
             .all(|&(d, dy)| bb.world.name_at(p.offset(d, dy, 0)) == "obsidian")
         {
-            return Some((p.offset(0, 1, 0), p.offset(0, 0, -1)));
+            return Some((p.offset(0, 1, 0), p.offset(0, 0, -1), false));
         }
         if REL
             .iter()
             .all(|&(d, dy)| bb.world.name_at(p.offset(0, dy, d)) == "obsidian")
         {
-            return Some((p.offset(0, 1, 0), p.offset(-1, 0, 0)));
+            return Some((p.offset(0, 1, 0), p.offset(-1, 0, 0), true));
         }
     }
     None
@@ -59,11 +60,13 @@ fn ignite_and_enter(
     bb: &mut Blackboard,
     interior: BlockPos,
     stand: BlockPos,
+    is_z_axis: bool,
 ) -> CtlResult<bool> {
     let _ = navigate_step_blocking(ctl, bb, stand, 1, 15);
     let _ = select_or_swap(ctl, bb, "flint_and_steel");
-    for dx in [0, 1] {
-        let bot = interior.offset(dx, -1, 0);
+    for d in [0, 1] {
+        let (dx, dz) = if is_z_axis { (0, d) } else { (d, 0) };
+        let bot = interior.offset(dx, -1, dz);
         let _ = ctl.interact(bot, Some("up"));
         if !ctl
             .find_block("nether_portal", 10)
@@ -72,7 +75,7 @@ fn ignite_and_enter(
         {
             break;
         }
-        let _ = ctl.place(interior.offset(dx, 0, 0), Some("flint_and_steel"), false);
+        let _ = ctl.place(interior.offset(dx, 0, dz), Some("flint_and_steel"), false);
     }
     let _ = ctl.goto(interior, 0.35, false, 8);
     let t0 = Instant::now();
@@ -105,12 +108,15 @@ pub fn build_and_enter_nether_portal(
             return Ok(true);
         }
     }
-    if let Some((interior, stand)) = find_existing_unlit_frame(bb) {
-        return ignite_and_enter(ctl, bb, interior, stand);
+    if let Some((interior, stand, is_z_axis)) = find_existing_unlit_frame(bb) {
+        return ignite_and_enter(ctl, bb, interior, stand, is_z_axis);
     }
     if bb.count("obsidian") < 10 || bb.count("flint_and_steel") < 1 {
         return Err(CtlError("Need >= 10 obsidian and flint_and_steel".into()));
     }
+    let scaff = bb
+        .throwaway_block()
+        .unwrap_or_else(|| "cobblestone".to_string());
     let bp = BlockPos::new;
     let st = bb.snap.state.block_pos;
     let (ox, oy, oz) = (st.x - 1, st.y, st.z + 2);
@@ -118,7 +124,7 @@ pub fn build_and_enter_nether_portal(
         for z in (oz - 2)..=oz {
             let flr = bp(x, oy - 1, z);
             if is_air_like(bb.world.name_at(flr)) || is_liquid(bb.world.name_at(flr)) {
-                let _ = place_verified(ctl, bb, flr, "cobblestone");
+                let _ = place_verified(ctl, bb, flr, &scaff);
             }
             for y in oy..=(oy + 4) {
                 let p = bp(x, y, z);
@@ -146,20 +152,20 @@ pub fn build_and_enter_nether_portal(
         bp(ox + 2, oy + 4, oz),
     ];
     for _pass in 0..2 {
-        let _ = place_verified(ctl, bb, bp(ox, oy, oz), "cobblestone");
-        let _ = place_verified(ctl, bb, bp(ox + 3, oy, oz), "cobblestone");
+        let _ = place_verified(ctl, bb, bp(ox, oy, oz), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 3, oy, oz), &scaff);
         for &pos in &frame[..8] {
             let _ = ctl.goto(bp(pos.x.clamp(ox + 1, ox + 2), oy, oz - 1), 0.4, false, 4);
             let _ = place_verified(ctl, bb, pos, "obsidian");
         }
         for step in 0..3 {
             for h in 0..=step {
-                let _ = place_verified(ctl, bb, bp(ox + step, oy + h, oz - 2), "cobblestone");
+                let _ = place_verified(ctl, bb, bp(ox + step, oy + h, oz - 2), &scaff);
             }
             let _ = ctl.goto(bp(ox + step, oy + step + 1, oz - 2), 0.45, false, 4);
         }
-        let _ = place_verified(ctl, bb, bp(ox, oy + 4, oz), "cobblestone");
-        let _ = place_verified(ctl, bb, bp(ox + 3, oy + 4, oz), "cobblestone");
+        let _ = place_verified(ctl, bb, bp(ox, oy + 4, oz), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 3, oy + 4, oz), &scaff);
         for &pos in &frame[8..] {
             let _ = place_verified(ctl, bb, pos, "obsidian");
         }
@@ -182,5 +188,11 @@ pub fn build_and_enter_nether_portal(
     bb.run_state
         .set_overworld_portal(&wid, bp(ox + 1, oy + 1, oz));
     bb.save_run_state();
-    ignite_and_enter(ctl, bb, bp(ox + 1, oy + 1, oz), bp(ox + 1, oy, oz - 1))
+    ignite_and_enter(
+        ctl,
+        bb,
+        bp(ox + 1, oy + 1, oz),
+        bp(ox + 1, oy, oz - 1),
+        false,
+    )
 }

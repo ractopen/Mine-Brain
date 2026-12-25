@@ -79,7 +79,7 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
     if !has_iron_plus || !has_util {
         return Stage::FastIronKit;
     }
-    if !has_dia_plus || bb.count("golden_boots") < 1 || bb.count("obsidian") < 10 {
+    if !has_dia_plus || !bb.has_item_or_equipped("golden_boots") || bb.count("obsidian") < 10 {
         return Stage::DiamondsAndObsidian;
     }
     Stage::NetherPortal
@@ -150,12 +150,15 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::FoodAndCoal => {
-            // Hunt meat FIRST while already near surface (avoids an extra cave->surface trip!).
+            // Hunt meat FIRST while already near surface (with live reflex check on every iteration!).
             let food_goal = bb.params.food_target;
             if bb.any_food_count() < food_goal {
                 surface_to_sky(ctl, bb, 63, 120)?;
                 for attempt in 0..16 {
                     bb.refresh(ctl)?;
+                    if crate::nav::handle_nav_reflex(ctl, bb)? {
+                        continue;
+                    }
                     if bb.any_food_count() >= food_goal {
                         break;
                     }
@@ -199,16 +202,19 @@ pub fn step_early_stage(
                     let _ = craft_recipe(ctl, bb, "torch");
                 }
             }
-            if bb.count_any(&[
-                "white_wool",
-                "light_gray_wool",
-                "gray_wool",
-                "black_wool",
-                "brown_wool",
-            ]) >= 3
-                && bb.count("white_bed") == 0
-            {
-                let _ = craft_recipe(ctl, bb, "bed");
+            if !bb.has_any_bed() {
+                for (wool, recipe) in [
+                    ("white_wool", "white_bed"),
+                    ("light_gray_wool", "light_gray_bed"),
+                    ("gray_wool", "gray_bed"),
+                    ("black_wool", "black_bed"),
+                    ("brown_wool", "brown_bed"),
+                ] {
+                    if bb.count(wool) >= 3 {
+                        let _ = craft_recipe(ctl, bb, recipe);
+                        break;
+                    }
+                }
             }
             organize_and_pin(ctl, bb)?;
         }
@@ -294,10 +300,10 @@ pub fn step_early_stage(
             if bb.count("diamond_sword") == 0 && bb.count("diamond") >= 2 {
                 let _ = craft_recipe(ctl, bb, "diamond_sword");
             }
-            if bb.count("diamond_chestplate") == 0 && bb.count("diamond") >= 8 {
+            if !bb.has_item_or_equipped("diamond_chestplate") && bb.count("diamond") >= 8 {
                 let _ = craft_recipe(ctl, bb, "diamond_chestplate");
             }
-            if bb.count("golden_boots") == 0 {
+            if !bb.has_item_or_equipped("golden_boots") {
                 if bb.count("raw_gold") + bb.count("gold_ingot") < 4 {
                     mine_targets_until(
                         ctl,

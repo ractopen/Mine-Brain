@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 /// Evaluate reflexes inside long nav/mine loops, actually executing interruptible `ActiveAction::Eat`
 /// whenever `ReflexOutcome::RequestEat` fires (never drops eat requests!).
-fn handle_nav_reflex(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
+pub(crate) fn handle_nav_reflex(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
     match evaluate_reflexes(ctl, bb)? {
         ReflexOutcome::Clear => Ok(false),
         ReflexOutcome::Handled(_) => Ok(true),
@@ -106,7 +106,7 @@ pub fn navigate_step_blocking(
         let sub = coarse_next_waypoint(cur, goal, &bb.visited_cells);
         let has_blk = bb.throwaway_block().is_some();
         let cfg = MoveConfig {
-            max_fall: 3,
+            max_fall: bb.params.max_fall,
             allow_mine: true,
             allow_pillar: has_blk && (goal.y - cur.y) > 2,
             allow_bridge: has_blk && (bb.snap.state.is_nether() || bb.snap.state.is_end()),

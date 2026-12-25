@@ -108,10 +108,15 @@ fn read_container_slots(ctl: &dyn HorizonClient) -> Vec<(i32, String)> {
 
 fn loot_chest(ctl: &dyn HorizonClient, bb: &mut Blackboard, chest: BlockPos) -> CtlResult<usize> {
     let wid = bb.world_id().to_string();
-    if bb.run_state.is_chest_looted(&wid, chest) || !is_chest_low_risk(bb, chest) {
+    if bb.run_state.is_chest_looted(&wid, chest) {
         return Ok(0);
     }
-    if !navigate_step_blocking(ctl, bb, chest, 2, 28)? || !is_chest_low_risk(bb, chest) {
+    if !navigate_step_blocking(ctl, bb, chest, 2, 28)? {
+        return Ok(0);
+    }
+    // Sync ground-truth 13x9x13 voxels around `chest` before checking TNT/pressure plates/spawners!
+    let _ = bb.world.sync_box(ctl, chest, 6, 4);
+    if !is_chest_low_risk(bb, chest) {
         return Ok(0);
     }
     let above = chest.offset(0, 1, 0);

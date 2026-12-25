@@ -234,6 +234,28 @@ impl Blackboard {
         self.snap.offhand.as_deref() == Some("shield")
     }
 
+    /// True if `item` is currently worn in any armor slot (`500..=503`) or offhand (`504`).
+    pub fn has_equipped(&self, item: &str) -> bool {
+        let clean = strip_mc_prefix(item);
+        self.snap.offhand.as_deref() == Some(clean)
+            || self
+                .snap
+                .armor
+                .iter()
+                .any(|(_, it)| it.as_deref() == Some(clean))
+    }
+
+    pub fn has_item_or_equipped(&self, item: &str) -> bool {
+        self.count(item) > 0 || self.has_equipped(item)
+    }
+
+    pub fn has_any_bed(&self) -> bool {
+        self.snap
+            .slots
+            .iter()
+            .any(|s| s.count > 0 && s.item.ends_with("_bed"))
+    }
+
     pub fn free_slots(&self) -> usize {
         let used = self
             .snap
