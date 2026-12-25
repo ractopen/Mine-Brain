@@ -267,12 +267,21 @@ pub fn break_block_cached(
 }
 
 pub fn safe_collect_drop(ctl: &dyn HorizonClient, bb: &Blackboard, pos: BlockPos, radius: i32) {
-    let (dry, water) = bb.world.safe_step_info(pos);
-    if !dry && !water {
-        return;
+    let mut land = pos;
+    let mut found = (false, false);
+    for dy in 0..=3 {
+        let cand = pos.offset(0, -dy, 0);
+        let (dry, water) = bb.world.safe_step_info(cand);
+        if dry || water {
+            land = cand;
+            found = (dry, water);
+            break;
+        }
     }
-    if bb.near_recent_trash(pos, (radius as f64) + 3.0) || water {
-        let _ = ctl.goto(pos, if water { 1.4 } else { 0.45 }, false, 4);
+    if bb.near_recent_trash(land, (radius as f64) + 3.0) || found.1 {
+        if found.0 || found.1 {
+            let _ = ctl.goto(land, if found.1 { 1.4 } else { 0.45 }, false, 4);
+        }
     } else {
         let _ = ctl.collect(radius);
     }
