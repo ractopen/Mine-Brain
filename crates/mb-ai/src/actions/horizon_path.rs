@@ -132,25 +132,44 @@ pub fn native_navigate_to(
         let rules = crate::brain::GameRules::load_default().ok();
         let slots = ctl.inventory().map(|(s, _, _)| s).unwrap_or_default();
         let throwaway = hotbar_throwaway(ctl);
+        let allow_mine = rules.is_some();
         let moves = MoveConfig {
             max_gap: 1,
             max_fall: 3,
             allow_diagonals: true,
             mining: rules.map(|r| MiningPolicy::new(r, slots)),
-            pillar: throwaway.is_some() && !no_place,
-            bridge: throwaway.is_some() && !no_place,
+            // Prefer reliable Walk+Mine over brittle Pillar/Bridge whenever we have a pickaxe!
+            pillar: throwaway.is_some() && !no_place && !allow_mine,
+            bridge: throwaway.is_some() && !no_place && !allow_mine,
         };
         let cfg = SearchConfig {
             moves,
             max_nodes: 25_000,
             goal_radius: goal_radius.max(1),
         };
-        let Ok(path) = find_path(&grid, (cur.x, cur.y, cur.z), (sub.x, sub.y, sub.z), &cfg) else {
-            stalled_iters += 1;
-            if stalled_iters >= 3 {
-                return Ok(false);
+        let path = match find_path(&grid, (cur.x, cur.y, cur.z), (sub.x, sub.y, sub.z), &cfg) {
+            Ok(p) => p,
+            Err(_) if allow_mine && throwaway.is_some() && !no_place => {
+                let mut fb = cfg;
+                fb.moves.pillar = true;
+                fb.moves.bridge = true;
+                let Ok(p) = find_path(&grid, (cur.x, cur.y, cur.z), (sub.x, sub.y, sub.z), &fb)
+                else {
+                    stalled_iters += 1;
+                    if stalled_iters >= 3 {
+                        return Ok(false);
+                    }
+                    continue;
+                };
+                p
             }
-            continue;
+            Err(_) => {
+                stalled_iters += 1;
+                if stalled_iters >= 3 {
+                    return Ok(false);
+                }
+                continue;
+            }
         };
         let mut prev = cur;
         let mut i = 0;
@@ -200,6 +219,17 @@ pub fn native_navigate_to(
                             BlockPos {
                                 y: prev.y + 2,
                                 ..prev
+                            },
+                        );
+                    } else if dst.y < prev.y {
+                        // Clear head-height block above downward step so player walks down smoothly!
+                        clear_if_solid_fast(
+                            ctl,
+                            &mut vcache.world,
+                            &mut tools,
+                            BlockPos {
+                                y: dst.y + 2,
+                                ..dst
                             },
                         );
                     }

@@ -160,34 +160,15 @@ pub fn native_surface_to_sky(
         let nx = cur.x + dx;
         let nz = cur.z + dz;
         // Break in line-of-sight order: overhead (cur.y+2) -> forward face (nx,cur.y+1) -> forward ceiling (nx,cur.y+2).
-        let ok = clear_if_solid_fast(
-            ctl,
-            &mut vcache.world,
-            &mut tools,
-            BlockPos {
-                x: cur.x,
-                y: cur.y + 2,
-                z: cur.z,
-            },
-        ) && clear_if_solid_fast(
-            ctl,
-            &mut vcache.world,
-            &mut tools,
-            BlockPos {
-                x: nx,
-                y: cur.y + 1,
-                z: nz,
-            },
-        ) && clear_if_solid_fast(
-            ctl,
-            &mut vcache.world,
-            &mut tools,
-            BlockPos {
-                x: nx,
-                y: cur.y + 2,
-                z: nz,
-            },
-        );
+        let bp = |x, y, z| BlockPos { x, y, z };
+        let ok =
+            clear_if_solid_fast(
+                ctl,
+                &mut vcache.world,
+                &mut tools,
+                bp(cur.x, cur.y + 2, cur.z),
+            ) && clear_if_solid_fast(ctl, &mut vcache.world, &mut tools, bp(nx, cur.y + 1, nz))
+                && clear_if_solid_fast(ctl, &mut vcache.world, &mut tools, bp(nx, cur.y + 2, nz));
         if !ok {
             dir_idx += 1;
             stuck_turns += 1;
@@ -264,7 +245,27 @@ pub fn native_mine_ore_targets(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(30));
     let mut bad: HashSet<BlockPos> = HashSet::new();
+    let mut relocates = 0usize;
     let mut safety = SafetyClock::new(1500);
+    let relocate = |cur: BlockPos, rel: &mut usize, bad: &mut HashSet<BlockPos>| -> bool {
+        if *rel >= 4 {
+            return false;
+        }
+        let (dx, dz) = [(10, 0), (0, 10), (-10, 0), (0, -10)][*rel % 4];
+        *rel += 1;
+        bad.clear();
+        let esc = BlockPos {
+            x: cur.x + dx,
+            y: cur.y,
+            z: cur.z + dz,
+        };
+        println!(
+            "[Native] Auto-guard: relocating to ({},{},{})",
+            esc.x, esc.y, esc.z
+        );
+        let _ = native_navigate_to(ctl, esc, 2, 16, min_hp);
+        true
+    };
 
     while start.elapsed() < deadline {
         safety.tick(ctl, min_hp, false)?;
@@ -281,18 +282,20 @@ pub fn native_mine_ore_targets(
         for blk in blocks {
             if let Ok(hits) = ctl.find_block(strip_mc_prefix(blk), 48) {
                 for p in hits {
-                    if bad.contains(&p) || p.y < -58 {
-                        continue;
-                    }
-                    let d = cur.dist2(p);
-                    if best.is_none_or(|(bd, _)| d < bd) {
-                        best = Some((d, p));
+                    if !bad.contains(&p)
+                        && p.y >= -58
+                        && best.is_none_or(|(bd, _)| cur.dist2(p) < bd)
+                    {
+                        best = Some((cur.dist2(p), p));
                     }
                 }
             }
         }
         let Some((_, target)) = best else {
-            return Ok(false);
+            if !relocate(cur, &mut relocates, &mut bad) {
+                return Ok(false);
+            }
+            continue;
         };
         println!(
             "[Native] Tunneling via mb-pathfinder to {:?} at ({},{},{})",
@@ -304,10 +307,9 @@ pub fn native_mine_ore_targets(
         if met2 {
             return Ok(true);
         }
-        // Hysteresis / anti-thrashing: if we navigated to `target` and still mined 0 blocks, blacklist it!
         if !nav_ok || mined2 == 0 {
             bad.insert(target);
-            if bad.len() >= 8 {
+            if bad.len() >= 5 && !relocate(cur, &mut relocates, &mut bad) {
                 return Ok(false);
             }
         }
@@ -328,7 +330,7 @@ pub fn native_explore_step(ctl: &dyn CtlClient, idx: usize) {
         (14, -14),
     ];
     if let Ok(st) = ctl.state() {
-        let (dx, dz) = DIRS[idx % DIRS.len()];
+        let (dx, dz) = DIRS[idx % 8];
         let dst = BlockPos {
             x: st.block_pos.x + dx,
             y: st.block_pos.y,
