@@ -41,6 +41,14 @@ impl TaskEngine {
     pub(super) fn run_action(&self, ctl: &dyn CtlClient, act: &ActionStep) -> CtlResult<()> {
         match act {
             ActionStep::CloseScreen => {
+                if let Ok(st) = ctl.state()
+                    && (st.health <= 0.0
+                        || st.screen.contains("dead")
+                        || st.screen.contains("death"))
+                {
+                    let _ = ctl.respawn();
+                    return Ok(());
+                }
                 let _ = ctl.close_screen();
                 Ok(())
             }

@@ -6,6 +6,36 @@ use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::inventory::organize_inventory;
 use crate::runlog::record_event;
 use std::path::Path;
+use std::time::Duration;
+
+fn ensure_alive(ctl: &dyn CtlClient) -> CtlResult<()> {
+    let st = ctl.state()?;
+    if st.health <= 0.0 || st.screen.contains("dead") || st.screen.contains("death") {
+        println!(
+            "[TaskEngine] Player is dead (screen={}); respawning...",
+            st.screen
+        );
+        record_event(
+            ctl,
+            "auto_respawn",
+            format!("Respawning from screen={}", st.screen),
+        );
+        let _ = ctl.respawn();
+        for _ in 0..10 {
+            crate::tick::wait(Duration::from_millis(500));
+            if let Ok(cur) = ctl.state()
+                && cur.health > 0.0
+                && !cur.screen.contains("dead")
+            {
+                return Ok(());
+            }
+        }
+        return Err(CtlError(
+            "Failed to respawn player (still health <= 0)".into(),
+        ));
+    }
+    Ok(())
+}
 
 pub struct TaskEngine {
     pub baritone: BaritoneClient,
@@ -47,6 +77,7 @@ impl TaskEngine {
 
     /// Execute a single `TaskSpec` (skipping automatically if `skip_if` is already satisfied).
     pub fn run_task(&self, ctl: &dyn CtlClient, spec: &TaskSpec) -> CtlResult<bool> {
+        ensure_alive(ctl)?;
         if let Some(skip) = &spec.skip_if
             && self.eval_condition(ctl, skip)?
         {

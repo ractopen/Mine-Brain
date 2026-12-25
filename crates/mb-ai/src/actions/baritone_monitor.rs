@@ -239,10 +239,21 @@ impl BaritoneClient {
                 let _ = ctl.break_block(above_head);
             }
             let _ = ctl.run_raw(&["key", "space", "down"]);
-            for _ in 0..7 {
+            for _ in 0..8 {
                 crate::tick::wait(Duration::from_millis(500));
-                if ctl.state().map(|s| s.air >= 240).unwrap_or(false) {
-                    break;
+                if let Ok(cur) = ctl.state() {
+                    if cur.air >= 240 {
+                        break;
+                    }
+                    // Keep breaking solid ceiling blocks if trapped under a flooded cave roof.
+                    let roof = BlockPos {
+                        y: cur.block_pos.y + 2,
+                        ..cur.block_pos
+                    };
+                    let roof_blk = ctl.block(roof).unwrap_or_default();
+                    if !is_non_solid_head(&roof_blk) {
+                        let _ = ctl.break_block(roof);
+                    }
                 }
             }
             let _ = ctl.run_raw(&["key", "space", "up"]);

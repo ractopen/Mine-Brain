@@ -72,8 +72,11 @@ In `incidents` mode:
     - When `food <= 10` and inventory holds zero food, `baritone_monitor.rs` sets `allowSprint false` (and allows emergency raw meat at `food <= 6`) so the bot does not sprint itself to starvation.
     - When `HuntUntil` finds no animals within 32 blocks (common at `rd=3`), it runs `/b explore` for 6 seconds between attempts to load fresh surface chunks instead of idling in place.
 13. **Environmental survival reflexes (drowning, suffocation, lava/fire):**
-    - `PlayerState` parses `player.air` (`0..300`). In `baritone_monitor.rs`, when `air <= 90` (`<= 4.5s` oxygen), the bot pauses Baritone, breaks any solid ceiling block directly above its head, swims up with `key space down` until `air >= 240`, and aborts Baritone if oxygen still drops `<= 30`.
+    - `PlayerState` parses `player.air` (`0..300`). In `baritone_monitor.rs`, when `air <= 90` (`<= 4.5s` oxygen), the bot pauses Baritone, breaks solid ceiling blocks above its head (including repeatedly while rising under flooded cave roofs), swims up with `key space down` until `air >= 240`, and aborts Baritone if oxygen still drops `<= 30`.
     - When taking damage inside `lava`/`fire`, it deploys `water_bucket` if carried and jumps/backs out; when taking damage with head inside a solid block (falling gravel/sand suffocation), it selects the right tool and breaks the head block.
+14. **Never call `close_screen` on the death screen (Horizon zombie-death guard):**
+    - Calling `horizon-ctl close` while `screen == "dead"` dismisses the death screen without respawning, trapping Horizon in `health = 0.0, screen = "playing"` where `horizon-ctl respawn` refuses to run.
+    - Rule: `TaskEngine::run_task` calls `ensure_alive()` (which invokes `ctl.respawn()`) before any step; `CloseScreen`, `ensure_playing`, and `organize_inventory` never call `close_screen()` on a `dead`/`death` screen.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 

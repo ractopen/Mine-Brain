@@ -104,6 +104,8 @@ pub fn auto_equip_gear(ctl: &dyn CtlClient) -> CtlResult<Vec<String>> {
 
     if let Ok(sc) = ctl.screen()
         && sc != "playing"
+        && !sc.contains("dead")
+        && !sc.contains("death")
     {
         let _ = ctl.close_screen();
     }
@@ -297,6 +299,8 @@ pub fn organize_inventory(ctl: &dyn CtlClient) -> CtlResult<usize> {
 
     if let Ok(sc) = ctl.screen()
         && sc != "playing"
+        && !sc.contains("dead")
+        && !sc.contains("death")
     {
         let _ = ctl.close_screen();
     }

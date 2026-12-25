@@ -149,6 +149,8 @@ pub(super) fn fill_grid(
 pub(super) fn ensure_playing(ctl: &dyn CtlClient) {
     if let Ok(sc) = ctl.screen()
         && sc != "playing"
+        && !sc.contains("dead")
+        && !sc.contains("death")
     {
         let _ = ctl.close_screen();
         std::thread::sleep(Duration::from_millis(120));
