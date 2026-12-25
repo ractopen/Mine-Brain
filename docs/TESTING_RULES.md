@@ -67,7 +67,7 @@ In `incidents` mode:
     - Rule: `02_food_coal_bed` skips once `iron_ingot >= 4` or `iron_pickaxe+` exists (with `coal >= 4`), and `03_iron_age` decouples smelting `4 iron_ingot` from crafting `iron_pickaxe + shield` so having `4 iron_ingot` already in inventory immediately triggers wood/plank/stick gathering and `iron_pickaxe + shield` crafting.
 11. **MC 26.3 `leaf_litter` / foliage `TimedOut` unstick sweep (`baritone-rs v0.1.0`):**
     - `baritone-rs v0.1.0` does not recognize MC 26.3 ground-cover blocks (`leaf_litter`, `wildflowers`, `pink_petals`, `bush`, `firefly_bush`) as passable or properly breakable, causing repeated 5s `the path was cancelled: TimedOut` loops.
-    - Rule: `[Unstick]` pauses Baritone for 150ms (so keys release before `move back`), clears foliage/ground-cover in all 4 cardinal neighbors + current block at `base_y` and `base_y + 1`, and clears orthogonal corner walls when wedged diagonally.
+    - Rule: At 5 stall polls, immediately clear any adjacent MC 26.3 1-tick ground cover (`leaf_litter`, `wildflowers`, `pink_petals`, `bush`, `firefly_bush`, `moss_carpet`) without waiting for the 12-poll heavy unstick. At 12 polls, `[Unstick]` pauses Baritone for 150ms, clears all 4-cardinal foliage + overhead ceiling + orthogonal corner walls, and backs up.
 12. **Hunger conservation & chunk-exploring hunt (`rd=3`):**
     - When `food <= 10` and inventory holds zero food, `baritone_monitor.rs` sets `allowSprint false` (and allows emergency raw meat at `food <= 6`) so the bot does not sprint itself to starvation.
     - When `HuntUntil` finds no animals within 32 blocks (common at `rd=3`), it runs `/b explore` for 6 seconds between attempts to load fresh surface chunks instead of idling in place.

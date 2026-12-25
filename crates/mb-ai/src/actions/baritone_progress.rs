@@ -6,21 +6,24 @@ use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::runlog::record_event;
 use crate::types::{BlockPos, PlayerState};
 
+fn is_mc26_ground_cover(blk: &str) -> bool {
+    matches!(
+        blk,
+        "leaf_litter" | "wildflowers" | "pink_petals" | "bush" | "firefly_bush" | "moss_carpet"
+    )
+}
+
 fn is_foliage_obstruction(blk: &str) -> bool {
-    blk.ends_with("_leaves")
+    is_mc26_ground_cover(blk)
+        || blk.ends_with("_leaves")
         || blk.ends_with("_carpet")
         || blk.ends_with("_sapling")
         || matches!(
             blk,
-            "leaf_litter"
-                | "wildflowers"
-                | "pink_petals"
-                | "short_grass"
+            "short_grass"
                 | "tall_grass"
                 | "fern"
                 | "large_fern"
-                | "bush"
-                | "firefly_bush"
                 | "dead_bush"
                 | "sweet_berry_bush"
                 | "vine"
@@ -118,6 +121,31 @@ impl BaritoneClient {
                 let _ = self.stop(ctl);
                 record_event(ctl, "rejected", err_line.clone());
                 return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
+            }
+            // Fast 5s ground-cover sweep: MC 26.3 leaf_litter/wildflowers freeze baritone-rs in 5s
+            // (TimedOut); clearing adjacent 1-tick ground cover early avoids 12-24s forest stalls.
+            if ws.stall_polls == 5 {
+                let mut cleared_any = false;
+                for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    for dy in [0_i32, 1] {
+                        let p = BlockPos {
+                            x: st.block_pos.x + dx,
+                            y: st.block_pos.y + dy,
+                            z: st.block_pos.z + dz,
+                        };
+                        let blk = ctl.block(p).unwrap_or_default();
+                        if is_mc26_ground_cover(&blk) {
+                            if !cleared_any {
+                                let _ = self.pause(ctl);
+                                cleared_any = true;
+                            }
+                            let _ = ctl.break_block(p);
+                        }
+                    }
+                }
+                if cleared_any {
+                    let _ = self.resume(ctl);
+                }
             }
             // Auto-unstick at 12 polls (avoids interrupting 3-5s bare-hand wood/ore breaks).
             if ws.stall_polls == 12 && !ws.unstuck_tried {
