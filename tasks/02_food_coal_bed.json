@@ -4,9 +4,14 @@
   "description": "Gather 12+ coal, craft torches, hunt animals for meat/wool, smelt meat, and craft a Bed if 3 wool are collected.",
   "next": "03_iron_age",
   "skip_if": {
-    "all": [
+    "any": [
       { "item_sum_gte": { "items": ["coal", "charcoal"], "count": 10 } },
-      { "item_sum_gte": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "baked_potato"], "count": 10 } }
+      {
+        "all": [
+          { "item_sum_gte": { "items": ["coal", "charcoal"], "count": 10 } },
+          { "item_sum_gte": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "baked_potato"], "count": 10 } }
+        ]
+      }
     ]
   },
   "steps": [
