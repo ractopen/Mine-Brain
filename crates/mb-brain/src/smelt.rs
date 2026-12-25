@@ -12,6 +12,7 @@ use crate::craft::{
 use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
+use mb_world::blocks::{is_air_like, is_passable};
 use mb_world::rules::{ALL_LOGS, FUELS, STONE_MATS, can_harvest};
 use std::time::{Duration, Instant};
 
@@ -185,6 +186,19 @@ pub fn pick_smelt_side_task(bb: &Blackboard, fpos: BlockPos) -> Option<BlockPos>
                     && !bb.bad_targets.contains(&p)
                     && bb.world.is_safe_break(p)
                     && can_harvest(bb.world.name_at(p), &bb.snap.slots)
+                    && [
+                        (1, 0, 0),
+                        (-1, 0, 0),
+                        (0, 1, 0),
+                        (0, -1, 0),
+                        (0, 0, 1),
+                        (0, 0, -1),
+                    ]
+                    .iter()
+                    .any(|&(dx, dy, dz)| {
+                        let nb = bb.world.name_at(p.offset(dx, dy, dz));
+                        is_air_like(nb) || is_passable(nb)
+                    })
             })
         {
             return Some(pos);
