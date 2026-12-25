@@ -76,18 +76,18 @@ impl TaskEngine {
                     if cur.y <= *max_y {
                         return Ok(());
                     }
-                    let dy = (cur.y - *max_y).min(10);
+                    let dy = (cur.y - *max_y).clamp(4, 10);
                     let (dx, dz) = DIRS[dir_idx % 4];
                     let leg = BlockPos {
                         x: cur.x + dx * dy,
-                        y: cur.y - dy,
+                        y: (cur.y - dy).max(-58),
                         z: cur.z + dz * dy,
                     };
                     let rem_s = deadline
                         .saturating_sub(start.elapsed())
                         .as_secs()
                         .clamp(8, 35);
-                    let _ = native_navigate_to(ctl, leg, 2, rem_s, self.min_hp)?;
+                    let _ = native_navigate_to(ctl, leg, 1, rem_s, self.min_hp)?;
                     let after = ctl.state()?.block_pos;
                     if after.y <= *max_y {
                         return Ok(());

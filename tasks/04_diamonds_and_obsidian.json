@@ -44,7 +44,7 @@
         ]
       },
       "then": [
-        { "action": "descend", "max_y": -54, "timeout_s": 240 },
+        { "action": "descend", "max_y": -50, "timeout_s": 240 },
         {
           "action": "bmine",
           "target_count": 5,
