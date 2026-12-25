@@ -264,6 +264,15 @@ pub fn native_gather_obsidian(
     let mut bad_lava: HashSet<BlockPos> = HashSet::new();
     let mut bad_obs: HashSet<BlockPos> = HashSet::new();
     println!("[Native] Horizon-Native obsidian gather (target >= {target_count})");
+    if !ctl
+        .find_block("nether_portal", 24)
+        .unwrap_or_default()
+        .is_empty()
+        || super::horizon_portal_build::find_existing_unlit_frame(ctl).is_some()
+    {
+        println!("[Native] Existing 4x5 portal frame found nearby; skipping obsidian mining.");
+        return Ok(true);
+    }
 
     while start.elapsed() < deadline {
         if count_one(ctl, "obsidian") >= target_count {

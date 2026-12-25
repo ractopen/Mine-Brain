@@ -89,6 +89,101 @@ fn place_verified(ctl: &dyn CtlClient, pos: BlockPos, item: &str) -> bool {
     false
 }
 
+/// Detect an already-built 4x5 obsidian frame within 10 blocks so restarts ignite & enter it
+/// instead of re-mining the finished frame when inventory `obsidian` dropped < 10.
+pub(super) fn find_existing_unlit_frame(ctl: &dyn CtlClient) -> Option<(BlockPos, BlockPos)> {
+    let cur = ctl.state().ok()?.block_pos;
+    let world = ctl
+        .blocks_box(
+            BlockPos {
+                x: cur.x - 10,
+                y: (cur.y - 4).max(-63),
+                z: cur.z - 10,
+            },
+            BlockPos {
+                x: cur.x + 10,
+                y: (cur.y + 6).min(319),
+                z: cur.z + 10,
+            },
+        )
+        .ok()?;
+    let is_obs = |x, y, z| {
+        world
+            .get(&BlockPos { x, y, z })
+            .map(|b| b == "obsidian")
+            .unwrap_or(false)
+    };
+    for (&p, blk) in &world {
+        if blk != "obsidian" {
+            continue;
+        }
+        let (x, y, z) = (p.x, p.y, p.z);
+        if is_obs(x + 1, y, z)
+            && is_obs(x - 1, y + 1, z)
+            && is_obs(x - 1, y + 2, z)
+            && is_obs(x - 1, y + 3, z)
+            && is_obs(x + 2, y + 1, z)
+            && is_obs(x + 2, y + 2, z)
+            && is_obs(x + 2, y + 3, z)
+            && is_obs(x, y + 4, z)
+            && is_obs(x + 1, y + 4, z)
+        {
+            return Some((BlockPos { x, y: y + 1, z }, BlockPos { x, y, z: z - 1 }));
+        }
+    }
+    None
+}
+
+fn ignite_and_enter_portal(
+    ctl: &dyn CtlClient,
+    interior: BlockPos,
+    stand: BlockPos,
+    min_hp: f64,
+) -> CtlResult<Option<String>> {
+    let _ = native_navigate_to(ctl, stand, 1, 15, min_hp);
+    let _ = ctl.goto(stand, 0.45, false, 4);
+    let _ = select_item(ctl, "flint_and_steel");
+    // Place fire INSIDE the 2x3 interior air block (clicks top face of bottom obsidian / inner pillar)!
+    let _ = ctl.place(interior, Some("flint_and_steel"), false);
+    std::thread::sleep(Duration::from_millis(350));
+    if ctl
+        .find_block("nether_portal", 10)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        let _ = ctl.place(
+            BlockPos {
+                x: interior.x + 1,
+                ..interior
+            },
+            Some("flint_and_steel"),
+            false,
+        );
+        std::thread::sleep(Duration::from_millis(350));
+    }
+    if ctl
+        .find_block("nether_portal", 10)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        let _ = ctl.look_at(
+            interior.x as f64 + 0.5,
+            interior.y as f64,
+            interior.z as f64 + 0.5,
+        );
+        let _ = ctl.run_raw(&["mouse", "right", "click"]);
+        std::thread::sleep(Duration::from_millis(350));
+    }
+    let _ = ctl.goto(interior, 0.35, false, 8);
+    if wait_for_nether(ctl, 8) {
+        return Ok(Some(format!(
+            "Lit and entered Nether Portal at ({},{},{})",
+            interior.x, interior.y, interior.z
+        )));
+    }
+    Ok(None)
+}
+
 /// Horizon-Native 4x5 Nether Portal builder + igniter + entry (zero Baritone).
 pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<String> {
     if ctl.state()?.dimension.contains("nether") {
@@ -105,6 +200,15 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
         let _ = ctl.goto(p, 0.35, false, 6);
         if wait_for_nether(ctl, 8) {
             return Ok("Entered existing Nether Portal".into());
+        }
+    }
+    if let Some((interior, stand)) = find_existing_unlit_frame(ctl) {
+        println!(
+            "[Native] Found existing unlit 4x5 portal frame at ({},{},{}); igniting...",
+            interior.x, interior.y, interior.z
+        );
+        if let Some(msg) = ignite_and_enter_portal(ctl, interior, stand, min_hp)? {
+            return Ok(msg);
         }
     }
     if count_one(ctl, "obsidian") < 10 {
@@ -213,37 +317,9 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
             }
         }
     }
-    let ignite_base = bp(ox + 1, oy, oz);
-    let _ = ctl.goto(stand_for(ignite_base), 0.5, false, 4);
-    let _ = select_item(ctl, "flint_and_steel");
-    let _ = ctl.look_at(
-        ignite_base.x as f64 + 0.5,
-        ignite_base.y as f64 + 1.0,
-        ignite_base.z as f64 + 0.5,
-    );
-    let _ = ctl.interact(ignite_base);
-    std::thread::sleep(Duration::from_millis(350));
-    if ctl
-        .find_block("nether_portal", 10)
-        .unwrap_or_default()
-        .is_empty()
-    {
-        let _ = ctl.use_item();
-        std::thread::sleep(Duration::from_millis(300));
-    }
-    if ctl
-        .find_block("nether_portal", 10)
-        .unwrap_or_default()
-        .is_empty()
-    {
-        let _ = ctl.run_raw(&["mouse", "right", "click"]);
-        std::thread::sleep(Duration::from_millis(350));
-    }
-    let _ = ctl.goto(bp(ox + 1, oy + 1, oz), 0.35, false, 8);
-    if wait_for_nether(ctl, 8) {
-        return Ok(format!(
-            "Built, lit, and entered Nether Portal at ({ox},{oy},{oz})"
-        ));
+    let interior = bp(ox + 1, oy + 1, oz);
+    if let Some(msg) = ignite_and_enter_portal(ctl, interior, stand_for(interior), min_hp)? {
+        return Ok(msg);
     }
     Err(CtlError(format!(
         "Built Nether Portal at ({ox},{oy},{oz}) but did not enter Nether yet"

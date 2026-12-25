@@ -75,7 +75,7 @@ World height spans `Y: -64` to `Y: 320`. Deepslate begins below `Y: 0` and takes
 2. **Nether Portal Casting (Speedrun method, zero diamond pickaxe required)**:
    - Minimum valid interior = `2 wide x 3 tall` (frame `4x5` = **10 obsidian** skipping corners).
    - **Fluid Source & Dry-Obsidian Mining Rule**: Only **`water[level=0]`** can be scooped with a `bucket` (flowing `level=1..7` cannot), and only **`lava[level=0]`** + water produces **`obsidian`** (flowing `lava[level=1..7]` + water produces cobblestone). After turning lava to obsidian, **re-scoop the `water[level=0]` source back into `water_bucket` BEFORE mining** (flowing water pushes the player and cancels/slows 9.4s obsidian breaks 5x-25x), and check `y - 1` below each obsidian block so only solid-bottom (`!lava`) obsidian is mined (`--timeout 18`).
-   - Cast directly at a lava pool using 1 `water_bucket` + temporary cobblestone mold, then light with `flint_and_steel`.
+   - **Portal Orientation & Ignition Rule**: Always orient the 4x5 portal plane perpendicular to the player (`z = oz`) with a cleared front gallery (`z = oz - 1`), ignite via **`horizon-ctl place (ox+1, oy+1, oz) --item flint_and_steel`** (targets the interior air block -> clicks the TOP face of bottom obsidian instead of `interact`, which clicks the front face and lights fire outside the portal!), and detect existing unlit 4x5 frames so restarts ignite & enter instead of re-mining the finished frame.
 3. **Nether Objectives**:
    - Locate Nether Fortress -> collect **6-7 `blaze_rod`** (12-14 `blaze_powder`).
    - Collect **12+ `ender_pearl`** (Enderman 2-high roof trap or Piglin gold bartering).
