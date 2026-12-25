@@ -196,7 +196,6 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             !is_air_like(bb.world.name_at(ceil)) && !bb.world.name_at(ceil).contains("water");
         if roofed {
             let _ = ctl.run_raw(&["key", "space", "up"]);
-            bb.drowning_swimming = false;
             if bb.count("bucket") > 0 && select_or_swap(ctl, bb, "bucket").unwrap_or(false) {
                 let _ = ctl.look_at(
                     head.x as f64 + 0.5,
@@ -207,8 +206,15 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             }
             if crate::action::break_block_cached(ctl, bb, ceil, 4) {
                 let _ = ctl.run_raw(&["key", "space", "down"]);
+                bb.drowning_swimming = true;
                 let _ = ctl.run_raw(&["wait", "8"]);
-                let _ = ctl.run_raw(&["key", "space", "up"]);
+                if let Some(blk) = bb.throwaway_block() {
+                    let _ = select_or_swap(ctl, bb, &blk);
+                    let _ = ctl.place(cur, Some(&blk), false);
+                }
+            } else {
+                let _ = ctl.run_raw(&["key", "space", "down"]);
+                bb.drowning_swimming = true;
             }
         } else {
             let _ = ctl.run_raw(&["key", "space", "down"]);
