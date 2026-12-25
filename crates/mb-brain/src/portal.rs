@@ -6,6 +6,7 @@ use crate::action::{
 use crate::blackboard::Blackboard;
 use crate::craft::craft_recipe;
 use crate::inventory::{prune_clutter, select_or_swap};
+use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
 use mb_world::blocks::{is_air_like, is_hazard, is_liquid, is_unbreakable};
@@ -274,6 +275,7 @@ pub fn safe_dig_down_to(
     let deadline = Duration::from_secs(timeout_s.max(30));
     let mut step_n = 0u32;
     let mut sidestep = 0usize;
+    let (mut last_y, mut same_y) = (i32::MAX, 0u8);
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
         if handle_nav_reflex(ctl, bb)? {
@@ -282,6 +284,12 @@ pub fn safe_dig_down_to(
         let cur = bb.snap.state.block_pos;
         if cur.y <= target_y {
             return Ok(true);
+        }
+        if cur.y < last_y {
+            last_y = cur.y;
+            same_y = 0;
+        } else {
+            same_y += 1;
         }
         if bb.free_slots() <= 2 {
             let _ = prune_clutter(ctl, bb, 8);
@@ -307,8 +315,7 @@ pub fn safe_dig_down_to(
         let below = cur.offset(0, -1, 0);
         let bname = bb.world.name_at(below).to_string();
         let no_hazards = (1..=4).all(|d| {
-            let p = cur.offset(0, -d, 0);
-            let s = bb.world.name_at(p);
+            let s = bb.world.name_at(cur.offset(0, -d, 0));
             !is_liquid(s) && !is_hazard(s) && !is_unbreakable(s)
         }) && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|&(dx, dz)| {
             (1..=2).all(|d| {
@@ -318,16 +325,27 @@ pub fn safe_dig_down_to(
         });
         let solid_catch = !is_air_like(bb.world.name_at(cur.offset(0, -2, 0)))
             || !is_air_like(bb.world.name_at(cur.offset(0, -3, 0)));
-        if no_hazards && solid_catch && (is_air_like(&bname) || can_harvest(&bname, &bb.snap.slots))
+        if same_y < 3
+            && no_hazards
+            && solid_catch
+            && (is_air_like(&bname) || can_harvest(&bname, &bb.snap.slots))
         {
-            if !is_air_like(&bname) && !break_block_cached(ctl, bb, below, 6) {
-                sidestep += 1;
-            } else {
+            if is_air_like(&bname) {
+                let _ = ctl.goto(below, 0.2, false, 2);
+                step_n += 1;
+                continue;
+            }
+            if break_block_cached(ctl, bb, below, 6) {
+                let _ = ctl.goto(below, 0.25, false, 1);
                 step_n += 1;
                 continue;
             }
         } else if !is_air_like(&bname) && !can_harvest(&bname, &bb.snap.slots) {
             return Ok(false);
+        }
+        if same_y >= 3 {
+            trace::nav_event(bb, "nav_stall", "dig_down_ledge", below, 1.0);
+            same_y = 0;
         }
         let (dx, dz) = [(3, 0), (0, 3), (-3, 0), (0, -3)][sidestep % 4];
         sidestep += 1;
