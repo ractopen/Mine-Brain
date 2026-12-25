@@ -114,41 +114,31 @@ fn place_verified(ctl: &dyn CtlClient, pos: BlockPos, item: &str) -> bool {
 /// instead of re-mining the finished frame when inventory `obsidian` dropped < 10.
 pub(super) fn find_existing_unlit_frame(ctl: &dyn CtlClient) -> Option<(BlockPos, BlockPos)> {
     let cur = ctl.state().ok()?.block_pos;
+    let bp = |x, y, z| BlockPos { x, y, z };
     let world = ctl
         .blocks_box(
-            BlockPos {
-                x: cur.x - 10,
-                y: (cur.y - 4).max(-63),
-                z: cur.z - 10,
-            },
-            BlockPos {
-                x: cur.x + 10,
-                y: (cur.y + 6).min(319),
-                z: cur.z + 10,
-            },
+            bp(cur.x - 10, (cur.y - 4).max(-63), cur.z - 10),
+            bp(cur.x + 10, (cur.y + 6).min(319), cur.z + 10),
         )
         .ok()?;
-    let is_obs = |x, y, z| {
-        world
-            .get(&BlockPos { x, y, z })
-            .map(|b| b == "obsidian")
-            .unwrap_or(false)
-    };
+    let is_obs = |x, y, z| world.get(&bp(x, y, z)).is_some_and(|b| b == "obsidian");
     for (&p, blk) in &world {
         if blk != "obsidian" {
             continue;
         }
         let (x, y, z) = (p.x, p.y, p.z);
-        if is_obs(x + 1, y, z)
-            && is_obs(x - 1, y + 1, z)
-            && is_obs(x - 1, y + 2, z)
-            && is_obs(x - 1, y + 3, z)
-            && is_obs(x + 2, y + 1, z)
-            && is_obs(x + 2, y + 2, z)
-            && is_obs(x + 2, y + 3, z)
-            && is_obs(x, y + 4, z)
-            && is_obs(x + 1, y + 4, z)
-        {
+        const REL: [(i32, i32); 9] = [
+            (1, 0),
+            (-1, 1),
+            (-1, 2),
+            (-1, 3),
+            (2, 1),
+            (2, 2),
+            (2, 3),
+            (0, 4),
+            (1, 4),
+        ];
+        if REL.iter().all(|&(dx, dy)| is_obs(x + dx, y + dy, z)) {
             return Some((BlockPos { x, y: y + 1, z }, BlockPos { x, y, z: z - 1 }));
         }
     }
@@ -164,36 +154,32 @@ fn ignite_and_enter_portal(
     let _ = native_navigate_to(ctl, stand, 1, 15, min_hp);
     let _ = ctl.goto(stand, 0.45, false, 4);
     let _ = select_item(ctl, "flint_and_steel");
-    // Place fire INSIDE the 2x3 interior air block (clicks top face of bottom obsidian / inner pillar)!
-    let _ = ctl.place(interior, Some("flint_and_steel"), false);
-    std::thread::sleep(Duration::from_millis(350));
-    if ctl
-        .find_block("nether_portal", 10)
-        .unwrap_or_default()
-        .is_empty()
-    {
+    // Click exact TOP ("up") face of bottom obsidian blocks to light INSIDE the 2x3 frame!
+    for dx in [0, 1] {
+        let bot = BlockPos {
+            x: interior.x + dx,
+            y: interior.y - 1,
+            z: interior.z,
+        };
+        let (xs, ys, zs) = (bot.x.to_string(), bot.y.to_string(), bot.z.to_string());
+        let _ = ctl.run_raw(&["interact", &xs, &ys, &zs, "up"]);
+        std::thread::sleep(Duration::from_millis(300));
+        if !ctl
+            .find_block("nether_portal", 10)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            break;
+        }
         let _ = ctl.place(
             BlockPos {
-                x: interior.x + 1,
+                x: interior.x + dx,
                 ..interior
             },
             Some("flint_and_steel"),
             false,
         );
-        std::thread::sleep(Duration::from_millis(350));
-    }
-    if ctl
-        .find_block("nether_portal", 10)
-        .unwrap_or_default()
-        .is_empty()
-    {
-        let _ = ctl.look_at(
-            interior.x as f64 + 0.5,
-            interior.y as f64,
-            interior.z as f64 + 0.5,
-        );
-        let _ = ctl.run_raw(&["mouse", "right", "click"]);
-        std::thread::sleep(Duration::from_millis(350));
+        std::thread::sleep(Duration::from_millis(300));
     }
     let _ = ctl.goto(interior, 0.35, false, 8);
     if wait_for_nether(ctl, 8) {
@@ -232,14 +218,9 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
             return Ok(msg);
         }
     }
-    if count_one(ctl, "obsidian") < 10 {
+    if count_one(ctl, "obsidian") < 10 || count_one(ctl, "flint_and_steel") < 1 {
         return Err(CtlError(
-            "Need >= 10 obsidian to build Nether Portal".into(),
-        ));
-    }
-    if count_one(ctl, "flint_and_steel") < 1 {
-        return Err(CtlError(
-            "Need flint_and_steel to light Nether Portal".into(),
+            "Need >= 10 obsidian and flint_and_steel to build/light Nether Portal".into(),
         ));
     }
     let bp = |x, y, z| BlockPos { x, y, z };
@@ -284,9 +265,7 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
         let _ = ctl.goto(stand_for(pos), 0.4, false, 4);
         place_verified(ctl, pos, item)
     };
-    // 10-obsidian corner-scaffolded 4x5 frame (bottom-up, 2 passes so 9/10 always completes to 10/10).
-    let _ = place_front(bp(ox, oy, oz), "cobblestone");
-    let _ = place_front(bp(ox + 3, oy, oz), "cobblestone");
+    // 10-obsidian corner-scaffolded 4x5 frame (bottom 2, left 3, right 3, top 2; corners are cobble).
     let frame = [
         bp(ox + 1, oy, oz),
         bp(ox + 2, oy, oz),
@@ -305,10 +284,23 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
         for &pos in &frame[..8] {
             let _ = place_front(pos, "obsidian");
         }
-        let _ = place_front(bp(ox, oy + 4, oz), "cobblestone");
-        let _ = place_front(bp(ox + 3, oy + 4, oz), "cobblestone");
-        for &pos in &frame[8..] {
-            let _ = place_front(pos, "obsidian");
+        // Build a 3-step cobble stair in front so eyes (oy+4.62) see top faces of pillars cleanly.
+        if !frame[8..]
+            .iter()
+            .all(|&p| ctl.block(p).ok().as_deref() == Some("obsidian"))
+        {
+            for step in 0..3 {
+                for h in 0..=step {
+                    let _ = place_verified(ctl, bp(ox + step, oy + h, oz - 2), "cobblestone");
+                }
+                let _ = ctl.goto(bp(ox + step, oy + step + 1, oz - 2), 0.45, false, 4);
+            }
+            for &pos in &[bp(ox, oy + 4, oz), bp(ox + 3, oy + 4, oz)] {
+                let _ = place_verified(ctl, pos, "cobblestone");
+            }
+            for &pos in &frame[8..] {
+                let _ = place_verified(ctl, pos, "obsidian");
+            }
         }
         if frame
             .iter()
