@@ -107,13 +107,21 @@ pub fn assess_chest_risk(ctl: &dyn CtlClient, chest: BlockPos) -> RiskLevel {
             risk = risk.max(RiskLevel::Medium);
         }
     }
-    if let Ok(ents) = ctl.entities(24) {
+    if let Ok(ents) = ctl.entities(24)
+        && let Some(arr) = ents.get("entities").and_then(|x| x.as_array())
+    {
         let mut std_count = 0usize;
-        for e in ents {
-            let name = strip_mc_prefix(&e.kind);
-            let dx = e.pos.0 - (chest.x as f64 + 0.5);
-            let dy = e.pos.1 - (chest.y as f64 + 0.5);
-            let dz = e.pos.2 - (chest.z as f64 + 0.5);
+        for e in arr {
+            let name = strip_mc_prefix(e.get("type").and_then(|x| x.as_str()).unwrap_or(""));
+            let Some(pos) = e.get("pos").and_then(|x| x.as_array()) else {
+                continue;
+            };
+            if pos.len() < 3 {
+                continue;
+            }
+            let dx = pos[0].as_f64().unwrap_or(0.0) - (chest.x as f64 + 0.5);
+            let dy = pos[1].as_f64().unwrap_or(0.0) - (chest.y as f64 + 0.5);
+            let dz = pos[2].as_f64().unwrap_or(0.0) - (chest.z as f64 + 0.5);
             if dx * dx + dy * dy + dz * dz > 196.0 {
                 continue;
             }
