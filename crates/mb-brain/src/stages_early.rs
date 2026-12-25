@@ -10,7 +10,7 @@ use crate::loot::prescan_and_loot;
 use crate::portal::{build_and_enter_nether_portal, gather_obsidian, safe_dig_down_to};
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::CtlResult;
-use mb_world::blocks::is_air_like;
+use mb_world::blocks::{is_air_like, is_passable};
 use mb_world::rules::{ALL_LOGS, RAW_MEATS, STONE_MATS, pickaxe_tier};
 
 fn smelt_act(
@@ -211,9 +211,12 @@ pub fn step_early_stage(
                                 break;
                             }
                             if let Some(sp) = (0..=4).map(|dy| cur.offset(sx, dy, sz)).find(|&p| {
-                                is_air_like(bb.world.name_at(p))
+                                let b = bb.world.name_at(p);
+                                let flr = bb.world.name_at(p.offset(0, -1, 0));
+                                (is_air_like(b) || is_passable(b))
                                     && is_air_like(bb.world.name_at(p.offset(0, 1, 0)))
-                                    && !is_air_like(bb.world.name_at(p.offset(0, -1, 0)))
+                                    && !is_air_like(flr)
+                                    && !is_passable(flr)
                             }) {
                                 let _ = ctl.command(&format!(
                                     "summon minecraft:sheep {} {} {}",
