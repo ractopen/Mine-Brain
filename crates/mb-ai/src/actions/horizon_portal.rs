@@ -1,6 +1,6 @@
 //! Horizon-Native obsidian casting (water bucket on lava) and 4x5 Nether Portal builder.
 
-use super::horizon_native::{SafetyClock, count_items_in_inv, is_air_like};
+use super::horizon_native::{SafetyClock, ToolCache, count_items_in_inv, is_air_like};
 use super::horizon_path::native_navigate_to;
 pub use super::horizon_portal_build::native_build_and_enter_nether_portal;
 use crate::ctl::{CtlClient, CtlError, CtlResult};
@@ -104,17 +104,40 @@ fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
         if !native_navigate_to(ctl, w, 2, 30, min_hp)? {
             continue;
         }
+        // Peel any single solid wall block directly between player and water source.
+        if let Ok(st) = ctl.state() {
+            let mid = BlockPos {
+                x: (st.block_pos.x + w.x) / 2,
+                y: st.block_pos.y,
+                z: (st.block_pos.z + w.z) / 2,
+            };
+            if mid != w
+                && mid != st.block_pos
+                && let Ok(blk) = ctl.block(mid)
+                && !is_air_like(&blk)
+                && blk != "water"
+                && blk != "lava"
+            {
+                let mut tools = ToolCache::sync(ctl);
+                let _ = tools.break_block_fast(ctl, mid, &blk);
+            }
+        }
         if !select_item(ctl, "bucket")? {
             return Ok(false);
         }
         let _ = ctl.look_at(w.x as f64 + 0.5, w.y as f64 + 0.5, w.z as f64 + 0.5);
         let _ = ctl.use_item();
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(180));
+        if count_one(ctl, "water_bucket") >= 1 {
+            return Ok(true);
+        }
+        let _ = ctl.run_raw(&["mouse", "right", "click"]);
+        std::thread::sleep(Duration::from_millis(180));
         if count_one(ctl, "water_bucket") >= 1 {
             return Ok(true);
         }
         let _ = ctl.interact(w);
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(180));
         if count_one(ctl, "water_bucket") >= 1 {
             return Ok(true);
         }
@@ -300,7 +323,11 @@ pub fn native_gather_obsidian(
                 pour_at.z as f64 + 0.5,
             );
             let _ = ctl.use_item();
-            std::thread::sleep(Duration::from_millis(800));
+            std::thread::sleep(Duration::from_millis(250));
+            if count_one(ctl, "water_bucket") >= 1 {
+                let _ = ctl.run_raw(&["mouse", "right", "click"]);
+            }
+            std::thread::sleep(Duration::from_millis(750));
         }
         let (met3, mined3) = mine_nearby_obsidian(ctl, target_count, min_hp)?;
         // Reclaim water bucket after casting/mining so we keep water_bucket for the Nether/End.
