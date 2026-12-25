@@ -55,38 +55,31 @@ fn choose_trash_slots(
             continue;
         }
         let it = s.item.as_str();
-        let drop_it = if PURE_JUNK.contains(&it) {
-            true
-        } else if it == "gravel" && has_flint_kit {
-            true
-        } else if it == "cobblestone" || it == "cobbled_deepslate" {
-            stone_stacks += 1;
-            stone_stacks > 2
-        } else if it == "dirt" {
-            dirt_stacks += 1;
-            dirt_stacks > 1
-        } else if it == "crafting_table" {
-            tables += 1;
-            tables > 1
-        } else if it == "furnace" {
-            furnaces += 1;
-            furnaces > 1
-        } else if it == "wooden_pickaxe" && has_iron_pick {
-            true
-        } else if it == "stone_pickaxe" && has_dia_pick {
-            true
-        } else if (it == "wooden_sword" || it == "stone_sword") && has_iron_sword {
-            true
-        } else if it == "iron_sword" && has_dia_sword {
-            true
-        } else if matches!(
-            it,
-            "iron_helmet" | "iron_chestplate" | "iron_leggings" | "iron_boots"
-        ) && worn.contains(it)
-        {
-            true
-        } else {
-            false
+        let drop_it = match it {
+            _ if PURE_JUNK.contains(&it) => true,
+            "gravel" => has_flint_kit,
+            "cobblestone" | "cobbled_deepslate" => {
+                stone_stacks += 1;
+                stone_stacks > 2
+            }
+            "dirt" => {
+                dirt_stacks += 1;
+                dirt_stacks > 1
+            }
+            "crafting_table" => {
+                tables += 1;
+                tables > 1
+            }
+            "furnace" => {
+                furnaces += 1;
+                furnaces > 1
+            }
+            "wooden_pickaxe" => has_iron_pick,
+            "stone_pickaxe" => has_dia_pick,
+            "wooden_sword" | "stone_sword" => has_iron_sword,
+            "iron_sword" => has_dia_sword,
+            "iron_helmet" | "iron_chestplate" | "iron_leggings" | "iron_boots" => worn.contains(it),
+            _ => false,
         };
         if drop_it {
             trash.push((s.slot, s.item.clone()));

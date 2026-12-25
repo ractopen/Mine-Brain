@@ -117,27 +117,31 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
             "Need flint_and_steel to light Nether Portal".into(),
         ));
     }
+    let bp = |x, y, z| BlockPos { x, y, z };
     let st = ctl.state()?;
-    let ox = st.block_pos.x + 2;
-    let oy = st.block_pos.y;
-    let oz = st.block_pos.z;
+    // Orient portal plane perpendicular to player along z = oz (x in ox..=ox+3, y in oy..=oy+4)
+    // so player stands in front at z = oz - 2 with unobstructed 2.0-3.5m reach to ALL 10 blocks!
+    let (ox, oy, oz) = (st.block_pos.x - 1, st.block_pos.y, st.block_pos.z + 2);
     let mut tools = ToolCache::sync(ctl);
-    let mut world = ctl.blocks_box(
-        BlockPos {
-            x: ox - 1,
-            y: oy - 1,
-            z: oz - 2,
-        },
-        BlockPos {
-            x: ox + 4,
-            y: oy + 5,
-            z: oz + 2,
-        },
-    )?;
+    let mut world = ctl.blocks_box(bp(ox - 1, oy - 1, oz - 3), bp(ox + 4, oy + 5, oz + 1))?;
+    // Ensure solid dry floor under both portal plane and front standing gallery.
     for x in ox..=(ox + 3) {
-        for y in oy..=(oy + 4) {
-            for z in (oz - 1)..=(oz + 1) {
-                let p = BlockPos { x, y, z };
+        for z in (oz - 2)..=oz {
+            let floor = bp(x, oy - 1, z);
+            if world
+                .get(&floor)
+                .map(|b| is_air_like(b) || b.contains("lava") || b.contains("water"))
+                .unwrap_or(true)
+            {
+                let _ = place_verified(ctl, floor, "cobblestone");
+            }
+        }
+    }
+    // Clear the 4x5x3 workspace (front gallery z=oz-2..oz-1 + portal plane z=oz).
+    for z in (oz - 2)..=oz {
+        for x in ox..=(ox + 3) {
+            for y in oy..=(oy + 4) {
+                let p = bp(x, y, z);
                 if let Some(blk) = world.get(&p).cloned()
                     && !is_air_like(&blk)
                     && !is_passable_non_solid(&blk)
@@ -150,105 +154,33 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
             }
         }
     }
-    for x in ox..=(ox + 3) {
-        let floor = BlockPos {
-            x,
-            y: oy - 1,
-            z: oz,
-        };
-        if ctl.block(floor).map(|b| is_air_like(&b)).unwrap_or(true) {
-            let _ = place_verified(ctl, floor, "cobblestone");
-        }
-    }
-    // 10-obsidian corner-scaffolded 4x5 frame (bottom-up so every block has direct face support).
-    let _ = place_verified(
-        ctl,
-        BlockPos {
-            x: ox,
-            y: oy,
-            z: oz,
-        },
-        "cobblestone",
-    );
-    let _ = place_verified(
-        ctl,
-        BlockPos {
-            x: ox + 3,
-            y: oy,
-            z: oz,
-        },
-        "cobblestone",
-    );
+    let stand_for = |pos: BlockPos| bp(pos.x.clamp(ox + 1, ox + 2), oy, oz - 2);
+    let place_front = |pos: BlockPos, item: &str| -> bool {
+        let _ = ctl.goto(stand_for(pos), 0.5, false, 4);
+        place_verified(ctl, pos, item)
+    };
+    // 10-obsidian corner-scaffolded 4x5 frame (bottom-up, facing front plane z=oz).
+    let _ = place_front(bp(ox, oy, oz), "cobblestone");
+    let _ = place_front(bp(ox + 3, oy, oz), "cobblestone");
     let frame = [
-        BlockPos {
-            x: ox + 1,
-            y: oy,
-            z: oz,
-        },
-        BlockPos {
-            x: ox + 2,
-            y: oy,
-            z: oz,
-        },
-        BlockPos {
-            x: ox,
-            y: oy + 1,
-            z: oz,
-        },
-        BlockPos {
-            x: ox,
-            y: oy + 2,
-            z: oz,
-        },
-        BlockPos {
-            x: ox,
-            y: oy + 3,
-            z: oz,
-        },
-        BlockPos {
-            x: ox + 3,
-            y: oy + 1,
-            z: oz,
-        },
-        BlockPos {
-            x: ox + 3,
-            y: oy + 2,
-            z: oz,
-        },
-        BlockPos {
-            x: ox + 3,
-            y: oy + 3,
-            z: oz,
-        },
+        bp(ox + 1, oy, oz),
+        bp(ox + 2, oy, oz),
+        bp(ox, oy + 1, oz),
+        bp(ox, oy + 2, oz),
+        bp(ox, oy + 3, oz),
+        bp(ox + 3, oy + 1, oz),
+        bp(ox + 3, oy + 2, oz),
+        bp(ox + 3, oy + 3, oz),
     ];
     let mut placed = 0usize;
     for pos in frame {
-        if place_verified(ctl, pos, "obsidian") {
+        if place_front(pos, "obsidian") {
             placed += 1;
         }
     }
-    let _ = place_verified(
-        ctl,
-        BlockPos {
-            x: ox,
-            y: oy + 4,
-            z: oz,
-        },
-        "cobblestone",
-    );
-    for pos in [
-        BlockPos {
-            x: ox + 1,
-            y: oy + 4,
-            z: oz,
-        },
-        BlockPos {
-            x: ox + 2,
-            y: oy + 4,
-            z: oz,
-        },
-    ] {
-        if place_verified(ctl, pos, "obsidian") {
+    let _ = place_front(bp(ox, oy + 4, oz), "cobblestone");
+    for pos in [bp(ox + 1, oy + 4, oz), bp(ox + 2, oy + 4, oz)] {
+        if place_front(pos, "obsidian") {
             placed += 1;
         }
     }
@@ -257,11 +189,8 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
             "Portal frame incomplete ({placed}/10 obsidian verified at ({ox},{oy},{oz}))"
         )));
     }
-    let ignite_base = BlockPos {
-        x: ox + 1,
-        y: oy,
-        z: oz,
-    };
+    let ignite_base = bp(ox + 1, oy, oz);
+    let _ = ctl.goto(stand_for(ignite_base), 0.5, false, 4);
     let _ = select_item(ctl, "flint_and_steel");
     let _ = ctl.look_at(
         ignite_base.x as f64 + 0.5,
@@ -269,21 +198,24 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
         ignite_base.z as f64 + 0.5,
     );
     let _ = ctl.interact(ignite_base);
-    std::thread::sleep(Duration::from_millis(400));
+    std::thread::sleep(Duration::from_millis(350));
     if ctl
         .find_block("nether_portal", 10)
         .unwrap_or_default()
         .is_empty()
     {
         let _ = ctl.use_item();
-        std::thread::sleep(Duration::from_millis(400));
+        std::thread::sleep(Duration::from_millis(300));
     }
-    let enter = BlockPos {
-        x: ox + 1,
-        y: oy + 1,
-        z: oz,
-    };
-    let _ = ctl.goto(enter, 0.35, false, 8);
+    if ctl
+        .find_block("nether_portal", 10)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        let _ = ctl.run_raw(&["mouse", "right", "click"]);
+        std::thread::sleep(Duration::from_millis(350));
+    }
+    let _ = ctl.goto(bp(ox + 1, oy + 1, oz), 0.35, false, 8);
     if wait_for_nether(ctl, 8) {
         return Ok(format!(
             "Built, lit, and entered Nether Portal at ({ox},{oy},{oz})"
