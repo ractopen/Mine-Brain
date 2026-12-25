@@ -5,7 +5,7 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 
 ---
 
-## [Unreleased]
+## [0.4.0] - 2026-12-25 — Pure-Rust 8-Crate Workspace & MIT License
 
 ### Changed
 - `[docs]` Relicensed from PolyForm Noncommercial 1.0.0 to **MIT** (TASK-001); added `MINEBRAIN_TASKS.md`, `PROGRESS.md`, and planning reports under `docs/planning/`.
@@ -25,6 +25,7 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 - `[ai]` Wired `NativePhysicsController` and `NativeMotorCtl` (`--backend native`) executing `mb-pathfinder` paths over `mb-physics` / low-level tick inputs without Baritone or UnionClef (TASK-015).
 - `[ui]` Built pure-Rust native Linux GUI (`crates/mb-gui`, `minebrain-gui` binary on `eframe`/`egui` with Wayland/X11 support, live telemetry viewer, `G0..G11` phase sidebar, backend/version pickers, and JSON themes under `themes/`) (TASK-016).
 - `[docs]` Shipped POSIX-safe Linux `setup.sh`, updated `horizon-mine.desktop`, fixed all stale paths in `docs/ARCHITECTURE.md`, aligned `README.md` and `AGENTS.md` with the 8-crate pure-Rust workspace, tuned low-RAM Horizon test runner (single instance default), and fixed G0 wooden pickaxe bootstrap (TASK-017).
+- `[scripts]` Added Linux release workflow (`.github/workflows/release.yml`), updated CI with Linux GUI deps, bumped root package to `0.4.0`, and tagged `v0.4.0` (TASK-018).
 
 ---
 

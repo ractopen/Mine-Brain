@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-018
+- Current Next Task: DONE (all 18 tasks completed)
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -109,7 +109,7 @@ Actions:
 Ship real cross-platform setup.sh (POSIX-safe, no GNU-only sed -i) and setup.ps1 that build cargo build --release --workspace and install minebrain + minebrain-gui.
 Fix all 9 stale file paths in docs/ARCHITECTURE.md and align README.md with actual binaries and commands.
 Verify: Every path and command in README.md and docs/ARCHITECTURE.md exists and runs.
-[ ] TASK-018: Add Release Workflow & Publish v0.4.0
+[x] TASK-018: Add Release Workflow & Publish v0.4.0
 Goal: Automated prebuilt binaries for Linux, macOS, and Windows on GitHub Releases.
 Files: .github/workflows/release.yml, CHANGELOG.md.
 Actions: Build and attach minebrain + minebrain-gui archives on tag push v*.
