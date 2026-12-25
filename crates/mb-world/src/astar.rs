@@ -155,6 +155,9 @@ pub fn find_path(
     const D4: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
     const D8: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
 
+    let h_weight = if cfg.allow_mine { 2.5 } else { 1.2 };
+    let start_h = heuristic(start, goal);
+    let (mut best_pos, mut best_h) = (start, start_h);
     let mut nodes: HashMap<BlockPos, Node> = HashMap::new();
     let mut open = BinaryHeap::new();
     nodes.insert(
@@ -166,7 +169,7 @@ pub fn find_path(
         },
     );
     open.push(HeapItem {
-        f: heuristic(start, goal),
+        f: start_h * h_weight,
         g: 0.0,
         pos: start,
     });
@@ -177,6 +180,11 @@ pub fn find_path(
         if nodes.get(&cur.pos).is_some_and(|n| cur.g > n.g + 1e-9) {
             continue;
         }
+        let h_cur = heuristic(cur.pos, goal);
+        if h_cur < best_h {
+            best_h = h_cur;
+            best_pos = cur.pos;
+        }
         if (cur.pos.x - goal.x).abs() <= cfg.goal_radius
             && (cur.pos.z - goal.z).abs() <= cfg.goal_radius
             && (cur.pos.y - goal.y).abs() <= 1
@@ -185,6 +193,9 @@ pub fn find_path(
         }
         expanded += 1;
         if expanded > cfg.max_nodes {
+            if best_pos != start && best_h + 0.5 < start_h {
+                return Ok(rebuild(&nodes, best_pos, expanded));
+            }
             return Err(PathError::BudgetExceeded);
         }
         let prev_dir = nodes
@@ -297,12 +308,15 @@ pub fn find_path(
                     },
                 );
                 open.push(HeapItem {
-                    f: g + heuristic(to, goal),
+                    f: g + heuristic(to, goal) * h_weight,
                     g,
                     pos: to,
                 });
             }
         }
+    }
+    if best_pos != start && best_h + 0.5 < start_h {
+        return Ok(rebuild(&nodes, best_pos, expanded));
     }
     Err(PathError::NoPath)
 }
