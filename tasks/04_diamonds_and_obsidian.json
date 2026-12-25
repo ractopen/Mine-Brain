@@ -50,14 +50,14 @@
       "if": {
         "all": [
           { "item_sum_lt": { "items": ["diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
-          { "item_sum_lt": { "items": ["diamond"], "count": 5 } }
+          { "item_sum_lt": { "items": ["diamond"], "count": 13 } }
         ]
       },
       "then": [
         { "action": "descend", "max_y": -50, "timeout_s": 480 },
         {
           "action": "bmine",
-          "target_count": 5,
+          "target_count": 13,
           "count_items": ["diamond"],
           "blocks": ["diamond_ore", "deepslate_diamond_ore"],
           "timeout_s": 600
@@ -101,19 +101,39 @@
       "then": [{ "action": "craft", "recipe": "diamond_sword", "repeat": 1 }]
     },
     {
-      "if": { "item_sum_gte": { "items": ["diamond"], "count": 8 } },
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["diamond_chestplate", "netherite_chestplate"], "count": 1 } },
+          { "item_sum_gte": { "items": ["diamond"], "count": 8 } }
+        ]
+      },
       "then": [{ "action": "craft", "recipe": "diamond_chestplate", "repeat": 1 }]
     },
     {
-      "if": { "item_sum_gte": { "items": ["diamond"], "count": 7 } },
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["diamond_leggings", "netherite_leggings"], "count": 1 } },
+          { "item_sum_gte": { "items": ["diamond"], "count": 7 } }
+        ]
+      },
       "then": [{ "action": "craft", "recipe": "diamond_leggings", "repeat": 1 }]
     },
     {
-      "if": { "item_sum_gte": { "items": ["diamond"], "count": 5 } },
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["diamond_helmet", "netherite_helmet"], "count": 1 } },
+          { "item_sum_gte": { "items": ["diamond"], "count": 5 } }
+        ]
+      },
       "then": [{ "action": "craft", "recipe": "diamond_helmet", "repeat": 1 }]
     },
     {
-      "if": { "item_sum_gte": { "items": ["diamond"], "count": 4 } },
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["diamond_boots", "netherite_boots"], "count": 1 } },
+          { "item_sum_gte": { "items": ["diamond"], "count": 4 } }
+        ]
+      },
       "then": [{ "action": "craft", "recipe": "diamond_boots", "repeat": 1 }]
     },
     {
