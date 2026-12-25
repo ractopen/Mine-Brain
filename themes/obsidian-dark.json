@@ -1,0 +1,8 @@
+{
+  "name": "Obsidian Dark",
+  "dark": true,
+  "bg": [18, 20, 28],
+  "panel": [26, 29, 40],
+  "accent": [78, 242, 232],
+  "text": [232, 236, 245]
+}

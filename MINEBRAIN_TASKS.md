@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-016
+- Current Next Task: TASK-017
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -99,7 +99,7 @@ Goal: Implement NativePhysicsController executing mb-pathfinder paths via low-le
 Verify: Integration test running simulated ticks from spawn to target XYZ with obstacle avoidance.
 
 Phase 5 — Pure-Rust Native GUI, Docs & First Release
-[ ] TASK-016: Build Pure-Rust GUI (crates/mb-gui with eframe/egui)
+[x] TASK-016: Build Pure-Rust GUI (crates/mb-gui with eframe/egui)
 Goal: Replace the deleted Python GTK4/Tkinter GUIs with a fast, cross-platform native Rust GUI (minebrain-gui) supporting live telemetry, phase viewer (G0..G11), backend selector, and JSON themes (themes/).
 Files: crates/mb-gui/src/{main.rs, app.rs, theme.rs, panels.rs} (each <= 350 lines).
 Verify: cargo build --release -p mb-gui compiles cleanly on Linux/macOS/Windows.
