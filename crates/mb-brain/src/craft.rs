@@ -145,6 +145,7 @@ pub fn ensure_station(
     if !select_or_swap(ctl, bb, station)? {
         return Err(CtlError(format!("No {station} in inventory to place")));
     }
+    let _ = bb.world.sync_box(ctl, cur, 3, 2);
     for dy in [0_i32, 1, -1] {
         for dx in -2_i32..=2 {
             for dz in -2_i32..=2 {
@@ -153,11 +154,19 @@ pub fn ensure_station(
                 }
                 let p = cur.offset(dx, dy, dz);
                 let b = bb.world.name_at(p);
+                let below = bb.world.name_at(p.offset(0, -1, 0));
                 let above = bb.world.name_at(p.offset(0, 1, 0));
-                if (is_air_like(b) || is_passable(b))
-                    && !is_liquid(above)
-                    && ctl.place(p, Some(station), false).is_ok()
+                if !(is_air_like(b) || is_passable(b))
+                    || is_air_like(below)
+                    || is_liquid(below)
+                    || is_liquid(above)
                 {
+                    continue;
+                }
+                if !is_air_like(b) && is_passable(b) {
+                    let _ = ctl.break_block(p, 2);
+                }
+                if ctl.place(p, Some(station), false).is_ok() {
                     bb.world.set_block(p, format!("minecraft:{station}"));
                     return Ok((p, true));
                 }

@@ -88,7 +88,11 @@ pub fn parse_state(v: &Value) -> CtlResult<PlayerState> {
         mining: v.get("mining").is_some_and(|m| !m.is_null()),
         time_of_day: v
             .get("time")
-            .and_then(|t| t.get("day_time").or(Some(t)))
+            .and_then(|t| {
+                t.get("time_of_day")
+                    .or_else(|| t.get("day_time"))
+                    .or(Some(t))
+            })
             .and_then(Value::as_i64)
             .unwrap_or(1000),
     })

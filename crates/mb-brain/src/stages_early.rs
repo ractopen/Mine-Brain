@@ -1,14 +1,9 @@
 //! Unified Reactive FSM — Early Overworld Stages (`00_Wood` through `05_NetherPortal`).
-//!
-//! Auto-recovers if a pickaxe breaks or food drops, uses all 9 vanilla overworld log types,
-//! hunts 16 meat while already on the surface (no redundant cave->surface round trip), cooks
-//! all meats including chicken, fills `water_bucket` right after crafting `bucket`, and builds
-//! + ignites the 4x5 Nether Portal cleanly.
 
 use crate::action::{ActiveAction, mine_targets_until, navigate_step_blocking, surface_to_sky};
 use crate::blackboard::{Blackboard, Stage};
 use crate::craft::{craft_recipe, start_smelt};
-use crate::inventory::organize_and_pin;
+use crate::inventory::{organize_and_pin, select_or_swap};
 use crate::loot::prescan_and_loot;
 use crate::portal::{build_and_enter_nether_portal, ensure_water_bucket, gather_obsidian};
 use mb_protocol::client::HorizonClient;
@@ -128,17 +123,10 @@ pub fn step_early_stage(
             if bb.count_any(STONE_MATS) < 15 {
                 mine_targets_until(ctl, bb, &["stone", "deepslate"], STONE_MATS, 15, 120)?;
             }
-            if bb.count("stone_axe") == 0 {
-                craft_recipe(ctl, bb, "stone_axe")?;
-            }
-            if bb.count("stone_shovel") == 0 {
-                craft_recipe(ctl, bb, "stone_shovel")?;
-            }
-            if bb.count("stone_sword") == 0 {
-                craft_recipe(ctl, bb, "stone_sword")?;
-            }
-            if bb.count("furnace") == 0 {
-                craft_recipe(ctl, bb, "furnace")?;
+            for item in ["stone_axe", "stone_shovel", "stone_sword", "furnace"] {
+                if bb.count(item) == 0 {
+                    craft_recipe(ctl, bb, item)?;
+                }
             }
             if bb.snap.state.is_daytime()
                 && bb.count_any(ALL_LOGS) < 8
@@ -150,20 +138,26 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::FoodAndCoal => {
-            // Hunt meat FIRST while already near surface (with live reflex check on every iteration!).
+            // Hunt sheep/meat FIRST with best weapon (and summon sheep in cheat mode if none nearby).
             let food_goal = bb.params.food_target;
-            if bb.any_food_count() < food_goal {
+            let need_sheep = !bb.has_any_bed() && bb.count("white_wool") < 3;
+            if bb.any_food_count() < food_goal || need_sheep {
                 surface_to_sky(ctl, bb, 63, 120)?;
                 for attempt in 0..16 {
                     bb.refresh(ctl)?;
                     if crate::nav::handle_nav_reflex(ctl, bb)? {
                         continue;
                     }
-                    if bb.any_food_count() >= food_goal {
+                    if bb.any_food_count() >= food_goal
+                        && (bb.has_any_bed() || bb.count("white_wool") >= 3)
+                    {
                         break;
                     }
+                    if let Some(weapon) = bb.best_weapon() {
+                        let _ = select_or_swap(ctl, bb, &weapon);
+                    }
                     let mut hit = false;
-                    for m in ["cow", "pig", "sheep", "chicken"] {
+                    for m in ["sheep", "cow", "pig", "chicken"] {
                         if ctl.hunt(m, 32).is_ok() {
                             let _ = ctl.collect(10);
                             hit = true;
@@ -171,9 +165,21 @@ pub fn step_early_stage(
                         }
                     }
                     if !hit {
-                        let dirs = [(18, 0), (0, 18), (-18, 0), (0, -18)];
-                        let (dx, dz) = dirs[attempt % 4];
-                        let _ = ctl.goto(bb.snap.state.block_pos.offset(dx, 0, dz), 3.0, true, 6);
+                        let cur = bb.snap.state.block_pos;
+                        if bb.cheat_locate {
+                            for (sx, sz) in [(3, 0), (-3, 0), (0, 3)] {
+                                let cmd = format!(
+                                    "summon minecraft:sheep {} {} {}",
+                                    cur.x + sx,
+                                    cur.y + 1,
+                                    cur.z + sz
+                                );
+                                let _ = ctl.command(&cmd);
+                            }
+                            continue;
+                        }
+                        let (dx, dz) = [(18, 0), (0, 18), (-18, 0), (0, -18)][attempt % 4];
+                        let _ = ctl.goto(cur.offset(dx, 0, dz), 3.0, true, 6);
                     }
                 }
             }
