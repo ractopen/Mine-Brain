@@ -8,6 +8,61 @@ use crate::ctl::{CtlClient, CtlResult};
 use crate::types::{BlockPos, strip_mc_prefix};
 use std::time::{Duration, Instant};
 
+/// True when `pos` has open sky overhead (`sky_light >= 12`) AND is not trapped at the bottom of a 1x1 pit
+/// (at least 1 cardinal neighbor has clear body space at `y` and `y+1`, or is a 1-block step-up).
+pub fn is_open_sky(ctl: &dyn CtlClient, pos: BlockPos) -> bool {
+    let head = BlockPos {
+        y: pos.y + 1,
+        ..pos
+    };
+    if !ctl.sky_light(head).map(|s| s >= 12).unwrap_or(false) {
+        return false;
+    }
+    let Ok(box_map) = ctl.blocks_box(
+        BlockPos {
+            x: pos.x - 1,
+            y: pos.y,
+            z: pos.z - 1,
+        },
+        BlockPos {
+            x: pos.x + 1,
+            y: pos.y + 2,
+            z: pos.z + 1,
+        },
+    ) else {
+        return true;
+    };
+    let is_clear = |p: BlockPos| {
+        box_map
+            .get(&p)
+            .map(|b| is_air_like(b) || super::horizon_path::is_passable_non_solid(b))
+            .unwrap_or(true)
+    };
+    [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
+        let nx = pos.x + dx;
+        let nz = pos.z + dz;
+        let flat = is_clear(BlockPos {
+            x: nx,
+            y: pos.y,
+            z: nz,
+        }) && is_clear(BlockPos {
+            x: nx,
+            y: pos.y + 1,
+            z: nz,
+        });
+        let step_up = is_clear(BlockPos {
+            x: nx,
+            y: pos.y + 1,
+            z: nz,
+        }) && is_clear(BlockPos {
+            x: nx,
+            y: pos.y + 2,
+            z: nz,
+        });
+        flat || step_up
+    })
+}
+
 /// Horizon-Native safe 2x1 staircase dig-down right under the player's feet to gather stone/cobblestone.
 /// Uses ONE cached `blocks_box` + `ToolCache` for back-to-back 0ms shovel/pickaxe digging.
 pub fn native_dig_down_for_stone(

@@ -20,15 +20,6 @@ pub(super) fn is_air_like(blk: &str) -> bool {
     blk.is_empty() || matches!(blk, "air" | "cave_air" | "void_air")
 }
 
-/// True when the cell above `pos` has sky light `>= 12` (genuinely outside under the sky).
-pub fn is_open_sky(ctl: &dyn CtlClient, pos: BlockPos) -> bool {
-    let head = BlockPos {
-        y: pos.y + 1,
-        ..pos
-    };
-    ctl.sky_light(head).map(|s| s >= 12).unwrap_or(false)
-}
-
 /// Check that breaking `pos` will not expose adjacent water/lava and is not bedrock.
 pub fn is_safe_voxel_break(world: &HashMap<BlockPos, String>, pos: BlockPos) -> bool {
     if let Some(blk) = world.get(&pos)
@@ -258,12 +249,11 @@ pub fn native_chop_trees(
         let Some((_, base)) = best else {
             return Ok(false);
         };
-        if ctl.goto(base, 2.5, st.food > 12, 10).is_err() {
-            bad_bases.insert((base.x, base.z));
-            if bad_bases.len() >= 4 {
-                return Ok(false);
-            }
-            continue;
+        let goto_ok = ctl.goto(base, 2.2, st.food > 12, 8).is_ok();
+        let after_pos = ctl.state().map(|s| s.block_pos).unwrap_or(st.block_pos);
+        if !goto_ok || (after_pos.y - base.y).abs() > 2 || after_pos.dist2(base) > 16.0 {
+            // Walled in a pit or blocked by terrain: use 3D mb-pathfinder to dig/pillar out to the tree!
+            let _ = super::horizon_path::native_navigate_to(ctl, base, 2, 16, min_hp);
         }
         // Snapshot the whole trunk column in ONE RPC and chop all reachable logs continuously.
         let tree_box = ctl
@@ -298,12 +288,17 @@ pub fn native_chop_trees(
         let _ = ctl.collect(8);
         if broke == 0 {
             bad_bases.insert((base.x, base.z));
+            if bad_bases.len() >= 5 {
+                return Ok(false);
+            }
         }
     }
     Ok(count_items_in_inv(ctl, count_items)? >= target_count)
 }
 
-pub use super::horizon_native_mine::{native_dig_down_for_stone, native_mine_nearby_vein};
+pub use super::horizon_native_mine::{
+    is_open_sky, native_dig_down_for_stone, native_mine_nearby_vein,
+};
 
 #[cfg(test)]
 mod tests {
