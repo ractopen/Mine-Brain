@@ -22,6 +22,7 @@ pub(super) struct WaitState {
     pub last_inv_total: i32,
     pub stall_polls: u32,
     pub unstuck_tried: bool,
+    pub sprint_conserved: bool,
     pub skip_mobs: HashMap<String, Instant>,
 }
 
@@ -35,6 +36,7 @@ impl WaitState {
                 .unwrap_or(0),
             stall_polls: 0,
             unstuck_tried: false,
+            sprint_conserved: false,
             skip_mobs: HashMap::new(),
         }
     }
@@ -109,25 +111,45 @@ impl BaritoneClient {
                 continue;
             }
 
-            if (st.food <= 12 || (st.health <= 14.0 && st.food < 20))
-                && let Ok((slots, _, _)) = ctl.inventory()
-                && let Some(food) = slots.iter().find(|s| FOODS.contains(&s.item.as_str()))
-            {
-                record_event(
-                    ctl,
-                    "auto_eat",
-                    format!(
-                        "Eating {} (HP={:.1}, Food={})",
-                        food.item, st.health, st.food
-                    ),
-                );
-                let _ = self.pause(ctl);
-                let _ = ctl.select(&food.item);
-                // Eating in Horizon requires holding right-click for ~32 ticks (1.8s), not a single use-item tap!
-                let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                crate::tick::wait(Duration::from_millis(1850));
-                let _ = ctl.run_raw(&["mouse", "right", "up"]);
-                let _ = self.resume(ctl);
+            if let Ok((slots, _, _)) = ctl.inventory() {
+                let raw_emergency = ["beef", "porkchop", "mutton", "chicken"];
+                let food_item = slots
+                    .iter()
+                    .find(|s| FOODS.contains(&s.item.as_str()))
+                    .or_else(|| {
+                        (st.food <= 6)
+                            .then(|| {
+                                slots
+                                    .iter()
+                                    .find(|s| raw_emergency.contains(&s.item.as_str()))
+                            })
+                            .flatten()
+                    });
+                if (st.food <= 12 || (st.health <= 14.0 && st.food < 20))
+                    && let Some(food) = food_item
+                {
+                    record_event(
+                        ctl,
+                        "auto_eat",
+                        format!(
+                            "Eating {} (HP={:.1}, Food={})",
+                            food.item, st.health, st.food
+                        ),
+                    );
+                    let _ = self.pause(ctl);
+                    let _ = ctl.select(&food.item);
+                    // Eating in Horizon requires holding right-click for ~32 ticks (1.8s), not a single use-item tap!
+                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    crate::tick::wait(Duration::from_millis(1850));
+                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                    let _ = self.resume(ctl);
+                } else if food_item.is_none() && st.food <= 10 && !ws.sprint_conserved {
+                    ws.sprint_conserved = true;
+                    let _ = self.exec(ctl, "set allowSprint false");
+                } else if ws.sprint_conserved && (food_item.is_some() || st.food > 12) {
+                    ws.sprint_conserved = false;
+                    let _ = self.exec(ctl, "set allowSprint true");
+                }
             }
 
             if st.health <= min_hp {

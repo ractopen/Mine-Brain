@@ -6,11 +6,38 @@ use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::runlog::record_event;
 use crate::types::{BlockPos, PlayerState};
 
-fn is_clearable_unstick_block(blk: &str, has_pick: bool) -> bool {
-    let is_soft = blk.ends_with("_leaves")
+fn is_foliage_obstruction(blk: &str) -> bool {
+    blk.ends_with("_leaves")
+        || blk.ends_with("_carpet")
+        || blk.ends_with("_sapling")
         || matches!(
             blk,
-            "dirt" | "grass_block" | "sand" | "gravel" | "snow" | "clay" | "soul_sand"
+            "leaf_litter"
+                | "wildflowers"
+                | "pink_petals"
+                | "short_grass"
+                | "tall_grass"
+                | "fern"
+                | "large_fern"
+                | "bush"
+                | "firefly_bush"
+                | "dead_bush"
+                | "sweet_berry_bush"
+                | "vine"
+                | "snow"
+                | "dandelion"
+                | "poppy"
+                | "azalea"
+                | "flowering_azalea"
+                | "sugar_cane"
+        )
+}
+
+fn is_clearable_unstick_block(blk: &str, has_pick: bool) -> bool {
+    let is_soft = is_foliage_obstruction(blk)
+        || matches!(
+            blk,
+            "dirt" | "grass_block" | "sand" | "gravel" | "clay" | "soul_sand"
         );
     let is_stone = has_pick
         && (blk.ends_with("_ore")
@@ -34,6 +61,13 @@ fn is_clearable_unstick_block(blk: &str, has_pick: bool) -> bool {
 fn try_clear(ctl: &dyn CtlClient, pos: BlockPos, has_pick: bool) {
     let blk = ctl.block(pos).unwrap_or_default();
     if is_clearable_unstick_block(&blk, has_pick) {
+        let _ = ctl.break_block(pos);
+    }
+}
+
+fn try_clear_foliage(ctl: &dyn CtlClient, pos: BlockPos) {
+    let blk = ctl.block(pos).unwrap_or_default();
+    if is_foliage_obstruction(&blk) {
         let _ = ctl.break_block(pos);
     }
 }
@@ -89,6 +123,7 @@ impl BaritoneClient {
                     ),
                 );
                 let _ = self.pause(ctl);
+                crate::tick::wait(std::time::Duration::from_millis(150));
                 let has_pick = has_any_pickaxe(ctl);
                 if has_pick
                     && let Ok((slots, _, _)) = ctl.inventory()
@@ -106,6 +141,20 @@ impl BaritoneClient {
                 } else {
                     st.block_pos.y
                 };
+                // Clear MC 26.3 ground-cover/foliage (e.g. leaf_litter) in all 4 cardinal cells around feet/head,
+                // since baritone-rs v0.1.0 can get permanently TimedOut-stuck on flat leaf_litter blocks.
+                for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    for dy in [0_i32, 1] {
+                        try_clear_foliage(
+                            ctl,
+                            BlockPos {
+                                x: st.block_pos.x + dx,
+                                y: base_y + dy,
+                                z: st.block_pos.z + dz,
+                            },
+                        );
+                    }
+                }
                 // Clear overhead ceiling so jump-outs from 1x1 pits cannot bonk head.
                 for dy in [2_i32, 3] {
                     try_clear(
@@ -118,20 +167,27 @@ impl BaritoneClient {
                         has_pick,
                     );
                 }
-                // Clear forward blocking blocks at feet/eye/head level.
+                // Clear forward blocking blocks (and orthogonal walls if wedged in a diagonal corner).
                 let yaw_rad = st.yaw.to_radians();
                 let fx = (-yaw_rad.sin()).round() as i32;
                 let fz = yaw_rad.cos().round() as i32;
-                for dy in [1_i32, 0, 2] {
-                    try_clear(
-                        ctl,
-                        BlockPos {
-                            x: st.block_pos.x + fx,
-                            y: base_y + dy,
-                            z: st.block_pos.z + fz,
-                        },
-                        has_pick,
-                    );
+                let dirs: &[(i32, i32)] = if fx != 0 && fz != 0 {
+                    &[(fx, fz), (fx, 0), (0, fz)]
+                } else {
+                    &[(fx, fz)]
+                };
+                for &(dx, dz) in dirs {
+                    for dy in [1_i32, 0, 2] {
+                        try_clear(
+                            ctl,
+                            BlockPos {
+                                x: st.block_pos.x + dx,
+                                y: base_y + dy,
+                                z: st.block_pos.z + dz,
+                            },
+                            has_pick,
+                        );
+                    }
                 }
                 let _ = ctl.run_raw(&["move", "back", "0.8"]);
                 let _ = self.resume(ctl);

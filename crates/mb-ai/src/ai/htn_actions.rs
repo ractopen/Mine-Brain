@@ -265,14 +265,17 @@ impl TaskEngine {
                     }
                     let mut hunted = false;
                     for m in mobs {
-                        if ctl.hunt(m, 25).is_ok() {
+                        if ctl.hunt(m, 32).is_ok() {
                             hunted = true;
                             let _ = ctl.collect(10);
                             break;
                         }
                     }
                     if !hunted {
-                        crate::tick::wait(Duration::from_secs(2));
+                        // With low render distance (rd=3), walk into fresh chunks to find animals instead of idling.
+                        let _ = self.baritone.explore(ctl);
+                        crate::tick::wait(Duration::from_secs(6));
+                        let _ = self.baritone.stop(ctl);
                     }
                 }
                 Ok(())
