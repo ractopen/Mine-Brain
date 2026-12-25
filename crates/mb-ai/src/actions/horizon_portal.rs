@@ -2,12 +2,26 @@
 
 use super::horizon_native::{SafetyClock, ToolCache, is_air_like};
 use super::horizon_path::native_navigate_to;
+use super::horizon_path_ops::native_surface_to_sky;
 pub use super::horizon_portal_build::native_build_and_enter_nether_portal;
-use super::horizon_portal_build::{count_one, reclaim_nearby_water, select_item};
+use super::horizon_portal_build::{count_one, is_safe_obsidian, reclaim_nearby_water, select_item};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::types::BlockPos;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+
+fn box_around(
+    ctl: &dyn CtlClient,
+    c: BlockPos,
+    rx: i32,
+    ry: i32,
+) -> CtlResult<HashMap<BlockPos, String>> {
+    let bp = |x, y, z| BlockPos { x, y, z };
+    ctl.blocks_box(
+        bp(c.x - rx, (c.y - ry).max(-63), c.z - rx),
+        bp(c.x + rx, (c.y + ry).min(319), c.z + rx),
+    )
+}
 
 /// Scan a single `31x25x31` raw `blocks` box (<= 24,025 blocks in 1 RPC) for exact `[level=0]`
 /// fluid source blocks so `find-block`'s top-16 truncation never hides upstream sources behind
@@ -57,29 +71,22 @@ pub(super) fn find_fluid_sources(
         && let Ok(far) = ctl.find_block(fluid, 48)
         && let Some(&first) = far.first()
     {
-        hits = scan(first, 12, 10);
+        hits = scan(first, 14, 12);
     }
     hits
 }
 
-fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
-    if count_one(ctl, "water_bucket") >= 1 {
-        return Ok(true);
-    }
-    if count_one(ctl, "bucket") < 1 {
-        return Ok(false);
-    }
+fn try_scoop_water_sources(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
     let cur = ctl.state()?.block_pos;
-    let sources = find_fluid_sources(ctl, cur, "water");
-    for w in sources.into_iter().take(6) {
+    for w in find_fluid_sources(ctl, cur, "water").into_iter().take(6) {
+        let nav_s = ((cur.dist2(w).sqrt() * 2.5) as u64).clamp(35, 110);
         println!(
-            "[Native] Fetching water_bucket from source ({},{},{})",
+            "[Native] Fetching water_bucket from source ({},{},{}) (timeout {nav_s}s)",
             w.x, w.y, w.z
         );
-        if !native_navigate_to(ctl, w, 2, 30, min_hp)? {
+        if !native_navigate_to(ctl, w, 2, nav_s, min_hp)? {
             continue;
         }
-        // Peel any single solid wall block directly between player and water source.
         if let Ok(st) = ctl.state() {
             let mid = BlockPos {
                 x: (st.block_pos.x + w.x) / 2,
@@ -102,17 +109,11 @@ fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
         }
         let _ = ctl.look_at(w.x as f64 + 0.5, w.y as f64 + 0.5, w.z as f64 + 0.5);
         for attempt in 0..3 {
-            match attempt {
-                0 => {
-                    let _ = ctl.use_item();
-                }
-                1 => {
-                    let _ = ctl.run_raw(&["mouse", "right", "click"]);
-                }
-                _ => {
-                    let _ = ctl.interact(w);
-                }
-            }
+            let _ = match attempt {
+                0 => ctl.use_item().map(|_| serde_json::Value::Null),
+                1 => ctl.run_raw(&["mouse", "right", "click"]),
+                _ => ctl.interact(w).map(|_| serde_json::Value::Null),
+            };
             std::thread::sleep(Duration::from_millis(180));
             if count_one(ctl, "water_bucket") >= 1 {
                 return Ok(true);
@@ -122,52 +123,35 @@ fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
     Ok(count_one(ctl, "water_bucket") >= 1)
 }
 
+fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
+    if count_one(ctl, "water_bucket") >= 1 {
+        return Ok(true);
+    }
+    if count_one(ctl, "bucket") < 1 {
+        return Ok(false);
+    }
+    if try_scoop_water_sources(ctl, min_hp)? {
+        return Ok(true);
+    }
+    if ctl.state()?.block_pos.y < 58 && native_surface_to_sky(ctl, 62, 120, min_hp)? {
+        return try_scoop_water_sources(ctl, min_hp);
+    }
+    Ok(false)
+}
+
 fn mine_nearby_obsidian(
     ctl: &dyn CtlClient,
     target_count: i32,
     min_hp: f64,
 ) -> CtlResult<(bool, i32)> {
-    // Keep >= 6 free inventory slots (throws excess cobble/junk cleanly) before mining obsidian!
     let _ = super::inventory_prune::prune_inventory_clutter(ctl, 6);
-    // Re-scoop our poured water source first so water stops pushing/slowing us while mining.
     reclaim_nearby_water(ctl);
     let st = ctl.state()?;
-    let min_b = BlockPos {
-        x: st.block_pos.x - 5,
-        y: st.block_pos.y - 3,
-        z: st.block_pos.z - 5,
-    };
-    let max_b = BlockPos {
-        x: st.block_pos.x + 5,
-        y: st.block_pos.y + 3,
-        z: st.block_pos.z + 5,
-    };
-    let world = ctl.blocks_box(min_b, max_b)?;
-    // Check ALL 6 neighbors for lava so breaking edge obsidian never floods lava onto the player.
+    let world = box_around(ctl, st.block_pos, 5, 4)?;
     let mut obs: Vec<(f64, BlockPos)> = world
-        .iter()
-        .filter(|(p, b)| {
-            b.as_str() == "obsidian"
-                && p.y <= st.block_pos.y
-                && ![
-                    (1, 0, 0),
-                    (-1, 0, 0),
-                    (0, 1, 0),
-                    (0, -1, 0),
-                    (0, 0, 1),
-                    (0, 0, -1),
-                ]
-                .iter()
-                .any(|&(dx, dy, dz)| {
-                    let nb = BlockPos {
-                        x: p.x + dx,
-                        y: p.y + dy,
-                        z: p.z + dz,
-                    };
-                    world.get(&nb).map(|u| u.contains("lava")).unwrap_or(false)
-                })
-        })
-        .map(|(p, _)| (st.block_pos.dist2(*p), *p))
+        .keys()
+        .filter(|&&p| is_safe_obsidian(&world, p))
+        .map(|&p| (st.block_pos.dist2(p), p))
         .collect();
     if obs.is_empty() {
         return Ok((count_one(ctl, "obsidian") >= target_count, 0));
@@ -184,8 +168,13 @@ fn mine_nearby_obsidian(
         }
         safety.tick(ctl, min_hp, false)?;
         let cur = ctl.state()?.block_pos;
-        if cur.dist2(pos) > 12.0 && ctl.goto(pos, 1.8, false, 5).is_err() {
-            continue;
+        let (dx, dy, dz) = (
+            (pos.x - cur.x) as f64,
+            (pos.y - cur.y - 1) as f64,
+            (pos.z - cur.z) as f64,
+        );
+        if dx * dx + dy * dy + dz * dz > 16.0 {
+            let _ = ctl.goto(pos, 1.8, false, 5);
         }
         let _ = ctl.select("diamond_pickaxe");
         let (xs, ys, zs) = (pos.x.to_string(), pos.y.to_string(), pos.z.to_string());
@@ -209,20 +198,24 @@ fn find_lava_pour_spot(
     let cur = ctl.state()?.block_pos;
     let mut lavas = find_fluid_sources(ctl, cur, "lava");
     lavas.retain(|p| !bad.contains(p));
-    let box_w = ctl.blocks_box(
-        bp(cur.x - 16, (cur.y - 13).max(-63), cur.z - 16),
-        bp(cur.x + 16, (cur.y + 13).min(319), cur.z + 16),
-    )?;
+    let Some(&anchor) = lavas.first() else {
+        return Ok(None);
+    };
+    let box_w = box_around(ctl, anchor, 16, 12)?;
     let is_fluid = |p: BlockPos| {
         box_w
             .get(&p)
             .map(|b| b.contains("lava") || b.contains("water"))
             .unwrap_or(false)
     };
-    for require_air_above in [true, false] {
+    // Prefer 1-block-deep shoreline lava (solid below) so cast obsidian has 0 lava beneath it.
+    for (dry_below, air_above) in [(true, true), (true, false), (false, true)] {
         for &lpos in lavas.iter().take(200) {
+            if dry_below && is_fluid(bp(lpos.x, lpos.y - 1, lpos.z)) {
+                continue;
+            }
             let above = bp(lpos.x, lpos.y + 1, lpos.z);
-            let above_ok = if require_air_above {
+            let above_ok = if air_above {
                 box_w.get(&above).map(|b| is_air_like(b)).unwrap_or(true)
             } else {
                 !is_fluid(above)
@@ -279,12 +272,16 @@ pub fn native_gather_obsidian(
             return Ok(true);
         }
         let cur = ctl.state()?.block_pos;
-        let mut found_obs = ctl.find_block("obsidian", 48).unwrap_or_default();
-        found_obs.retain(|p| !bad_obs.contains(p));
+        let scan_w = box_around(ctl, cur, 16, 8).unwrap_or_default();
+        let mut found_obs: Vec<BlockPos> = scan_w
+            .keys()
+            .copied()
+            .filter(|&p| !bad_obs.contains(&p) && is_safe_obsidian(&scan_w, p))
+            .collect();
         found_obs.sort_by_key(|p| (cur.dist2(*p) * 10.0) as i64);
         if let Some(&opos) = found_obs.first() {
             println!(
-                "[Native] Navigating to obsidian at ({},{},{})",
+                "[Native] Navigating to safe obsidian at ({},{},{})",
                 opos.x, opos.y, opos.z
             );
             let nav_ok = native_navigate_to(ctl, opos, 2, 28, min_hp)?;
@@ -307,11 +304,12 @@ pub fn native_gather_obsidian(
                 "No accessible lava pool found to cast obsidian".into(),
             ));
         };
+        let nav_s = ((ctl.state()?.block_pos.dist2(stand).sqrt() * 2.5) as u64).clamp(35, 110);
         println!(
-            "[Native] Casting obsidian with water_bucket at lava ({},{},{})",
+            "[Native] Casting obsidian with water_bucket at lava ({},{},{}) (timeout {nav_s}s)",
             lpos.x, lpos.y, lpos.z
         );
-        if !native_navigate_to(ctl, stand, 1, 30, min_hp)? {
+        if !native_navigate_to(ctl, stand, 1, nav_s, min_hp)? {
             bad_lava.insert(lpos);
             continue;
         }

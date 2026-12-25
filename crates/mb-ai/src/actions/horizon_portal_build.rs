@@ -4,7 +4,28 @@ use super::horizon_native::{ToolCache, count_items_in_inv, is_air_like, is_safe_
 use super::horizon_path::{is_passable_non_solid, native_navigate_to};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::types::BlockPos;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+pub(super) fn is_safe_obsidian(world: &HashMap<BlockPos, String>, p: BlockPos) -> bool {
+    const N6: [(i32, i32, i32); 6] = [
+        (1, 0, 0),
+        (-1, 0, 0),
+        (0, 1, 0),
+        (0, -1, 0),
+        (0, 0, 1),
+        (0, 0, -1),
+    ];
+    world.get(&p).map(String::as_str) == Some("obsidian")
+        && !N6.iter().any(|&(dx, dy, dz)| {
+            let nb = BlockPos {
+                x: p.x + dx,
+                y: p.y + dy,
+                z: p.z + dz,
+            };
+            world.get(&nb).is_some_and(|u| u.contains("lava"))
+        })
+}
 
 pub(super) fn count_one(ctl: &dyn CtlClient, item: &str) -> i32 {
     count_items_in_inv(ctl, &[item.to_string()]).unwrap_or(0)
