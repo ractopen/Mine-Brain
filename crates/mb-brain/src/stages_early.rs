@@ -324,15 +324,9 @@ pub fn step_early_stage(
                 let _ = craft_recipe(ctl, bb, "diamond_chestplate");
             }
             if !bb.has_item_or_equipped("golden_boots") {
+                const GO: [&str; 2] = ["gold_ore", "deepslate_gold_ore"];
                 if bb.count("raw_gold") + bb.count("gold_ingot") < 4 {
-                    mine_targets_until(
-                        ctl,
-                        bb,
-                        &["gold_ore", "deepslate_gold_ore"],
-                        &["raw_gold", "gold_ingot"],
-                        4,
-                        240,
-                    )?;
+                    mine_targets_until(ctl, bb, &GO, &["raw_gold", "gold_ingot"], 4, 240)?;
                 }
                 if bb.count("raw_gold") > 0 {
                     return smelt_act(ctl, bb, "raw_gold");

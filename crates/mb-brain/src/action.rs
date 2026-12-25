@@ -243,7 +243,6 @@ pub fn break_block_cached(
     }
 }
 
-/// Lava/water-safe drop pickup that NEVER walks into lava or vacuums recent trash zones.
 pub fn safe_collect_drop(ctl: &dyn HorizonClient, bb: &Blackboard, pos: BlockPos, radius: i32) {
     let (dry, water) = bb.world.safe_step_info(pos);
     if !dry && !water {
@@ -256,7 +255,6 @@ pub fn safe_collect_drop(ctl: &dyn HorizonClient, bb: &Blackboard, pos: BlockPos
     }
 }
 
-/// Sleep through Overworld night whenever carrying a bed on safe surface ground, then reclaim bed.
 pub fn try_sleep_through_night(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,

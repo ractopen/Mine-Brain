@@ -256,19 +256,34 @@ pub(crate) fn craft_recipe_direct(
         && bb.count("crafting_table") == 0
         && !reclaim_preplaced_station(ctl, bb, "crafting_table", 22.0)?
     {
+        if bb.wood_plank_equivalents() < 4 && bb.snap.state.is_overworld() {
+            if bb.snap.state.block_pos.y < 60 {
+                let _ = crate::action::surface_to_sky(ctl, bb, 63, 60);
+            }
+            let _ = crate::action::mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 2, 60);
+            let _ = bb.refresh(ctl);
+        }
         if bb.wood_plank_equivalents() < 4 {
             return Err(CtlError(format!(
                 "Need >= 4 planks for crafting_table before {name}"
             )));
         }
-        craft_recipe(ctl, bb, "crafting_table")?;
+        craft_recipe_direct(ctl, bb, "crafting_table")?;
     }
-    // Auto-convert logs -> planks -> sticks if required by this recipe.
+    // Auto-convert logs -> planks -> sticks (gathering 2 logs in Overworld if wood ran dry!).
     let need_planks = grid.iter().filter(|(_, a)| *a == ALL_PLANKS).count() as i32;
+    let need_sticks = grid.iter().filter(|(_, a)| *a == ["stick"]).count() as i32;
+    let total_planks_needed = need_planks + ((need_sticks - bb.count("stick")).max(0) + 3) / 4 * 2;
+    if bb.wood_plank_equivalents() < total_planks_needed && bb.snap.state.is_overworld() {
+        if bb.snap.state.block_pos.y < 60 {
+            let _ = crate::action::surface_to_sky(ctl, bb, 63, 60);
+        }
+        let _ = crate::action::mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 2, 60);
+        let _ = bb.refresh(ctl);
+    }
     while bb.count_any(ALL_PLANKS) < need_planks && bb.count_any(ALL_LOGS) > 0 {
         craft_2x2_raw(ctl, bb, "planks")?;
     }
-    let need_sticks = grid.iter().filter(|(_, a)| *a == ["stick"]).count() as i32;
     while bb.count("stick") < need_sticks && bb.wood_plank_equivalents() >= 2 {
         if bb.count_any(ALL_PLANKS) < 2 && bb.count_any(ALL_LOGS) > 0 {
             craft_2x2_raw(ctl, bb, "planks")?;
