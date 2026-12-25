@@ -203,9 +203,7 @@ impl HorizonCtlCli {
             if guard.is_none() {
                 *guard = spawn_pipe(&self.ctl_bin, self.socket_path.as_deref()).ok();
             }
-            let Some(p) = guard.as_mut() else {
-                return None;
-            };
+            let p = guard.as_mut()?;
             if p.stdin.write_all(line.as_bytes()).is_err() || p.stdin.flush().is_err() {
                 *guard = None;
                 continue;
