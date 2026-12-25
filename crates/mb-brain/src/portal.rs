@@ -76,8 +76,26 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
             .take(4)
         {
             let nav_s = ((bb.snap.state.block_pos.dist(w) * 1.8) as u64).clamp(15, 35);
-            if !navigate_step_blocking(ctl, bb, w, 2, nav_s)? {
+            if !navigate_step_blocking(ctl, bb, w.offset(0, 1, 0), 1, nav_s)? {
                 continue;
+            }
+            let _ = bb.world.sync_box(ctl, w, 3, 3);
+            let pcur = bb.snap.state.block_pos;
+            for open in [
+                w.offset(0, 1, 0),
+                w.offset(0, 2, 0),
+                BlockPos::new(
+                    pcur.x + (w.x - pcur.x).signum(),
+                    pcur.y,
+                    pcur.z + (w.z - pcur.z).signum(),
+                ),
+            ] {
+                if open != w
+                    && !is_air_like(bb.world.name_at(open))
+                    && !is_liquid(bb.world.name_at(open))
+                {
+                    let _ = break_block_cached(ctl, bb, open, 5);
+                }
             }
             if !select_or_swap(ctl, bb, "bucket")? {
                 return Ok(false);
@@ -220,7 +238,7 @@ pub fn gather_obsidian(
                 if dry_below && is_liquid(bb.world.name_at(lp.offset(0, -1, 0))) {
                     continue;
                 }
-                if is_liquid(bb.world.name_at(lp.offset(0, 1, 0))) {
+                if !is_air_like(bb.world.name_at(lp.offset(0, 1, 0))) {
                     continue;
                 }
                 for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
@@ -229,8 +247,8 @@ pub fn gather_obsidian(
                     let eb = bb.world.name_at(edge);
                     if !is_air_like(eb)
                         && !is_liquid(eb)
-                        && !is_liquid(bb.world.name_at(stand))
-                        && !is_liquid(bb.world.name_at(stand.offset(0, 1, 0)))
+                        && is_air_like(bb.world.name_at(stand))
+                        && is_air_like(bb.world.name_at(stand.offset(0, 1, 0)))
                     {
                         pour_spot = Some((lp, stand));
                         break;
