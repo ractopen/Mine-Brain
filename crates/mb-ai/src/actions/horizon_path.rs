@@ -93,6 +93,7 @@ pub fn native_navigate_to(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(8));
     let mut stalled_iters = 0u32;
+    let mut no_place = false;
     let mut tools = ToolCache::sync(ctl);
     let mut safety = SafetyClock::new(1500);
     let st0 = ctl.state()?;
@@ -136,8 +137,8 @@ pub fn native_navigate_to(
             max_fall: 3,
             allow_diagonals: true,
             mining: rules.map(|r| MiningPolicy::new(r, slots)),
-            pillar: throwaway.is_some(),
-            bridge: throwaway.is_some(),
+            pillar: throwaway.is_some() && !no_place,
+            bridge: throwaway.is_some() && !no_place,
         };
         let cfg = SearchConfig {
             moves,
@@ -241,7 +242,8 @@ pub fn native_navigate_to(
                     let placed = ctl.place(prev, Some(blk), false).is_ok();
                     let _ = ctl.run_raw(&["key", "space", "up"]);
                     if !placed {
-                        return Ok(false);
+                        no_place = true;
+                        break;
                     }
                     vcache.world.insert(prev, blk.to_string());
                     prev = dst;
@@ -249,7 +251,8 @@ pub fn native_navigate_to(
                 }
                 MoveKind::Bridge => {
                     let Some(blk) = throwaway.as_deref() else {
-                        return Ok(false);
+                        no_place = true;
+                        break;
                     };
                     let floor = BlockPos {
                         y: dst.y - 1,
@@ -258,7 +261,8 @@ pub fn native_navigate_to(
                     let _ = ctl.select(blk);
                     tools.held = Some(blk.to_string());
                     if ctl.place(floor, Some(blk), true).is_err() {
-                        return Ok(false);
+                        no_place = true;
+                        break;
                     }
                     vcache.world.insert(floor, blk.to_string());
                     let _ = ctl.goto(dst, 0.3, false, 4);
