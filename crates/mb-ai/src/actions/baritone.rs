@@ -96,7 +96,8 @@ impl BaritoneClient {
             ),
             ("maxFallHeightNoWater", "3"),
             ("avoidance", "true"),
-            ("autoTool", "true"),
+            // baritone-rs v0.1.0 autoTool can select empty hotbar slots on stone; Mine-Brain selects tools explicitly.
+            ("autoTool", "false"),
             ("enterPortal", "false"),
             ("antiCheatCompatibility", "false"),
             ("blockBreakAdditionalPenalty", "0.5"),

@@ -5,6 +5,16 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 
 ---
 
+## [0.4.1] - 2026-12-25 — Live Workspace 2 Regression Fixes & `--no-hacks`
+
+### Fixed
+- `[ai]` Fixed `bmine` punching stone bare-handed under `baritone-rs v0.1.0`: `htn_actions.rs` now calls `configure_survival()`, disables buggy `autoTool`, explicitly selects the best hotbar pickaxe before `b.mine`, and re-selects it during `wait_while` if `held` changes.
+- `[ai]` Raised Baritone stall/unstick thresholds (`8 -> 12` polls before unstick, `18 -> 24` polls before stall abort) so bare-hand wood/ore breaks are not interrupted mid-swing.
+- `[cli]` Added `--no-hacks` flag (`MINEBRAIN_NO_HACKS=1`, plus GUI toggle and default in `scripts/run_parallel_datasets.sh`) using a clean `NoHacks.mors` profile (`.profile load NoHacks`) instead of `.panic`.
+- `[scripts]` Fixed `grep -c` arithmetic bug in `run_parallel_datasets.sh`, tuned low-RAM single-instance Workspace 2 runner (`rd=3`, `480x270` floating, `20 FPS`), and offloaded release builds to GitHub Actions.
+
+---
+
 ## [0.4.0] - 2026-12-25 — Pure-Rust 8-Crate Workspace & MIT License
 
 ### Changed

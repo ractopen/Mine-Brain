@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/ractopen/Mine-Brain"
@@ -22,7 +22,7 @@ rust-version = "1.85"
 
 [package]
 name = "minebrain"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 description = "4-layer autonomous Minecraft Game-AI engine (GOAP + HTN + Utility AI + Reflex Arbiter) for Horizon & Baritone"
 license = "MIT"

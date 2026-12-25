@@ -155,7 +155,8 @@ for cycle in \$(seq 1 25); do
   echo "[\$(date +%H:%M:%S)] [${tag}] cycle \${cycle}: minebrain run-chain 00_get_wood"
   "${MINEBRAIN}" run-chain 00_get_wood || true
   "${HCTL}" --socket "${sock}" respawn >/dev/null 2>&1 || true
-  deaths="\$(grep -c '"player_death"' "${inc_log}" 2>/dev/null || echo 0)"
+  deaths="\$(grep -c '"player_death"' "${inc_log}" 2>/dev/null || true)"
+  deaths="\${deaths:-0}"
   if [[ "\$deaths" -gt 0 && \$(( deaths % 2 )) -eq 0 ]]; then
     echo "[\$(date +%H:%M:%S)] [${tag}] [ANALYSIS_DUE] Reached \${deaths} deaths — stash snapshot for full review."
     tail -n 10 "${inc_log}" > "${STATE_DIR}/${tag}_death_checkpoint_\${deaths}.jsonl" 2>/dev/null || true

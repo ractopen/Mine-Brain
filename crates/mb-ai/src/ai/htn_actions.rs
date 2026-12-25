@@ -84,8 +84,16 @@ impl TaskEngine {
                             blocks
                         )));
                     }
-                    let _ = self.baritone.exec(ctl, "set allowBreak true");
-                    let _ = self.baritone.exec(ctl, "set autoTool true");
+                    let _ = self.baritone.configure_survival(ctl, false);
+                    // baritone-rs v0.1.0 autoTool can select an empty slot and punch stone bare-handed;
+                    // disable autoTool and explicitly hold our best hotbar pickaxe instead.
+                    let _ = self.baritone.exec(ctl, "set autoTool false");
+                    if let Ok((slots, _, _)) = ctl.inventory()
+                        && let Some(pick) =
+                            crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
+                    {
+                        let _ = ctl.select(pick);
+                    }
                     crate::tick::wait(Duration::from_millis(200));
                 }
                 let blk_refs: Vec<&str> = blocks.iter().map(String::as_str).collect();
@@ -107,10 +115,19 @@ impl TaskEngine {
                     "bmine_start",
                     format!("{sent} (target {count_items:?} >= {target_count})"),
                 );
+                let need_pickaxe = !soft_only;
                 let res = self
                     .baritone
                     .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
                         let (slots, _, _) = c.inventory()?;
+                        if need_pickaxe
+                            && let Ok(st) = c.state()
+                            && !st.held.as_deref().is_some_and(|h| h.ends_with("_pickaxe"))
+                            && let Some(pick) =
+                                crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
+                        {
+                            let _ = c.select(pick);
+                        }
                         let sum: i32 = slots
                             .iter()
                             .filter(|s| count_items.iter().any(|it| strip_mc_prefix(it) == s.item))

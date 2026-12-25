@@ -56,6 +56,9 @@ In `incidents` mode:
    - Wait 12 stall polls before attempting one corner-clear + step-back (avoids interrupting legitimate 3-5s bare-hand wood/ore breaks), and abort with `stalled` at 24 polls.
 7. **Use `run-chain 00_get_wood` for full crafting progression:**
    - `tasks/00_get_wood.json` .. `09_end_crystals_and_dragon.json` execute full crafting, smelting, and gear upgrades (unlike raw `dragon-run` resource-gathering stubs). Run `minebrain run-chain 00_get_wood` from the repo root so `./tasks` resolves.
+8. **Explicit pickaxe selection (`autoTool false` in `baritone-rs v0.1.0`):**
+   - `baritone-rs v0.1.0`'s `autoTool true` can leave an empty hotbar slot selected while breaking stone, punching stone bare-handed for 7.5s with zero cobblestone drops.
+   - Rule: Keep `autoTool false` in `configure_survival`, explicitly call `ctl.select(best_hotbar_pickaxe)` before every non-soft `b.mine`, and re-select during `wait_while` if `held` is no longer a pickaxe (e.g., after eating or combat).
 
 ## 5. Every-2-Deaths Analysis & Continuous Improvement Loop
 
