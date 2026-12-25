@@ -209,16 +209,16 @@ fn station_reuse_distance_scales_with_abundance() {
     );
     assert_eq!(
         max_station_reuse_distance("crafting_table", false, 24, 0),
-        10.0
+        18.0
     );
     assert_eq!(
         max_station_reuse_distance("crafting_table", false, 8, 0),
-        16.0
+        24.0
     );
     assert_eq!(
         max_station_reuse_distance("crafting_table", false, 0, 0),
-        28.0
+        32.0
     );
-    assert_eq!(max_station_reuse_distance("furnace", false, 0, 32), 12.0);
-    assert_eq!(max_station_reuse_distance("furnace", false, 0, 4), 28.0);
+    assert_eq!(max_station_reuse_distance("furnace", false, 0, 32), 22.0);
+    assert_eq!(max_station_reuse_distance("furnace", false, 0, 4), 32.0);
 }
