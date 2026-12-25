@@ -57,7 +57,7 @@ pub fn step_stronghold(
         let _ = navigate_step_blocking(ctl, bb, spawner, 2, 12);
         let _ = break_block_cached(ctl, bb, spawner, 10);
     }
-    // 2. Place and click a Bed right outside the portal room if carried.
+    // 2. Scan a 5x5 area for 2 adjacent air blocks over a flat full-height solid floor before placing Bed.
     for bed in [
         "white_bed",
         "light_gray_bed",
@@ -66,9 +66,28 @@ pub fn step_stronghold(
         "brown_bed",
     ] {
         if bb.count(bed) > 0 {
-            let spot = bb.snap.state.block_pos.offset(1, 0, 0);
-            if is_air_like(bb.world.name_at(spot)) && ctl.place(spot, Some(bed), false).is_ok() {
-                let _ = ctl.interact(spot, None);
+            let base = bb.snap.state.block_pos;
+            'bed_scan: for dx in -2_i32..=2 {
+                for dz in -2_i32..=2 {
+                    let p1 = base.offset(dx, 0, dz);
+                    if !is_air_like(bb.world.name_at(p1))
+                        || bb.world.height_at(p1.offset(0, -1, 0)) < 1.0
+                        || bb.world.is_hazard_at(p1.offset(0, -1, 0))
+                    {
+                        continue;
+                    }
+                    for (ox, oz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let p2 = p1.offset(ox, 0, oz);
+                        if is_air_like(bb.world.name_at(p2))
+                            && bb.world.height_at(p2.offset(0, -1, 0)) >= 1.0
+                            && !bb.world.is_hazard_at(p2.offset(0, -1, 0))
+                            && ctl.place(p1, Some(bed), false).is_ok()
+                        {
+                            let _ = ctl.interact(p1, None);
+                            break 'bed_scan;
+                        }
+                    }
+                }
             }
             break;
         }
@@ -135,9 +154,11 @@ pub fn step_ender_dragon(
     if let Some(crystal) = bb.nearest_entity(&["end_crystal"], 96.0) {
         let (cid, cpos, cdist) = (crystal.id.clone(), crystal.pos, crystal.distance);
         let cblock = BlockPos::from_f64(cpos.0, cpos.1, cpos.2);
+        // Sync a 7x7x7 voxel box right around the pillar top so caged `iron_bars` are ALWAYS detected!
+        let _ = bb.world.sync_box(ctl, cblock, 3, 3);
         let caged = bb
             .world
-            .find_named(&["iron_bars"], cblock, 3.0)
+            .find_named(&["iron_bars"], cblock, 3.5)
             .first()
             .copied();
         if bb.count("bow") > 0 && bb.count("arrow") > 0 && caged.is_none() && cdist <= 72.0 {
@@ -151,7 +172,7 @@ pub fn step_ender_dragon(
                 false,
             ));
         }
-        // Caged crystal (iron bars) or out of arrows: pillar up with cobble, break iron bars, pop crystal!
+        // Caged crystal (iron bars) or out of arrows: pillar up with cobble, break iron bars, shield feet & pop!
         let base = BlockPos::new(cblock.x + 2, cur.y, cblock.z);
         let _ = navigate_step_blocking(ctl, bb, base, 3, 25);
         if let Some(bar) = caged {
@@ -159,6 +180,13 @@ pub fn step_ender_dragon(
             let _ = break_block_cached(ctl, bb, bar, 6);
         }
         if bb.snap.state.block_pos.dist(cblock) <= 5.0 {
+            // Place blast-shield cobblestone at feet level between player and crystal before detonating!
+            let me = bb.snap.state.block_pos;
+            let shield_pos = me.offset((cblock.x - me.x).signum(), 0, (cblock.z - me.z).signum());
+            if let Some(blk) = bb.throwaway_block() {
+                let _ = select_or_swap(ctl, bb, &blk);
+                let _ = ctl.place(shield_pos, Some(&blk), false);
+            }
             let _ = ctl.attack(&cid);
         }
         return Ok((None, false));

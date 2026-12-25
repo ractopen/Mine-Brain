@@ -88,15 +88,11 @@ pub fn step_nether_stage(
             if let Some(&spawner) = ctl.find_block("spawner", 64).unwrap_or_default().first() {
                 let _ = navigate_step_blocking(ctl, bb, spawner.offset(2, 0, 2), 4, 60);
             }
-            // Farm 7 Blaze Rods with melee sword/shield + collect drops.
+            // Farm 1 Blaze per tick so the 20 Hz engine runs lava/fireball/eat reflexes between every swing!
             if let Some(weapon) = bb.best_weapon() {
                 let _ = select_or_swap(ctl, bb, &weapon);
             }
-            for _ in 0..10 {
-                bb.refresh(ctl)?;
-                if bb.count("blaze_rod") >= 7 {
-                    break;
-                }
+            if bb.count("blaze_rod") < 7 {
                 if ctl.hunt("blaze", 28).is_ok() {
                     let _ = ctl.collect(10);
                 } else {
@@ -125,40 +121,40 @@ pub fn step_nether_stage(
                             if let Some(weapon) = bb.best_weapon() {
                                 let _ = select_or_swap(ctl, bb, &weapon);
                             }
-                            for _ in 0..12 {
-                                bb.refresh(ctl)?;
-                                if bb.count("ender_pearl") >= 14 {
-                                    break;
-                                }
-                                if let Some(em) = bb.nearest_entity(&["enderman"], 24.0) {
-                                    let (eid, epos) = (em.id.clone(), em.pos);
-                                    let _ = ctl.look_at(epos.0, epos.1 + 2.5, epos.2);
-                                    let _ = ctl.goto(safe_spot, 0.5, false, 4);
-                                    let _ = ctl.attack(&eid);
-                                    let _ = ctl.collect(6);
-                                }
+                            // Execute 1 Enderman lure+strike per tick so 20 Hz reflexes run between every swing!
+                            if let Some(em) = bb.nearest_entity(&["enderman"], 24.0) {
+                                let (eid, epos) = (em.id.clone(), em.pos);
+                                let _ = ctl.look_at(epos.0, epos.1 + 2.5, epos.2);
+                                let _ = ctl.goto(safe_spot, 0.5, false, 4);
+                                let _ = ctl.attack(&eid);
+                                let _ = ctl.collect(6);
                             }
                         }
                     }
                 }
-                // Piglin bartering fallback if no Warped Forest within 300m.
+                // Piglin bartering fallback if no Warped Forest within 300m: craft 9 gold_nugget -> gold_ingot!
                 if !used_warped && bb.count("ender_pearl") < 14 {
-                    if bb.count("gold_ingot") < 16 {
+                    if bb.count("gold_ingot") < 16 && bb.count("gold_nugget") < 9 {
                         let _ = mine_targets_until(
                             ctl,
                             bb,
                             &["nether_gold_ore"],
                             &["gold_nugget", "gold_ingot"],
-                            16,
+                            18,
                             120,
                         );
-                        if bb.count("raw_gold") > 0 {
-                            let (fpos, ends_at) = start_smelt(ctl, bb, "raw_gold")?;
-                            return Ok(Some(ActiveAction::SmeltWait {
-                                fpos,
-                                ends_at,
-                                organized: false,
-                            }));
+                    }
+                    if bb.count("raw_gold") > 0 {
+                        let (fpos, ends_at) = start_smelt(ctl, bb, "raw_gold")?;
+                        return Ok(Some(ActiveAction::SmeltWait {
+                            fpos,
+                            ends_at,
+                            organized: false,
+                        }));
+                    }
+                    while bb.count("gold_nugget") >= 9 && bb.count("gold_ingot") < 16 {
+                        if craft_recipe(ctl, bb, "gold_ingot_from_nuggets").is_err() {
+                            break;
                         }
                     }
                     if let Some(pig) = bb.nearest_entity(&["piglin"], 16.0) {

@@ -129,6 +129,7 @@ pub struct Blackboard {
     pub tick: u64,
     pub last_hp: f64,
     pub last_dim: String,
+    pub drowning_swimming: bool,
     pub furnace_active_at: Option<(BlockPos, Instant)>,
 }
 
@@ -155,6 +156,7 @@ impl Blackboard {
             tick: 0,
             last_hp: 20.0,
             last_dim: String::new(),
+            drowning_swimming: false,
             furnace_active_at: None,
         }
     }

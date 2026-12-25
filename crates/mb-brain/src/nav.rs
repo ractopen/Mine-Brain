@@ -1,13 +1,44 @@
 //! 2-tier navigation, upward cavern-bridging surfacing, and pre-cached TSP verified mining.
 
-use crate::action::{break_block_cached, safe_collect_drop};
+use crate::action::{ActionStatus, ActiveAction, break_block_cached, safe_collect_drop};
 use crate::blackboard::Blackboard;
 use crate::inventory::select_or_swap;
+use crate::reflex::{ReflexOutcome, evaluate_reflexes};
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
 use mb_world::astar::{MoveConfig, MoveKind, coarse_next_waypoint, find_path};
 use mb_world::blocks::{is_air_like, is_hazard, is_utility_station};
 use std::time::{Duration, Instant};
+
+/// Evaluate reflexes inside long nav/mine loops, actually executing interruptible `ActiveAction::Eat`
+/// whenever `ReflexOutcome::RequestEat` fires (never drops eat requests!).
+fn handle_nav_reflex(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
+    match evaluate_reflexes(ctl, bb)? {
+        ReflexOutcome::Clear => Ok(false),
+        ReflexOutcome::Handled(_) => Ok(true),
+        ReflexOutcome::RequestEat(food) => {
+            let mut eat = ActiveAction::Eat {
+                food,
+                started: Instant::now(),
+                hp0: bb.snap.state.health,
+                holding: false,
+            };
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_secs(3) {
+                bb.refresh(ctl)?;
+                if matches!(evaluate_reflexes(ctl, bb)?, ReflexOutcome::Handled(_)) {
+                    eat.cancel(ctl);
+                    break;
+                }
+                if eat.tick(ctl, bb)? != ActionStatus::Running {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(true)
+        }
+    }
+}
 
 /// 2-tier navigation: checked straight-lane sprint hops (Overworld) + coarse chunk waypoints +
 /// fast local slab/stair A* (`<= 5,000` nodes) with Nether-safe bridging and live reflex checks.
@@ -23,7 +54,7 @@ pub fn navigate_step_blocking(
     let mut stalls = 0u8;
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
-        if crate::reflex::evaluate_reflexes(ctl, bb)? != crate::reflex::ReflexOutcome::Clear {
+        if handle_nav_reflex(ctl, bb)? {
             continue;
         }
         let cur = bb.snap.state.block_pos;
@@ -179,7 +210,7 @@ pub fn surface_to_sky(
     let mut stuck = 0u8;
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
-        if crate::reflex::evaluate_reflexes(ctl, bb)? != crate::reflex::ReflexOutcome::Clear {
+        if handle_nav_reflex(ctl, bb)? {
             continue;
         }
         let cur = bb.snap.state.block_pos;
@@ -237,7 +268,7 @@ pub fn mine_targets_until(
     let deadline = Duration::from_secs(timeout_s.max(30));
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
-        if crate::reflex::evaluate_reflexes(ctl, bb)? != crate::reflex::ReflexOutcome::Clear {
+        if handle_nav_reflex(ctl, bb)? {
             continue;
         }
         if bb.count_any(count_items) >= target_count {

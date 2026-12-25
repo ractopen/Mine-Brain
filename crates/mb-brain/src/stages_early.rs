@@ -92,7 +92,12 @@ pub fn step_early_stage(
 ) -> CtlResult<Option<ActiveAction>> {
     match stage {
         Stage::WoodBootstrap => {
-            let need_wood = bb.count_any(ALL_LOGS) < 3 && bb.wood_plank_equivalents() < 12;
+            let can_craft_stone_now = bb.count_any(STONE_MATS) >= 3
+                && (bb.count("stick") >= 2 || bb.wood_plank_equivalents() >= 2)
+                && (bb.count("crafting_table") >= 1 || bb.wood_plank_equivalents() >= 6);
+            let need_wood = !can_craft_stone_now
+                && bb.count_any(ALL_LOGS) < 3
+                && bb.wood_plank_equivalents() < 12;
             if need_wood {
                 if bb.snap.state.block_pos.y < 60 {
                     surface_to_sky(ctl, bb, 63, 90)?;

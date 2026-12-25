@@ -149,12 +149,16 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         return Ok(ReflexOutcome::Handled("lava_escape"));
     }
 
-    // 4. Drowning escape (`air <= 90` -> swim straight up).
+    // 4. Drowning escape (`air <= 90` -> swim straight up; release `space` as soon as safe!).
     if st.air <= 90 {
         close_gui(ctl, bb);
         let _ = ctl.stop();
         let _ = ctl.run_raw(&["key", "space", "down"]);
+        bb.drowning_swimming = true;
         return Ok(ReflexOutcome::Handled("drowning_escape"));
+    } else if bb.drowning_swimming && (st.air >= 240 || !foot.contains("water")) {
+        let _ = ctl.run_raw(&["key", "space", "up"]);
+        bb.drowning_swimming = false;
     }
 
     // 5. Dragon's Breath (`area_effect_cloud`) or incoming Ghast `fireball` dodge/deflect!
@@ -272,6 +276,27 @@ mod tests {
                 .iter()
                 .any(|c| c == "mouse right down")
         );
+    }
+
+    #[test]
+    fn drowning_escape_releases_space_when_surfaced() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.state.health = 20.0;
+        bb.snap.state.food = 20;
+        bb.snap.state.air = 60;
+        assert_eq!(
+            evaluate_reflexes(&mock, &mut bb).expect("reflex ok"),
+            ReflexOutcome::Handled("drowning_escape")
+        );
+        assert!(bb.drowning_swimming);
+        bb.snap.state.air = 280;
+        assert_eq!(
+            evaluate_reflexes(&mock, &mut bb).expect("reflex ok"),
+            ReflexOutcome::Clear
+        );
+        assert!(!bb.drowning_swimming);
+        assert!(mock.recorded_commands().iter().any(|c| c == "key space up"));
     }
 
     #[test]

@@ -124,6 +124,20 @@ pub fn recipe_grid(name: &str) -> Option<RecipeGrid> {
                 (108, &["gold_ingot"]),
             ],
         ),
+        "gold_ingot_from_nuggets" => (
+            true,
+            vec![
+                (100, &["gold_nugget"]),
+                (101, &["gold_nugget"]),
+                (102, &["gold_nugget"]),
+                (103, &["gold_nugget"]),
+                (104, &["gold_nugget"]),
+                (105, &["gold_nugget"]),
+                (106, &["gold_nugget"]),
+                (107, &["gold_nugget"]),
+                (108, &["gold_nugget"]),
+            ],
+        ),
         "bucket" => (
             true,
             vec![
