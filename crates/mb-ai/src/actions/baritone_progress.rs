@@ -229,7 +229,10 @@ impl BaritoneClient {
                         );
                     }
                 }
-                let _ = ctl.run_raw(&["move", "back", "0.8"]);
+                // Hold shift (sneak) while stepping back so Unstick can never walk backwards off a cliff.
+                let _ = ctl.run_raw(&["key", "shift", "down"]);
+                let _ = ctl.run_raw(&["move", "back", "0.5"]);
+                let _ = ctl.run_raw(&["key", "shift", "up"]);
                 let _ = self.resume(ctl);
             }
             if ws.stall_polls >= 24 {

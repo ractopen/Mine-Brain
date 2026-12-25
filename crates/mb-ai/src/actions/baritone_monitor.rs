@@ -175,28 +175,49 @@ impl BaritoneClient {
             }
 
             if st.health <= min_hp {
-                let _ = self.stop(ctl);
-                // Place an emergency barrier if a hostile mob is right next to us so we don't die frozen.
-                if let Some((_, mob, _, mpos)) =
-                    find_nearby_hostile(ctl, st.pos.1, 6.0, &std::collections::HashMap::new())
-                    && let Ok((slots, _, _)) = ctl.inventory()
-                {
-                    let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
+                let nearby_threat =
+                    find_nearby_hostile(ctl, st.pos.1, 12.0, &std::collections::HashMap::new());
+                if took_damage || nearby_threat.is_some() {
+                    let _ = self.stop(ctl);
+                    // Place an emergency barrier if a hostile mob is right next to us so we don't die frozen.
+                    if let Some((_, mob, _, mpos)) =
+                        find_nearby_hostile(ctl, st.pos.1, 6.0, &std::collections::HashMap::new())
+                        && let Ok((slots, _, _)) = ctl.inventory()
+                    {
+                        let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
+                        record_event(
+                            ctl,
+                            "safety_barrier",
+                            format!("Emergency block-off vs '{mob}' (placed={placed})"),
+                        );
+                    }
                     record_event(
                         ctl,
-                        "safety_barrier",
-                        format!("Emergency block-off vs '{mob}' (placed={placed})"),
+                        "safety_stop",
+                        format!("HP {:.1} <= {:.1}", st.health, min_hp),
                     );
+                    return Err(CtlError(format!(
+                        "Stopped Baritone for safety: HP {:.1} <= {:.1}",
+                        st.health, min_hp
+                    )));
                 }
-                record_event(
-                    ctl,
-                    "safety_stop",
-                    format!("HP {:.1} <= {:.1}", st.health, min_hp),
-                );
-                return Err(CtlError(format!(
-                    "Stopped Baritone for safety: HP {:.1} <= {:.1}",
-                    st.health, min_hp
-                )));
+                if st.food >= 18 {
+                    // Safe & natural regen is active: pause briefly to heal above min_hp instead of failing.
+                    let _ = self.pause(ctl);
+                    for _ in 0..10 {
+                        crate::tick::wait(Duration::from_secs(2));
+                        if ctl.state().map(|s| s.health > min_hp).unwrap_or(false) {
+                            break;
+                        }
+                    }
+                    let _ = self.resume(ctl);
+                } else if !ws.sprint_conserved {
+                    // Low HP with food < 18 and no threat: cannot regen naturally, so keep moving carefully
+                    // (no sprinting, strict 2-block max fall) instead of deadlocking forever in safety_stop!
+                    ws.sprint_conserved = true;
+                    let _ = self.exec(ctl, "set allowSprint false");
+                    let _ = self.exec(ctl, "set maxFallHeightNoWater 2");
+                }
             }
 
             self.check_progress(ctl, &st, &mut ws)?;

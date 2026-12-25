@@ -80,6 +80,9 @@ In `incidents` mode:
 15. **Bare-hand ravine/stone-cliff avoidance (`00_get_wood`):**
     - Without a pickaxe, setting `allowBreak true` for `soft_only` logs lets `baritone-rs` path through stone walls bare-handed (7.5s > 5s `TimedOut`).
     - Rule: `00_get_wood.json` surfaces to `y >= 63` first if the bot fell into a ravine/cave, and `configure_survival()` adds `stone,cobblestone,deepslate,andesite,diorite,granite,tuff` to `blocksToAvoidBreaking` (plus `blockBreakAdditionalPenalty = 8.0`) whenever `!has_any_pickaxe(ctl)`.
+16. **Cliff-safe `[Unstick]` & no low-HP `safety_stop` deadlock:**
+    - `[Unstick]` holds `shift` (sneak) during `move back 0.5` so it can never walk backwards off a cliff (prevented an 11-HP cliff fall).
+    - `safety_stop` (`HP <= min_hp`) only aborts when taking active damage or a hostile mob is within 12 blocks. When safe at low HP with `food >= 18`, it pauses to regen; when safe at low HP with `food < 18` and no food, it disables sprinting (`maxFallHeightNoWater=2`) and keeps progressing instead of deadlocking forever at `0.2 HP`.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 
