@@ -3,7 +3,7 @@
 use super::horizon_native::{SafetyClock, ToolCache, is_air_like};
 use super::horizon_path::native_navigate_to;
 pub use super::horizon_portal_build::native_build_and_enter_nether_portal;
-use super::horizon_portal_build::{count_one, select_item};
+use super::horizon_portal_build::{count_one, reclaim_nearby_water, select_item};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::types::BlockPos;
 use std::collections::HashSet;
@@ -12,7 +12,11 @@ use std::time::{Duration, Instant};
 /// Scan a single `31x25x31` raw `blocks` box (<= 24,025 blocks in 1 RPC) for exact `[level=0]`
 /// fluid source blocks so `find-block`'s top-16 truncation never hides upstream sources behind
 /// flowing `level=1..7` water/lava.
-fn find_fluid_sources(ctl: &dyn CtlClient, center: BlockPos, fluid: &str) -> Vec<BlockPos> {
+pub(super) fn find_fluid_sources(
+    ctl: &dyn CtlClient,
+    center: BlockPos,
+    fluid: &str,
+) -> Vec<BlockPos> {
     let want = format!("minecraft:{fluid}[level=0]");
     let scan = |c: BlockPos, rx: i32, ry: i32| -> Vec<BlockPos> {
         let args = [
@@ -121,10 +125,12 @@ fn mine_nearby_obsidian(
     target_count: i32,
     min_hp: f64,
 ) -> CtlResult<(bool, i32)> {
+    // Re-scoop our poured water source first so water stops pushing/slowing us while mining.
+    reclaim_nearby_water(ctl);
     let st = ctl.state()?;
     let min_b = BlockPos {
         x: st.block_pos.x - 5,
-        y: st.block_pos.y - 2,
+        y: st.block_pos.y - 3,
         z: st.block_pos.z - 5,
     };
     let max_b = BlockPos {
@@ -133,9 +139,16 @@ fn mine_nearby_obsidian(
         z: st.block_pos.z + 5,
     };
     let world = ctl.blocks_box(min_b, max_b)?;
+    // Check underneath (y-1) for lava so drops never burn and we only mine dry, safe obsidian.
     let mut obs: Vec<(f64, BlockPos)> = world
         .iter()
-        .filter(|(_, b)| b.as_str() == "obsidian")
+        .filter(|(p, b)| {
+            b.as_str() == "obsidian"
+                && !world
+                    .get(&BlockPos { y: p.y - 1, ..**p })
+                    .map(|u| u.contains("lava"))
+                    .unwrap_or(false)
+        })
         .map(|(p, _)| (st.block_pos.dist2(*p), *p))
         .collect();
     if obs.is_empty() {
@@ -153,11 +166,15 @@ fn mine_nearby_obsidian(
         }
         safety.tick(ctl, min_hp, false)?;
         let cur = ctl.state()?.block_pos;
-        if cur.dist2(pos) > 16.0 && ctl.goto(pos, 2.0, false, 5).is_err() {
+        if cur.dist2(pos) > 12.0 && ctl.goto(pos, 1.8, false, 5).is_err() {
             continue;
         }
         let _ = ctl.select("diamond_pickaxe");
-        if ctl.break_block(pos).is_ok() {
+        let (xs, ys, zs) = (pos.x.to_string(), pos.y.to_string(), pos.z.to_string());
+        if ctl
+            .run_raw(&["break", &xs, &ys, &zs, "--timeout", "18"])
+            .is_ok()
+        {
             mined += 1;
             let _ = ctl.collect(6);
         }
@@ -304,18 +321,11 @@ pub fn native_gather_obsidian(
             if count_one(ctl, "water_bucket") >= 1 {
                 let _ = ctl.run_raw(&["mouse", "right", "click"]);
             }
-            std::thread::sleep(Duration::from_millis(750));
+            std::thread::sleep(Duration::from_millis(900));
         }
+        // Re-scoop water BEFORE mining obsidian so water stops pushing us & we mine dry at full speed.
+        reclaim_nearby_water(ctl);
         let (met3, mined3) = mine_nearby_obsidian(ctl, target_count, min_hp)?;
-        // Reclaim water bucket after casting/mining so we keep water_bucket for the Nether/End.
-        if count_one(ctl, "bucket") >= 1 && select_item(ctl, "bucket")? {
-            let _ = ctl.look_at(
-                stand.x as f64 + 0.5,
-                stand.y as f64 + 0.5,
-                stand.z as f64 + 0.5,
-            );
-            let _ = ctl.use_item();
-        }
         if met3 {
             return Ok(true);
         }

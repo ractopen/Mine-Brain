@@ -36,6 +36,29 @@ pub(super) fn select_item(ctl: &dyn CtlClient, item: &str) -> CtlResult<bool> {
     Ok(false)
 }
 
+pub(super) fn reclaim_nearby_water(ctl: &dyn CtlClient) {
+    if count_one(ctl, "bucket") < 1 {
+        return;
+    }
+    let Ok(cur) = ctl.state().map(|s| s.block_pos) else {
+        return;
+    };
+    let sources = super::horizon_portal::find_fluid_sources(ctl, cur, "water");
+    let Some(&w) = sources.iter().find(|&&p| cur.dist2(p) <= 36.0) else {
+        return;
+    };
+    let _ = ctl.goto(w, 2.2, false, 6);
+    if select_item(ctl, "bucket").unwrap_or(false) {
+        let _ = ctl.look_at(w.x as f64 + 0.5, w.y as f64 + 0.5, w.z as f64 + 0.5);
+        let _ = ctl.use_item();
+        std::thread::sleep(Duration::from_millis(180));
+        if count_one(ctl, "water_bucket") < 1 {
+            let _ = ctl.run_raw(&["mouse", "right", "click"]);
+        }
+        std::thread::sleep(Duration::from_millis(700));
+    }
+}
+
 fn wait_for_nether(ctl: &dyn CtlClient, secs: u64) -> bool {
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(secs) {
