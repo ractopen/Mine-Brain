@@ -66,6 +66,7 @@ pub fn reclaim_preplaced_station(
 }
 
 pub fn pickup_station(ctl: &dyn HorizonClient, bb: &mut Blackboard, pos: BlockPos, station: &str) {
+    let before = bb.count(station);
     if let Some(tool) = best_tool_for_block(station, &bb.snap.slots) {
         let _ = select_or_swap(ctl, bb, &tool);
     }
@@ -75,7 +76,40 @@ pub fn pickup_station(ctl: &dyn HorizonClient, bb: &mut Blackboard, pos: BlockPo
         if dry {
             let _ = ctl.goto(pos, 0.45, false, 4);
         }
+        let _ = bb.refresh(ctl);
+        if bb.count(station) <= before {
+            // Dropped station bounced slightly away — collect item entities within 6m!
+            let _ = ctl.collect(6);
+            let _ = bb.refresh(ctl);
+        }
     }
+}
+
+/// Pick up any dropped `station` item entity lying on the ground within 10 blocks!
+fn collect_dropped_station(ctl: &dyn HorizonClient, bb: &mut Blackboard, station: &str) -> bool {
+    let target = bb
+        .snap
+        .entities
+        .iter()
+        .find(|e| e.kind == "item" && e.distance <= 10.0 && e.mob_type.contains(station))
+        .map(|e| BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2));
+    if let Some(p) = target {
+        let _ = ctl.goto(p, 0.5, false, 5);
+        let _ = bb.refresh(ctl);
+        return bb.count(station) >= 1;
+    }
+    // Horizon item entities may have `type == "item"` and item name not in mob_type; sweep nearby items once.
+    if bb
+        .snap
+        .entities
+        .iter()
+        .any(|e| e.kind == "item" && e.distance <= 8.0)
+    {
+        let _ = ctl.collect(8);
+        let _ = bb.refresh(ctl);
+        return bb.count(station) >= 1;
+    }
+    false
 }
 
 /// Ensure a dry `crafting_table` or `furnace` is within reach; returns `(pos, placed_new)`.
@@ -97,8 +131,11 @@ pub fn ensure_station(
             return Ok((pos, false));
         }
     }
-    if bb.count(station) < 1 {
+    if bb.count(station) < 1 && !collect_dropped_station(ctl, bb, station) {
         if station == "crafting_table" {
+            if bb.wood_plank_equivalents() < 4 {
+                let _ = crate::action::mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 2, 60);
+            }
             let _ = craft_recipe(ctl, bb, "crafting_table");
         } else if station == "furnace" {
             let _ = craft_recipe(ctl, bb, "furnace");
@@ -175,6 +212,24 @@ pub fn craft_recipe(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) ->
             craft_2x2_raw(ctl, bb, "planks")?;
         }
         craft_2x2_raw(ctl, bb, "sticks")?;
+    }
+    // Pre-check exact ingredient totals BEFORE opening any GUI so we never flash-spam partial grids!
+    let mut needed: Vec<(&[&str], i32)> = Vec::new();
+    for &(_, acc) in &grid {
+        if let Some(entry) = needed.iter_mut().find(|(a, _)| *a == acc) {
+            entry.1 += 1;
+        } else {
+            needed.push((acc, 1));
+        }
+    }
+    for (acc, cnt) in needed {
+        if bb.count_any(acc) < cnt {
+            return Err(CtlError(format!(
+                "Need {cnt}x {:?} for {name} (have {})",
+                acc.first(),
+                bb.count_any(acc)
+            )));
+        }
     }
     if !is_3x3 {
         return craft_2x2_raw(ctl, bb, name);
