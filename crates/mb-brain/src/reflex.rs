@@ -37,14 +37,10 @@ const RANGED_HOSTILES: &[&str] = &[
     "skeleton", "stray", "bogged", "pillager", "witch", "blaze", "ghast",
 ];
 
-/// Result of running the priority reflex layer for one tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReflexOutcome {
-    /// No urgent hazard — goal / active action may continue.
     Clear,
-    /// Reflex acted this tick (active goal action should yield or cancel).
     Handled(&'static str),
-    /// Request the engine to start an interruptible auto-eat action for `food`.
     RequestEat(String),
 }
 
@@ -183,6 +179,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
     // 6. Shielded Creeper, ranged shooter (16m / 20m on hit), and close hostile reflex (no 4.5-7.5m dead zone!).
     let shielded = bb.has_shield_equipped();
     let took_damage = bb.damage_taken.take().is_some() || st.health + 0.25 < bb.last_hp;
+    let eye = (st.pos.0, st.pos.1 + 1.5, st.pos.2);
     if let Some(mob) = bb
         .snap
         .entities
@@ -199,9 +196,15 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 7.5
             };
             let max_dy = if is_ranged { 8.0 } else { 4.0 };
+            let visible = e.distance <= 5.0
+                || took_damage
+                || bb
+                    .world
+                    .has_line_of_sight(eye, (e.pos.0, e.pos.1 + 1.4, e.pos.2));
             HOSTILES.contains(&e.mob_type.as_str())
                 && e.distance <= max_d
                 && (e.pos.1 - st.pos.1).abs() <= max_dy
+                && visible
         })
         .min_by(|a, b| a.distance.total_cmp(&b.distance))
     {

@@ -75,8 +75,8 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
         && (bb.has_shield_equipped() || bb.count("shield") > 0);
     if !has_iron_plus && bb.count("iron_ingot") < 3 && !has_util {
         let has_stone_kit = best_pick >= 2
-            && bb.count("stone_axe") + bb.count("iron_axe") + bb.count("diamond_axe") > 0
-            && bb.count("stone_shovel") + bb.count("iron_shovel") + bb.count("diamond_shovel") > 0
+            && bb.count_any(&["stone_axe", "iron_axe", "diamond_axe"]) > 0
+            && bb.count_any(&["stone_shovel", "iron_shovel", "diamond_shovel"]) > 0
             && bb.count("furnace") > 0;
         if !has_stone_kit {
             return Stage::StoneAndLoot;
@@ -184,43 +184,39 @@ pub fn step_early_stage(
                     if let Some(weapon) = bb.best_weapon() {
                         let _ = select_or_swap(ctl, bb, &weapon);
                     }
-                    let mut hit = false;
-                    for m in ["sheep", "cow", "pig", "chicken"] {
-                        if ctl.hunt(m, 32).is_ok() {
+                    if ["sheep", "cow", "pig", "chicken"].iter().any(|m| {
+                        ctl.hunt(m, 32).is_ok() && {
                             let _ = ctl.collect(10);
-                            hit = true;
-                            break;
+                            true
                         }
+                    }) {
+                        continue;
                     }
-                    if !hit {
-                        let cur = bb.snap.state.block_pos;
-                        if bb.cheat_locate {
-                            let mut summoned = 0u8;
-                            for (sx, sz) in [(2, 0), (-2, 0), (0, 2), (0, -2), (3, 0), (-3, 0)] {
-                                if summoned >= 3 {
-                                    break;
-                                }
-                                if let Some(sp) =
-                                    (0..=4).map(|dy| cur.offset(sx, dy, sz)).find(|&p| {
-                                        is_air_like(bb.world.name_at(p))
-                                            && is_air_like(bb.world.name_at(p.offset(0, 1, 0)))
-                                            && !is_air_like(bb.world.name_at(p.offset(0, -1, 0)))
-                                    })
-                                {
-                                    let _ = ctl.command(&format!(
-                                        "summon minecraft:sheep {} {} {}",
-                                        sp.x, sp.y, sp.z
-                                    ));
-                                    summoned += 1;
-                                }
+                    let cur = bb.snap.state.block_pos;
+                    if bb.cheat_locate {
+                        let mut summoned = 0u8;
+                        for (sx, sz) in [(2, 0), (-2, 0), (0, 2), (0, -2), (3, 0), (-3, 0)] {
+                            if summoned >= 3 {
+                                break;
                             }
-                            if summoned > 0 {
-                                continue;
+                            if let Some(sp) = (0..=4).map(|dy| cur.offset(sx, dy, sz)).find(|&p| {
+                                is_air_like(bb.world.name_at(p))
+                                    && is_air_like(bb.world.name_at(p.offset(0, 1, 0)))
+                                    && !is_air_like(bb.world.name_at(p.offset(0, -1, 0)))
+                            }) {
+                                let _ = ctl.command(&format!(
+                                    "summon minecraft:sheep {} {} {}",
+                                    sp.x, sp.y, sp.z
+                                ));
+                                summoned += 1;
                             }
                         }
-                        let (dx, dz) = [(18, 0), (0, 18), (-18, 0), (0, -18)][attempt % 4];
-                        let _ = ctl.goto(cur.offset(dx, 0, dz), 3.0, true, 6);
+                        if summoned > 0 {
+                            continue;
+                        }
                     }
+                    let (dx, dz) = [(18, 0), (0, 18), (-18, 0), (0, -18)][attempt % 4];
+                    let _ = ctl.goto(cur.offset(dx, 0, dz), 3.0, true, 6);
                 }
             }
             if bb.count_any(&["coal", "charcoal"]) < 12 {

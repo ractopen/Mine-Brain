@@ -181,6 +181,25 @@ impl WorldCache {
         })
     }
 
+    /// Coarse DDA/raycheck against cached blocks so underground/walled-off mobs don't trigger false flees.
+    pub fn has_line_of_sight(&self, a: (f64, f64, f64), b: (f64, f64, f64)) -> bool {
+        let dist = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2) + (b.2 - a.2).powi(2)).sqrt();
+        let steps = (dist * 1.5).ceil().clamp(2.0, 28.0) as i32;
+        for i in 1..steps {
+            let t = (i as f64) / (steps as f64);
+            let p = BlockPos::from_f64(
+                a.0 + (b.0 - a.0) * t,
+                a.1 + (b.1 - a.1) * t,
+                a.2 + (b.2 - a.2) * t,
+            );
+            let name = self.name_at(p);
+            if !is_air_like(name) && !is_passable(name) && !name.ends_with("_leaves") {
+                return false;
+            }
+        }
+        true
+    }
+
     /// True if breaking `pos` will NOT expose adjacent lava/water or hit bedrock/portal frames.
     pub fn is_safe_break(&self, pos: BlockPos) -> bool {
         if let Some(raw) = self.raw_at(pos) {
