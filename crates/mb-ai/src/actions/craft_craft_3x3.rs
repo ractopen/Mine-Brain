@@ -285,6 +285,17 @@ pub fn smelt_items(ctl: &dyn CtlClient, input_item: &str, wait_s: u64) -> CtlRes
     let Some(in_slot) = find_slot_matching(ctl, &[input_item], 1)? else {
         return Err(CtlError(format!("No {input_item} in inventory to smelt")));
     };
+    let in_count = ctl
+        .inventory()
+        .ok()
+        .and_then(|(slots, _, _)| {
+            slots
+                .into_iter()
+                .find(|s| s.slot == in_slot)
+                .map(|s| s.count)
+        })
+        .unwrap_or(1)
+        .max(1) as u64;
     let Some(fuel_slot) = find_slot_matching(ctl, FUELS, 1)? else {
         return Err(CtlError(
             "No coal/charcoal/planks in inventory for furnace fuel".into(),
@@ -301,7 +312,8 @@ pub fn smelt_items(ctl: &dyn CtlClient, input_item: &str, wait_s: u64) -> CtlRes
     let _ = ctl.close_screen();
 
     if wait_s > 0 {
-        opportunistic_work_near_furnace(ctl, fpos, wait_s);
+        let eff_wait = (in_count * 10 + 4).min(wait_s.max(270));
+        opportunistic_work_near_furnace(ctl, fpos, eff_wait);
         let _ = ctl.goto(fpos, 2.5, false, 8);
         ctl.interact(fpos)?;
         wait_for_screen_open(ctl)?;

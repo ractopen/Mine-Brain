@@ -231,12 +231,10 @@ pub fn native_surface_to_sky(
             stuck_turns += 1;
             cur = after;
             if stuck_turns >= 4 {
-                // If already above min_y (e.g. under a tree overhang), walk horizontally out to open sky.
-                if cur.y >= min_y {
-                    native_explore_step(ctl, stuck_turns as usize);
-                    cur = ctl.state()?.block_pos;
-                }
-                if stuck_turns >= 8 {
+                // Dodge horizontally around overhead water pockets or dense tree canopies.
+                native_explore_step(ctl, stuck_turns as usize);
+                cur = ctl.state()?.block_pos;
+                if stuck_turns >= 10 {
                     return Ok(cur.y >= min_y && is_open_sky(ctl, cur));
                 }
             }
