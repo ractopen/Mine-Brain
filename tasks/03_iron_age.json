@@ -22,13 +22,13 @@
       "if": {
         "all": [
           { "item_sum_lt": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
-          { "item_sum_lt": { "items": ["raw_iron", "iron_ingot"], "count": 8 } }
+          { "item_sum_lt": { "items": ["raw_iron", "iron_ingot"], "count": 11 } }
         ]
       },
       "then": [
         {
           "action": "bmine",
-          "target_count": 8,
+          "target_count": 11,
           "count_items": ["raw_iron", "iron_ingot"],
           "blocks": ["iron_ore", "deepslate_iron_ore"],
           "timeout_s": 240

@@ -6,6 +6,8 @@
   "skip_if": {
     "any": [
       { "item_sum_gte": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+      { "item_sum_gte": { "items": ["iron_ingot"], "count": 3 } },
+      { "item_sum_gte": { "items": ["bucket", "water_bucket", "flint_and_steel", "diamond"], "count": 1 } },
       {
         "all": [
           { "item_sum_gte": { "items": ["stone_pickaxe"], "count": 1 } },
