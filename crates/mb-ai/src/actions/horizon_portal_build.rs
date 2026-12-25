@@ -154,12 +154,12 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
             }
         }
     }
-    let stand_for = |pos: BlockPos| bp(pos.x.clamp(ox + 1, ox + 2), oy, oz - 2);
+    let stand_for = |pos: BlockPos| bp(pos.x.clamp(ox + 1, ox + 2), oy, oz - 1);
     let place_front = |pos: BlockPos, item: &str| -> bool {
-        let _ = ctl.goto(stand_for(pos), 0.5, false, 4);
+        let _ = ctl.goto(stand_for(pos), 0.4, false, 4);
         place_verified(ctl, pos, item)
     };
-    // 10-obsidian corner-scaffolded 4x5 frame (bottom-up, facing front plane z=oz).
+    // 10-obsidian corner-scaffolded 4x5 frame (bottom-up, 2 passes so 9/10 always completes to 10/10).
     let _ = place_front(bp(ox, oy, oz), "cobblestone");
     let _ = place_front(bp(ox + 3, oy, oz), "cobblestone");
     let frame = [
@@ -171,23 +171,47 @@ pub fn native_build_and_enter_nether_portal(ctl: &dyn CtlClient, min_hp: f64) ->
         bp(ox + 3, oy + 1, oz),
         bp(ox + 3, oy + 2, oz),
         bp(ox + 3, oy + 3, oz),
+        bp(ox + 1, oy + 4, oz),
+        bp(ox + 2, oy + 4, oz),
     ];
-    let mut placed = 0usize;
-    for pos in frame {
-        if place_front(pos, "obsidian") {
-            placed += 1;
+    for _pass in 0..2 {
+        let _ = place_front(bp(ox, oy, oz), "cobblestone");
+        let _ = place_front(bp(ox + 3, oy, oz), "cobblestone");
+        for &pos in &frame[..8] {
+            let _ = place_front(pos, "obsidian");
+        }
+        let _ = place_front(bp(ox, oy + 4, oz), "cobblestone");
+        let _ = place_front(bp(ox + 3, oy + 4, oz), "cobblestone");
+        for &pos in &frame[8..] {
+            let _ = place_front(pos, "obsidian");
+        }
+        if frame
+            .iter()
+            .all(|&p| ctl.block(p).ok().as_deref() == Some("obsidian"))
+        {
+            break;
         }
     }
-    let _ = place_front(bp(ox, oy + 4, oz), "cobblestone");
-    for pos in [bp(ox + 1, oy + 4, oz), bp(ox + 2, oy + 4, oz)] {
-        if place_front(pos, "obsidian") {
-            placed += 1;
-        }
-    }
+    let placed = frame
+        .iter()
+        .filter(|&&p| ctl.block(p).ok().as_deref() == Some("obsidian"))
+        .count();
     if placed < 10 {
         return Err(CtlError(format!(
             "Portal frame incomplete ({placed}/10 obsidian verified at ({ox},{oy},{oz}))"
         )));
+    }
+    // Ensure 2x3 portal interior is completely clear before igniting.
+    for x in (ox + 1)..=(ox + 2) {
+        for y in (oy + 1)..=(oy + 3) {
+            let p = bp(x, y, oz);
+            if let Ok(blk) = ctl.block(p)
+                && !is_air_like(&blk)
+                && blk != "nether_portal"
+            {
+                let _ = tools.break_block_fast(ctl, p, &blk);
+            }
+        }
     }
     let ignite_base = bp(ox + 1, oy, oz);
     let _ = ctl.goto(stand_for(ignite_base), 0.5, false, 4);

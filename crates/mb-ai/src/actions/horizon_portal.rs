@@ -141,11 +141,12 @@ fn mine_nearby_obsidian(
         z: st.block_pos.z + 5,
     };
     let world = ctl.blocks_box(min_b, max_b)?;
-    // Check underneath (y-1) for lava so drops never burn and we only mine dry, safe obsidian.
+    // Check underneath (y-1) for lava and prefer floor-level obsidian (never re-mine our own vertical portal frame).
     let mut obs: Vec<(f64, BlockPos)> = world
         .iter()
         .filter(|(p, b)| {
             b.as_str() == "obsidian"
+                && p.y <= st.block_pos.y
                 && !world
                     .get(&BlockPos { y: p.y - 1, ..**p })
                     .map(|u| u.contains("lava"))
