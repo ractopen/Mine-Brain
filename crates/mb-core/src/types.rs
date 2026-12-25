@@ -55,6 +55,8 @@ pub struct PlayerState {
     pub screen: String,
     pub held: Option<String>,
     pub busy: Option<String>,
+    /// True when the player is actively breaking a block (`state.mining != null`).
+    pub mining: bool,
     pub time_of_day: i64,
 }
 

@@ -99,16 +99,21 @@
       ]
     },
     {
+      "if": { "item_sum_lt": { "items": ["furnace"], "count": 1 } },
+      "then": [{ "action": "craft", "recipe": "furnace", "repeat": 1 }]
+    },
+    {
       "if": { "item_sum_lt": { "items": ["stone_sword", "iron_sword", "diamond_sword"], "count": 1 } },
       "then": [{ "action": "craft", "recipe": "stone_sword", "repeat": 1 }]
     },
     {
-      "if": { "item_sum_lt": { "items": ["stone_shovel", "iron_shovel", "diamond_shovel"], "count": 1 } },
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["stone_shovel", "iron_shovel", "diamond_shovel"], "count": 1 } },
+          { "item_sum_gte": { "items": ["stick"], "count": 2 } }
+        ]
+      },
       "then": [{ "action": "craft", "recipe": "stone_shovel", "repeat": 1 }]
-    },
-    {
-      "if": { "item_sum_lt": { "items": ["furnace"], "count": 1 } },
-      "then": [{ "action": "craft", "recipe": "furnace", "repeat": 1 }]
     },
     {
       "if": {

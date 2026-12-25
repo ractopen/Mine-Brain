@@ -27,6 +27,7 @@ pub fn base_state(dim: &str) -> PlayerState {
         screen: "playing".into(),
         held: None,
         busy: None,
+        mining: false,
         time_of_day: 6000,
     }
 }

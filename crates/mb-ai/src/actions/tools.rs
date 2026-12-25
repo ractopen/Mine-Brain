@@ -264,11 +264,36 @@ pub fn format_eta(seconds: u64) -> String {
 
 /// Select the right hotbar tool for the currently looked-at block (`shovel`/`axe`/`pickaxe`),
 /// falling back to `fallback_kind` when `looking_at` is empty or hand-breakable.
+/// Preserves throwaway building blocks when Baritone is not actively mining (so pillaring/bridging works).
 pub fn select_tool_for_looking(
     ctl: &dyn crate::ctl::CtlClient,
     slots: &[InventorySlot],
     fallback_kind: Option<&str>,
 ) {
+    let Ok(st) = ctl.state() else {
+        return;
+    };
+    let held_is_building_block = st.held.as_deref().is_some_and(|h| {
+        matches!(
+            h,
+            "cobblestone"
+                | "cobbled_deepslate"
+                | "dirt"
+                | "netherrack"
+                | "stone"
+                | "sandstone"
+                | "andesite"
+                | "diorite"
+                | "granite"
+                | "tuff"
+                | "oak_planks"
+                | "birch_planks"
+                | "spruce_planks"
+        )
+    });
+    if held_is_building_block && !st.mining {
+        return;
+    }
     let target_kind = ctl
         .looking_at()
         .ok()
@@ -282,9 +307,7 @@ pub fn select_tool_for_looking(
     let Some(best) = pick_best_tool_in_hotbar(slots, kind) else {
         return;
     };
-    if let Ok(st) = ctl.state()
-        && st.held.as_deref() != Some(best)
-    {
+    if st.held.as_deref() != Some(best) {
         let _ = ctl.select(best);
     }
 }

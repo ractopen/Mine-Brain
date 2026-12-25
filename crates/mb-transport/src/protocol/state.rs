@@ -48,6 +48,7 @@ pub fn state<C: CtlClient + ?Sized>(c: &C) -> CtlResult<PlayerState> {
             .and_then(|x| x.as_str())
             .map(|s| strip_mc_prefix(s).to_string()),
         busy: v.get("busy").and_then(|x| x.as_str()).map(str::to_string),
+        mining: v.get("mining").is_some_and(|m| !m.is_null()),
         time_of_day: v
             .get("time")
             .and_then(|t| t.get("time_of_day"))

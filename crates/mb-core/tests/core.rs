@@ -21,6 +21,7 @@ impl TelemetrySource for Mock {
             screen: "playing".into(),
             held: None,
             busy: None,
+            mining: false,
             time_of_day: 1000,
         })
     }
