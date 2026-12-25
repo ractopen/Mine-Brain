@@ -269,7 +269,8 @@ pub fn native_mine_ore_targets(
             let _ = ctl.collect(8);
             return Ok(true);
         }
-        if native_mine_nearby_vein(ctl, blocks, count_items, target_count, min_hp)? {
+        let (met, _) = native_mine_nearby_vein(ctl, blocks, count_items, target_count, min_hp)?;
+        if met {
             return Ok(true);
         }
         let cur = ctl.state()?.block_pos;
@@ -294,13 +295,19 @@ pub fn native_mine_ore_targets(
             "[Native] Tunneling via mb-pathfinder to {:?} at ({},{},{})",
             blocks, target.x, target.y, target.z
         );
-        if !native_navigate_to(ctl, target, 2, 28, min_hp)? {
+        let nav_ok = native_navigate_to(ctl, target, 1, 28, min_hp)?;
+        let (met2, mined2) =
+            native_mine_nearby_vein(ctl, blocks, count_items, target_count, min_hp)?;
+        if met2 {
+            return Ok(true);
+        }
+        // Hysteresis / anti-thrashing: if we navigated to `target` and still mined 0 blocks, blacklist it!
+        if !nav_ok || mined2 == 0 {
             bad.insert(target);
-            if bad.len() >= 6 {
+            if bad.len() >= 8 {
                 return Ok(false);
             }
         }
-        let _ = native_mine_nearby_vein(ctl, blocks, count_items, target_count, min_hp)?;
     }
     Ok(count_items_in_inv(ctl, count_items)? >= target_count)
 }

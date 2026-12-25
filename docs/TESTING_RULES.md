@@ -100,6 +100,11 @@ In `incidents` mode:
     - `protocol::state::blocks_box` strips both `minecraft:` prefixes AND `[prop=val]` blockstate suffixes (Horizon's `blocks` returns e.g. `minecraft:oak_log[axis=y]` and `minecraft:leaf_litter[facing=north,segment_amount=1]`), ensuring exact matching for logs, ores, `leaf_litter`, and `grass_block`.
     - `Bmine`, `Surface`, `Descend`, `Bgoto`, `HuntUntil`, and `LocateAndGoto` execute 100% natively using `ToolCache` (0 RPCs when holding the right tool, instant breakage detection from `break`'s `held` reply), `VoxelCache` (`24x24x24` cached `blocks_box`), `SafetyClock` (`1.5s` throttled hazard checks), and `crates/mb-pathfinder` 3D A* (MC 26.3 `leaf_litter`/`wildflowers`/`bush` passable; water/lava hazards).
     - Baritone fallback is opt-in only (`MINEBRAIN_USE_BARITONE=1`).
+22. **Game-AI Architecture Principles (Inventory Pruning, Opportunistic Multitasking, Station Reclaim, Occlusion Peeling & Hysteresis):**
+    - **Dynamic Inventory Pruning:** `00_get_wood.json` checks if `cobblestone >= 3` and crafts `stone_pickaxe` directly instead of wasting planks on a redundant `wooden_pickaxe`.
+    - **Portable Workshop Discipline:** `craft_3x3` and `smelt_items` always reclaim newly placed `crafting_table` and `furnace` stations (unless a hostile mob is within 10m), and `ensure_station` routes via `native_navigate_to` (zero Baritone).
+    - **Opportunistic Smelting:** While a furnace cooks (`>= 14s`), `smelt_items` opportunistically chops nearby wood (if `< 24` plank-equivalents on surface) or mines nearby `coal_ore`/`iron_ore` within 8 blocks before returning to collect ingots and reclaim the furnace.
+    - **Occlusion Peeling & Anti-Thrashing Hysteresis:** `native_mine_nearby_vein` peels 1-2 solid wall blocks occluding line-of-sight to a buried ore block instead of failing silently; `native_mine_ore_targets` navigates to `goal_radius = 1` and blacklists any target where 0 blocks were mined so it never oscillates back and forth.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 

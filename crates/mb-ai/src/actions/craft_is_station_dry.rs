@@ -99,18 +99,9 @@ pub fn ensure_station(ctl: &dyn CtlClient, station: &str) -> CtlResult<(BlockPos
                 {
                     return Ok((pos, false));
                 }
-                // Terrain/ledge blocked straight-line goto: use Baritone pathfinding only if still within budget.
+                // Terrain/ledge blocked straight-line goto: use Horizon-Native 3D A* within budget.
                 if dist <= max_dist {
-                    let b = crate::baritone::BaritoneClient::default();
-                    let _ = b.goto_xyz(ctl, pos);
-                    let wait_res = b.wait_while(ctl, 15, 500, 6.0, |c| {
-                        let st = c.state()?;
-                        Ok(st.block_pos.dist2(pos).sqrt() <= 4.0)
-                    });
-                    let _ = b.stop(ctl);
-                    if wait_res.is_ok() {
-                        return Ok((pos, false));
-                    }
+                    let _ = crate::actions::horizon_path::native_navigate_to(ctl, pos, 2, 12, 6.0);
                     if let Ok(st) = ctl.state()
                         && st.block_pos.dist2(pos).sqrt() <= 4.2
                     {

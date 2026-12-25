@@ -200,8 +200,8 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
     wait_for_screen_open(ctl)?;
     let res = fill_grid(ctl, &recipe, true);
     let _ = ctl.close_screen();
-    if placed_new && wood_plank_equivalents(ctl) < 16 {
-        // NEVER waste time breaking a crafting_table if a hostile mob is within 10m — leave it and fight/move!
+    // Always reclaim a portable crafting_table we placed (unless a hostile mob is within 10m).
+    if placed_new {
         let hostile_near = ctl
             .state()
             .ok()
@@ -225,9 +225,63 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
     ))
 }
 
-/// Load `input_item` into furnace slot `300`, fuel into `301`, wait `wait_s` seconds, and shift-collect output `302`.
+/// Opportunistic multitasking while a furnace smelts: chop nearby logs (if short on wood on surface)
+/// or mine nearby coal/iron veins within 8 blocks, then return to `fpos` before `deadline`.
+fn opportunistic_work_near_furnace(ctl: &dyn CtlClient, fpos: crate::types::BlockPos, wait_s: u64) {
+    let start = std::time::Instant::now();
+    let total = Duration::from_secs(wait_s);
+    if wait_s >= 14 {
+        let rem = total.saturating_sub(start.elapsed()).as_secs();
+        let wood_eq = wood_plank_equivalents(ctl);
+        if rem >= 12 && wood_eq < 24 && crate::actions::horizon_native::is_open_sky(ctl, fpos) {
+            let logs = vec![
+                "oak_log".into(),
+                "birch_log".into(),
+                "spruce_log".into(),
+                "dark_oak_log".into(),
+            ];
+            println!(
+                "[Smelt] Opportunistic multitasking: chopping nearby wood while furnace cooks..."
+            );
+            let _ = crate::actions::horizon_native::native_chop_trees(
+                ctl,
+                6,
+                &logs,
+                &logs,
+                (rem - 6).min(24),
+                8.0,
+            );
+        } else if rem >= 10 {
+            let ore_blocks = vec!["coal_ore".into(), "iron_ore".into()];
+            let count_items = vec!["coal".into(), "raw_iron".into()];
+            let _ = crate::actions::horizon_native::native_mine_nearby_vein(
+                ctl,
+                &ore_blocks,
+                &count_items,
+                99,
+                8.0,
+            );
+        }
+        // Walk back to the furnace before smelting finishes.
+        if ctl
+            .state()
+            .map(|s| s.block_pos.dist2(fpos) > 12.0)
+            .unwrap_or(false)
+            && ctl.goto(fpos, 2.5, false, 10).is_err()
+        {
+            let _ = crate::actions::horizon_path::native_navigate_to(ctl, fpos, 2, 12, 8.0);
+        }
+    }
+    let left = total.saturating_sub(start.elapsed());
+    if !left.is_zero() {
+        std::thread::sleep(left);
+    }
+}
+
+/// Load `input_item` into furnace slot `300`, fuel into `301`, multitask opportunistically while smelting,
+/// collect finished output `302`, and reclaim our portable furnace if we placed it.
 pub fn smelt_items(ctl: &dyn CtlClient, input_item: &str, wait_s: u64) -> CtlResult<String> {
-    let (fpos, _) = ensure_station(ctl, "furnace")?;
+    let (fpos, placed_new) = ensure_station(ctl, "furnace")?;
     let Some(in_slot) = find_slot_matching(ctl, &[input_item], 1)? else {
         return Err(CtlError(format!("No {input_item} in inventory to smelt")));
     };
@@ -247,12 +301,33 @@ pub fn smelt_items(ctl: &dyn CtlClient, input_item: &str, wait_s: u64) -> CtlRes
     let _ = ctl.close_screen();
 
     if wait_s > 0 {
-        std::thread::sleep(Duration::from_secs(wait_s));
+        opportunistic_work_near_furnace(ctl, fpos, wait_s);
+        let _ = ctl.goto(fpos, 2.5, false, 8);
         ctl.interact(fpos)?;
         wait_for_screen_open(ctl)?;
         ctl.click_slot(302, false, true)?;
+        // Also collect any unused coal/input remaining before reclaiming the furnace.
+        let _ = ctl.click_slot(301, false, true);
+        let _ = ctl.click_slot(300, false, true);
         std::thread::sleep(Duration::from_millis(120));
         let _ = ctl.close_screen();
+        if placed_new {
+            let hostile_near = ctl
+                .state()
+                .ok()
+                .and_then(|st| {
+                    crate::baritone::find_nearby_hostile(
+                        ctl,
+                        st.pos.1,
+                        10.0,
+                        &std::collections::HashMap::new(),
+                    )
+                })
+                .is_some();
+            if !hostile_near {
+                pickup_station(ctl, fpos, "furnace");
+            }
+        }
     }
     Ok(format!(
         "Smelted {input_item} in furnace ({},{},{})",

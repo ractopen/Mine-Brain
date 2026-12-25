@@ -213,15 +213,69 @@ pub fn native_dig_down_for_stone(
     Ok(count_items_in_inv(ctl, count_items)? >= target_count)
 }
 
-/// Horizon-Native zero-pause local vein miner: scans an `11x7x11` `blocks_box` for safe target ore blocks,
-/// burst-mines all reachable blocks back-to-back with `ToolCache`, and collects once.
+/// Peel 1-2 solid non-liquid blocks occluding line-of-sight between player eye and `target`.
+fn peel_occluding_blocks(
+    ctl: &dyn CtlClient,
+    world: &mut std::collections::HashMap<BlockPos, String>,
+    tools: &mut ToolCache,
+    cur: BlockPos,
+    target: BlockPos,
+) -> bool {
+    let eye = (cur.x as f64 + 0.5, cur.y as f64 + 1.5, cur.z as f64 + 0.5);
+    let dst = (
+        target.x as f64 + 0.5,
+        target.y as f64 + 0.5,
+        target.z as f64 + 0.5,
+    );
+    let mut peeled = 0u8;
+    let mut visited = Vec::new();
+    for step in 1..=6 {
+        let t = (step as f64) / 7.0;
+        let p = BlockPos {
+            x: (eye.0 + (dst.0 - eye.0) * t).floor() as i32,
+            y: (eye.1 + (dst.1 - eye.1) * t).floor() as i32,
+            z: (eye.2 + (dst.2 - eye.2) * t).floor() as i32,
+        };
+        if p == target
+            || p == cur
+            || p == (BlockPos {
+                y: cur.y + 1,
+                ..cur
+            })
+            || visited.contains(&p)
+        {
+            continue;
+        }
+        visited.push(p);
+        let Some(blk) = world.get(&p).cloned() else {
+            continue;
+        };
+        if is_air_like(&blk) || super::horizon_path::is_passable_non_solid(&blk) {
+            continue;
+        }
+        if !is_safe_voxel_break(world, p) {
+            return false;
+        }
+        if tools.break_block_fast(ctl, p, &blk) {
+            world.remove(&p);
+            peeled += 1;
+            if peeled >= 2 {
+                break;
+            }
+        }
+    }
+    peeled > 0
+}
+
+/// Horizon-Native zero-pause local vein miner with line-of-sight occlusion peeling.
+/// Returns `(target_met, blocks_mined)` so callers can blacklist unreachable targets (hysteresis).
 pub fn native_mine_nearby_vein(
     ctl: &dyn CtlClient,
     target_blocks: &[String],
     count_items: &[String],
     target_count: i32,
     min_hp: f64,
-) -> CtlResult<bool> {
+) -> CtlResult<(bool, i32)> {
     let st = ctl.state()?;
     let min_b = BlockPos {
         x: st.block_pos.x - 5,
@@ -245,7 +299,7 @@ pub fn native_mine_nearby_vein(
         .map(|(p, b)| (st.block_pos.dist2(*p), *p, b.clone()))
         .collect();
     if targets.is_empty() {
-        return Ok(false);
+        return Ok((false, 0));
     }
     targets.sort_by(|a, b| a.0.total_cmp(&b.0));
     println!(
@@ -257,23 +311,35 @@ pub fn native_mine_nearby_vein(
     let mut safety = SafetyClock::new(1500);
     let mut cur_pos = st.block_pos;
     let mut have = count_items_in_inv(ctl, count_items)?;
+    let mut mined = 0i32;
 
     for (_, pos, blk) in targets {
         if have >= target_count {
             break;
         }
         safety.tick(ctl, min_hp, false)?;
-        if cur_pos.dist2(pos) > 16.0 {
-            if ctl.goto(pos, 2.5, false, 6).is_err() {
+        if cur_pos.dist2(pos) > 14.0 {
+            if ctl.goto(pos, 1.8, false, 5).is_err() {
                 continue;
             }
             cur_pos = ctl.state()?.block_pos;
         }
-        if tools.break_block_fast(ctl, pos, &blk) {
+        let mut broke = tools.break_block_fast(ctl, pos, &blk);
+        // Target ore occluded behind 1-2 wall blocks: peel cover and retry immediately.
+        if !broke
+            && cur_pos.dist2(pos) <= 18.0
+            && peel_occluding_blocks(ctl, &mut world, &mut tools, cur_pos, pos)
+        {
+            broke = tools.break_block_fast(ctl, pos, &blk);
+        }
+        if broke {
             world.remove(&pos);
             have += 1;
+            mined += 1;
         }
     }
-    let _ = ctl.collect(8);
-    Ok(count_items_in_inv(ctl, count_items)? >= target_count)
+    if mined > 0 {
+        let _ = ctl.collect(8);
+    }
+    Ok((count_items_in_inv(ctl, count_items)? >= target_count, mined))
 }

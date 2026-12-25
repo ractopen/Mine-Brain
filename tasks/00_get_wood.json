@@ -88,6 +88,10 @@
       },
       "then": [{ "action": "craft", "recipe": "crafting_table", "repeat": 1 }]
     },
-    { "action": "craft", "recipe": "wooden_pickaxe", "repeat": 1 }
+    {
+      "if": { "item_sum_gte": { "items": ["cobblestone", "cobbled_deepslate"], "count": 3 } },
+      "then": [{ "action": "craft", "recipe": "stone_pickaxe", "repeat": 1 }],
+      "else": [{ "action": "craft", "recipe": "wooden_pickaxe", "repeat": 1 }]
+    }
   ]
 }
