@@ -262,9 +262,7 @@ pub fn gather_obsidian(
     Ok(bb.count("obsidian") >= target)
 }
 
-/// Fast, voxel-verified straight 1x1 dig-down to `target_y` (3x less pickaxe durability & 6x faster
-/// than 45-degree staircases). Checks 6 blocks below + all side neighbors for lava/water/caverns;
-/// side-steps safely whenever a hazard or deep drop is detected!
+/// Fast voxel-verified 1x1 dig-down to `target_y` (finds solid pillar past cave roofs/aquifers).
 pub fn safe_dig_down_to(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -273,9 +271,21 @@ pub fn safe_dig_down_to(
 ) -> CtlResult<bool> {
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(30));
-    let mut step_n = 0u32;
-    let mut sidestep = 0usize;
-    let (mut last_y, mut same_y) = (i32::MAX, 0u8);
+    let (mut step_n, mut sidestep, mut last_y, mut same_y) = (0u32, 0usize, i32::MAX, 0u8);
+    let col_ok = |b: &Blackboard, p: BlockPos| -> bool {
+        let no_haz = (1..=4).all(|d| {
+            let s = b.world.name_at(p.offset(0, -d, 0));
+            !is_liquid(s) && !is_hazard(s) && !is_unbreakable(s)
+        }) && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|&(dx, dz)| {
+            (1..=2).all(|d| {
+                let s = b.world.name_at(p.offset(dx, -d, dz));
+                !is_liquid(s) && !is_hazard(s)
+            })
+        });
+        let catch = !is_air_like(b.world.name_at(p.offset(0, -2, 0)))
+            || !is_air_like(b.world.name_at(p.offset(0, -3, 0)));
+        no_haz && catch
+    };
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
         if handle_nav_reflex(ctl, bb)? {
@@ -302,7 +312,7 @@ pub fn safe_dig_down_to(
             let _ = craft_recipe(ctl, bb, "stone_pickaxe");
         }
         if step_n % 4 == 0 {
-            let _ = bb.world.sync_box(ctl, cur, 3, 8);
+            let _ = bb.world.sync_box(ctl, cur, 6, 8);
             if cur.y <= -16
                 && !ctl
                     .find_block("deepslate_diamond_ore", 20)
@@ -314,20 +324,8 @@ pub fn safe_dig_down_to(
         }
         let below = cur.offset(0, -1, 0);
         let bname = bb.world.name_at(below).to_string();
-        let no_hazards = (1..=4).all(|d| {
-            let s = bb.world.name_at(cur.offset(0, -d, 0));
-            !is_liquid(s) && !is_hazard(s) && !is_unbreakable(s)
-        }) && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|&(dx, dz)| {
-            (1..=2).all(|d| {
-                let s = bb.world.name_at(cur.offset(dx, -d, dz));
-                !is_liquid(s) && !is_hazard(s)
-            })
-        });
-        let solid_catch = !is_air_like(bb.world.name_at(cur.offset(0, -2, 0)))
-            || !is_air_like(bb.world.name_at(cur.offset(0, -3, 0)));
         if same_y < 3
-            && no_hazards
-            && solid_catch
+            && col_ok(bb, cur)
             && (is_air_like(&bname) || can_harvest(&bname, &bb.snap.slots))
         {
             if is_air_like(&bname) {
@@ -347,9 +345,24 @@ pub fn safe_dig_down_to(
             trace::nav_event(bb, "nav_stall", "dig_down_ledge", below, 1.0);
             same_y = 0;
         }
-        let (dx, dz) = [(3, 0), (0, 3), (-3, 0), (0, -3)][sidestep % 4];
-        sidestep += 1;
-        let _ = navigate_step_blocking(ctl, bb, cur.offset(dx, -2, dz), 1, 16)?;
+        // Scan cached 10m ring for a real solid column past cave roof; else march +10m out (no 3x3 loop!).
+        let mut dest = None;
+        'ring: for r in [3_i32, 6, 9] {
+            for (dx, dz) in [(r, 0), (0, r), (-r, 0), (0, -r), (r, r), (-r, r)] {
+                let cand = cur.offset(dx, 0, dz);
+                if col_ok(bb, cand) {
+                    dest = Some(cand);
+                    break 'ring;
+                }
+            }
+        }
+        let goal = dest.unwrap_or_else(|| {
+            let (dx, dz) = [(12, 0), (0, 12), (12, 12)][sidestep % 3];
+            sidestep += 1;
+            cur.offset(dx, 0, dz)
+        });
+        let _ = navigate_step_blocking(ctl, bb, goal, 1, 20)?;
+        let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 6, 8);
     }
     Ok(bb.snap.state.block_pos.y <= target_y)
 }
