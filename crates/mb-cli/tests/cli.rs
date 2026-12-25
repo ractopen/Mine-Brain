@@ -49,3 +49,10 @@ fn mcp_requires_a_token() {
     assert_eq!(code(&o), 1);
     assert!(String::from_utf8_lossy(&o.stderr).contains("token"));
 }
+
+#[test]
+fn no_hacks_flag_is_accepted_globally() {
+    let o = run(&["--no-hacks", "deaths"]);
+    assert_eq!(code(&o), 0);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("Recorded deaths:"));
+}

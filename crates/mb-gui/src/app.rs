@@ -20,6 +20,7 @@ pub struct MineBrainApp {
     pub version_idx: usize,
     pub log_path: PathBuf,
     pub incidents_only: bool,
+    pub no_hacks: bool,
     pub current_phase: DragonPhase,
     pub telemetry_lines: Vec<String>,
     pub status_line: String,
@@ -41,6 +42,7 @@ impl MineBrainApp {
             version_idx: 0,
             log_path,
             incidents_only: true,
+            no_hacks: true,
             current_phase: DragonPhase::G0WoodAndStone,
             telemetry_lines,
             status_line: "Idle (ready to launch or inspect logs)".into(),
@@ -70,7 +72,11 @@ impl MineBrainApp {
         let backend = self.active_backend();
         let version = self.active_mc_version();
         let mut cmd = std::process::Command::new("minebrain");
-        cmd.args(["--backend", backend, "--mc-version", version, "dragon-run"]);
+        cmd.args(["--backend", backend, "--mc-version", version]);
+        if self.no_hacks {
+            cmd.arg("--no-hacks");
+        }
+        cmd.arg("dragon-run");
         if self.incidents_only {
             cmd.env("MINEBRAIN_LOG_MODE", "incidents");
         }

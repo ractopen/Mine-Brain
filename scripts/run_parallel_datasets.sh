@@ -9,9 +9,14 @@ HCTL="${HORIZON_CTL:-/home/ryme/Apps/mors-baritone/versions/native-2caa528-17a70
 STATE_DIR="${HOME}/.local/state/horizon-mine/datasets"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 DUAL=0
-if [[ "${1:-}" == "--dual" ]]; then
-  DUAL=1
-fi
+NO_HACKS=1
+for arg in "$@"; do
+  case "$arg" in
+    --dual) DUAL=1 ;;
+    --no-hacks) NO_HACKS=1 ;;
+    --allow-hacks) NO_HACKS=0 ;;
+  esac
+done
 
 # Prefer installed binary in ~/.local/bin (offload heavy release builds to GitHub Actions).
 if [[ -x "${HOME}/.local/bin/minebrain" ]]; then
@@ -132,6 +137,11 @@ if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then
   exit 1
 fi
 echo "[\$(date +%H:%M:%S)] [${tag}] Game ready on ${sock}. Starting incident-only HTN run-chain loop."
+if [[ "${NO_HACKS}" -eq 1 ]]; then
+  echo "[\$(date +%H:%M:%S)] [${tag}] Disabling Mors hack-client modules (.panic)..."
+  "${HCTL}" --socket "${sock}" chat ".panic" >/dev/null 2>&1 || true
+  sleep 0.5
+fi
 cd "${REPO_DIR}"
 for cycle in \$(seq 1 25); do
   if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then

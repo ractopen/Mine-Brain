@@ -52,6 +52,7 @@ pub fn draw_top_bar(app: &mut MineBrainApp, ctx: &egui::Context) {
             }
 
             ui.checkbox(&mut app.incidents_only, "Incidents only");
+            ui.checkbox(&mut app.no_hacks, "No hacks");
 
             if ui.button("Run Dragon").clicked() {
                 app.launch_dragon_run();

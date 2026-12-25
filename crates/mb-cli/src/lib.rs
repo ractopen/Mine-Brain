@@ -9,8 +9,19 @@ mod ctx;
 mod usage;
 
 use ctx::Ctx;
+use mb_ai::ctl::CtlClient;
 use mb_ai::memory::WorldMemory;
 use mb_ai::types::Preset;
+
+/// Remove a boolean flag (e.g. `--no-hacks`) from `args`, returning whether it was present.
+fn take_bool_flag(args: &mut Vec<String>, flag: &str) -> bool {
+    if let Some(i) = args.iter().position(|a| a == flag) {
+        args.remove(i);
+        true
+    } else {
+        false
+    }
+}
 
 /// Remove `--flag value` from `args`, returning the value.
 fn take_flag(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
@@ -72,6 +83,10 @@ pub fn run() -> i32 {
             return 2;
         }
     }
+    let no_hacks = take_bool_flag(&mut args, "--no-hacks")
+        || std::env::var("MINEBRAIN_NO_HACKS")
+            .map(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"))
+            .unwrap_or(false);
     let backend = match take_flag(&mut args, "--backend") {
         Ok(b) => b,
         Err(e) => {
@@ -95,6 +110,10 @@ pub fn run() -> i32 {
             return 1;
         }
     };
+    if no_hacks && !offline_ok {
+        // Turn off all Mors hack-client modules until restart while keeping Baritone (/b) active.
+        let _ = ctl.chat(".panic");
+    }
     let mem_path = WorldMemory::default_path();
     let memory = WorldMemory::load(&mem_path);
     let mut cx = Ctx {
