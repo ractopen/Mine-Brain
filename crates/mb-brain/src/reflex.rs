@@ -95,6 +95,9 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             st.block_pos.x, st.block_pos.y, st.block_pos.z, st.dimension
         );
         let _ = ctl.respawn();
+        if std::env::var("MINEBRAIN_FULLBRIGHT").as_deref() == Ok("1") {
+            let _ = ctl.command("effect give @s minecraft:night_vision infinite 0 true");
+        }
         return Ok(ReflexOutcome::Handled("respawn"));
     }
 

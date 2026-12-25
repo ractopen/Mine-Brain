@@ -91,7 +91,8 @@ impl WorldCache {
         self.sync_box(ctl, center, rx, ry)
     }
 
-    /// Pull one bulk `blocks` box from Horizon and merge into chunk columns.
+    /// Pull one bulk `blocks` box from Horizon and merge into chunk columns, purging any stale
+    /// cached blocks inside `[min..=max]` that are now air (since Horizon omits air from `blocks`).
     pub fn sync_box(
         &mut self,
         ctl: &dyn HorizonClient,
@@ -103,6 +104,23 @@ impl WorldCache {
         let max = BlockPos::new(center.x + rx, (center.y + ry).min(319), center.z + rx);
         let raw = ctl.blocks_box_raw(min, max)?;
         let now = Instant::now();
+        // Clear stale entries inside [min..=max] so broken blocks never stay as phantom solids.
+        let (cx0, cx1) = (min.x.div_euclid(16), max.x.div_euclid(16));
+        let (cz0, cz1) = (min.z.div_euclid(16), max.z.div_euclid(16));
+        for cx in cx0..=cx1 {
+            for cz in cz0..=cz1 {
+                if let Some(ch) = self.chunks.get_mut(&(cx, cz)) {
+                    ch.blocks.retain(|p, _| {
+                        p.x < min.x
+                            || p.x > max.x
+                            || p.y < min.y
+                            || p.y > max.y
+                            || p.z < min.z
+                            || p.z > max.z
+                    });
+                }
+            }
+        }
         for (pos, state) in raw {
             let ck = Self::chunk_key(pos);
             self.touch_chunk(ck);
