@@ -1,0 +1,333 @@
+//! Fixed-pin hotbar manager (`0` weapon, `1` pickaxe, `2` blocks, `7` water_bucket, `8` food),
+//! auto-armor/offhand equip, and sealed 2-deep trash burial pit + lava incinerator.
+
+use crate::blackboard::{Blackboard, PIN_BLOCKS, PIN_FOOD, PIN_PICKAXE, PIN_WATER, PIN_WEAPON};
+use mb_protocol::client::HorizonClient;
+use mb_protocol::types::{BlockPos, CtlResult};
+use mb_world::blocks::is_air_like;
+use mb_world::rules::{best_tool_for_block, pickaxe_tier};
+use std::collections::HashSet;
+
+const PURE_JUNK: &str = "tuff diorite granite andesite calcite deepslate leaf_litter wheat_seeds \
+    rotten_flesh poisonous_potato spider_eye oak_sapling birch_sapling spruce_sapling \
+    dark_oak_sapling acacia_sapling jungle_sapling cherry_sapling wildflowers bush";
+
+fn swap_slots(ctl: &dyn HorizonClient, a: i32, b: i32) -> CtlResult<()> {
+    if a == b {
+        return Ok(());
+    }
+    ctl.open_inventory()?;
+    let _ = ctl.click_slot(a, false, false);
+    let _ = ctl.click_slot(b, false, false);
+    let _ = ctl.click_slot(a, false, false);
+    let _ = ctl.close_screen();
+    Ok(())
+}
+
+/// Select `item` on the hotbar; if in main inventory (`9..=35`), swap into an unpinned hotbar
+/// slot (`3..=6`) so pinned emergency gear (`weapon`, `pickaxe`, `blocks`, `water`, `food`) is
+/// NEVER clobbered!
+pub fn select_or_swap(ctl: &dyn HorizonClient, bb: &Blackboard, item: &str) -> CtlResult<bool> {
+    if bb
+        .snap
+        .slots
+        .iter()
+        .any(|s| (0..=8).contains(&s.slot) && s.item == item && s.count > 0)
+    {
+        let _ = ctl.select(item);
+        return Ok(true);
+    }
+    let Some(hit) = bb
+        .snap
+        .slots
+        .iter()
+        .find(|s| (9..=35).contains(&s.slot) && s.item == item && s.count > 0)
+    else {
+        return Ok(false);
+    };
+    let target_hb = [6, 5, 4, 3]
+        .into_iter()
+        .find(|&hb| !bb.snap.slots.iter().any(|s| s.slot == hb && s.count > 0))
+        .unwrap_or(6);
+    swap_slots(ctl, hit.slot, target_hb)?;
+    let _ = ctl.select(item);
+    Ok(true)
+}
+
+/// Pin emergency gear to fixed hotbar slots and auto-equip best armor + offhand shield.
+pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<usize> {
+    let mut moves = 0usize;
+    let best_pick = bb
+        .snap
+        .slots
+        .iter()
+        .filter(|s| (0..=35).contains(&s.slot) && pickaxe_tier(&s.item) > 0)
+        .max_by_key(|s| pickaxe_tier(&s.item))
+        .map(|s| s.item.clone());
+    let pins: [(i32, Option<String>); 5] = [
+        (PIN_WEAPON, bb.best_weapon()),
+        (PIN_PICKAXE, best_pick),
+        (PIN_BLOCKS, bb.throwaway_block()),
+        (
+            PIN_WATER,
+            (bb.count("water_bucket") > 0).then(|| "water_bucket".to_string()),
+        ),
+        (PIN_FOOD, bb.best_food()),
+    ];
+    for (pin_slot, want_opt) in pins {
+        let Some(want) = want_opt else { continue };
+        let already = bb
+            .snap
+            .slots
+            .iter()
+            .any(|s| s.slot == pin_slot && s.item == want && s.count > 0);
+        if already {
+            continue;
+        }
+        if let Some(src) = bb
+            .snap
+            .slots
+            .iter()
+            .find(|s| (0..=35).contains(&s.slot) && s.item == want && s.count > 0)
+        {
+            if swap_slots(ctl, src.slot, pin_slot).is_ok() {
+                moves += 1;
+                let _ = bb.refresh(ctl);
+            }
+        }
+    }
+    // Equip shield into offhand (slot 504) if missing.
+    if !bb.has_shield_equipped() {
+        if let Some(sh) = bb
+            .snap
+            .slots
+            .iter()
+            .find(|s| (0..=35).contains(&s.slot) && s.item == "shield" && s.count > 0)
+        {
+            if swap_slots(ctl, sh.slot, 504).is_ok() {
+                moves += 1;
+                let _ = bb.refresh(ctl);
+            }
+        }
+    }
+    // Equip best armor pieces (golden_boots prioritized for Piglin peace!).
+    let armor_targets: [(i32, &[&str]); 4] = [
+        (
+            500,
+            &[
+                "netherite_helmet",
+                "diamond_helmet",
+                "iron_helmet",
+                "golden_helmet",
+            ],
+        ),
+        (
+            501,
+            &[
+                "netherite_chestplate",
+                "diamond_chestplate",
+                "iron_chestplate",
+                "golden_chestplate",
+            ],
+        ),
+        (
+            502,
+            &[
+                "netherite_leggings",
+                "diamond_leggings",
+                "iron_leggings",
+                "golden_leggings",
+            ],
+        ),
+        (
+            503,
+            &[
+                "golden_boots",
+                "netherite_boots",
+                "diamond_boots",
+                "iron_boots",
+            ],
+        ),
+    ];
+    for (armor_slot, order) in armor_targets {
+        let worn = bb
+            .snap
+            .armor
+            .iter()
+            .find(|(sid, _)| *sid == armor_slot)
+            .and_then(|(_, it)| it.as_deref());
+        let worn_rank = worn
+            .and_then(|w| order.iter().position(|&x| x == w))
+            .unwrap_or(99);
+        for (rank, &cand) in order.iter().enumerate() {
+            if rank >= worn_rank {
+                break;
+            }
+            if let Some(src) = bb
+                .snap
+                .slots
+                .iter()
+                .find(|s| (0..=35).contains(&s.slot) && s.item == cand && s.count > 0)
+            {
+                if swap_slots(ctl, src.slot, armor_slot).is_ok() {
+                    moves += 1;
+                    let _ = bb.refresh(ctl);
+                }
+                break;
+            }
+        }
+    }
+    Ok(moves)
+}
+
+pub fn choose_trash_slots(bb: &Blackboard) -> Vec<(i32, String)> {
+    let worn: HashSet<&str> = bb
+        .snap
+        .armor
+        .iter()
+        .filter_map(|(_, it)| it.as_deref())
+        .collect();
+    let has_flint_kit = bb.count("flint_and_steel") > 0 || bb.count("flint") >= 2;
+    let has_dia_pick = bb.count("diamond_pickaxe") > 0 || bb.count("netherite_pickaxe") > 0;
+    let has_iron_pick = has_dia_pick || bb.count("iron_pickaxe") > 0;
+    let has_dia_sword = bb.count("diamond_sword") > 0 || bb.count("netherite_sword") > 0;
+    let has_iron_sword = has_dia_sword || bb.count("iron_sword") > 0;
+    let (mut stone_s, mut dirt_s, mut tables, mut furns) = (0usize, 0usize, 0usize, 0usize);
+    let mut out = Vec::new();
+    for s in &bb.snap.slots {
+        if !(0..=35).contains(&s.slot) || s.count <= 0 {
+            continue;
+        }
+        let it = s.item.as_str();
+        let drop_it = match it {
+            _ if PURE_JUNK.split_whitespace().any(|j| j == it) => true,
+            "gravel" => has_flint_kit,
+            "cobblestone" | "cobbled_deepslate" | "netherrack" => {
+                stone_s += 1;
+                stone_s > 2
+            }
+            "dirt" => {
+                dirt_s += 1;
+                dirt_s > 1
+            }
+            "crafting_table" => {
+                tables += 1;
+                tables > 1
+            }
+            "furnace" => {
+                furns += 1;
+                furns > 1
+            }
+            "wooden_pickaxe" => has_iron_pick,
+            "stone_pickaxe" => has_dia_pick,
+            "wooden_sword" | "stone_sword" => has_iron_sword,
+            "iron_sword" => has_dia_sword,
+            "iron_helmet" | "iron_chestplate" | "iron_leggings" | "iron_boots" => worn.contains(it),
+            _ => false,
+        };
+        if drop_it {
+            out.push((s.slot, s.item.clone()));
+        }
+    }
+    out
+}
+
+/// Dig a safe 2-block-deep pit next to player so tossed junk can be capped and NEVER re-picked up.
+fn dig_sealed_pit(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+) -> Option<(BlockPos, BlockPos, String)> {
+    let cap = bb.throwaway_block()?;
+    let cur = bb.snap.state.block_pos;
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let top = cur.offset(dx, -1, dz);
+        let bot = cur.offset(dx, -2, dz);
+        let flr = cur.offset(dx, -3, dz);
+        let (tb, b_b, fb) = (
+            bb.world.name_at(top).to_string(),
+            bb.world.name_at(bot).to_string(),
+            bb.world.name_at(flr).to_string(),
+        );
+        if is_air_like(&tb)
+            || is_air_like(&b_b)
+            || is_air_like(&fb)
+            || !bb.world.is_safe_break(top)
+            || !bb.world.is_safe_break(bot)
+            || matches!(
+                tb.as_str(),
+                "obsidian" | "chest" | "furnace" | "crafting_table"
+            )
+            || matches!(
+                b_b.as_str(),
+                "obsidian" | "chest" | "furnace" | "crafting_table"
+            )
+        {
+            continue;
+        }
+        if let Some(tool) = best_tool_for_block(&tb, &bb.snap.slots) {
+            let _ = select_or_swap(ctl, bb, &tool);
+        }
+        if ctl.break_block(top, 4).is_ok() {
+            bb.world.clear_block(top);
+            if ctl.break_block(bot, 4).is_ok() {
+                bb.world.clear_block(bot);
+                return Some((top, bot, cap));
+            }
+        }
+    }
+    None
+}
+
+/// Prune clutter into: (1) nearby lava, (2) 2-deep cobble-sealed burial pit, or (3) arc-throw + step-back.
+pub fn prune_clutter(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    min_free: usize,
+) -> CtlResult<usize> {
+    if bb.free_slots() >= min_free {
+        return Ok(0);
+    }
+    let trash = choose_trash_slots(bb);
+    if trash.is_empty() {
+        return Ok(0);
+    }
+    if bb.snap.state.screen != "playing" && !bb.snap.state.is_dead() {
+        let _ = ctl.close_screen();
+    }
+    let cur = bb.snap.state.block_pos;
+    let lava_opt = bb.world.find_named(&["lava"], cur, 6.0).into_iter().next();
+    let pit_opt = if lava_opt.is_none() {
+        dig_sealed_pit(ctl, bb)
+    } else {
+        None
+    };
+    if let Some(lp) = lava_opt {
+        let _ = ctl.look_at(lp.x as f64 + 0.5, lp.y as f64 + 0.5, lp.z as f64 + 0.5);
+    } else if let Some((_, bot, _)) = &pit_opt {
+        let _ = ctl.look_at(bot.x as f64 + 0.5, bot.y as f64 + 0.3, bot.z as f64 + 0.5);
+    } else {
+        let _ = ctl.look((bb.snap.state.yaw + 180.0) % 360.0, -20.0);
+    }
+    let mut dropped = 0usize;
+    for (slot, name) in trash.into_iter().take(10) {
+        if (0..=8).contains(&slot) {
+            let _ = ctl.select(&(slot + 1).to_string());
+        } else if swap_slots(ctl, slot, 6).is_ok() {
+            let _ = ctl.select("7");
+        } else {
+            break;
+        }
+        if ctl.run_raw(&["drop", "all"]).is_ok() {
+            dropped += 1;
+            println!("[Inventory] Pruned {name} (slot {slot})");
+        }
+    }
+    if let Some((top, _, cap)) = pit_opt {
+        let _ = ctl.place(top, Some(&cap), false);
+        bb.world.set_block(top, format!("minecraft:{cap}"));
+    } else if lava_opt.is_none() && dropped > 0 {
+        bb.record_trash_drop(cur);
+        let _ = ctl.run_raw(&["move", "back", "0.45"]);
+    }
+    Ok(dropped)
+}

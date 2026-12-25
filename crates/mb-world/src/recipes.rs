@@ -1,0 +1,203 @@
+//! 2x2 and 3x3 crafting recipe grid definitions.
+
+use crate::rules::{ALL_LOGS, ALL_PLANKS, STONE_MATS};
+
+pub type RecipeSlot = (i32, &'static [&'static str]);
+pub type RecipeGrid = (bool, Vec<RecipeSlot>);
+
+/// Crafting grid definition (`(is_3x3, Vec<(slot_id, accepted_items)>)`):
+/// 2x2 uses slots `200..=203`, 3x3 uses slots `100..=108`.
+pub fn recipe_grid(name: &str) -> Option<RecipeGrid> {
+    let (is_3x3, grid): RecipeGrid = match name {
+        "planks" => (false, vec![(200, ALL_LOGS)]),
+        "sticks" => (false, vec![(200, ALL_PLANKS), (202, ALL_PLANKS)]),
+        "crafting_table" => (
+            false,
+            vec![
+                (200, ALL_PLANKS),
+                (201, ALL_PLANKS),
+                (202, ALL_PLANKS),
+                (203, ALL_PLANKS),
+            ],
+        ),
+        "torch" => (false, vec![(200, &["coal", "charcoal"]), (202, &["stick"])]),
+        "flint_and_steel" => (false, vec![(200, &["iron_ingot"]), (201, &["flint"])]),
+        "blaze_powder" => (false, vec![(200, &["blaze_rod"])]),
+        "ender_eye" => (
+            false,
+            vec![(200, &["ender_pearl"]), (201, &["blaze_powder"])],
+        ),
+        "wooden_pickaxe" => (
+            true,
+            vec![
+                (100, ALL_PLANKS),
+                (101, ALL_PLANKS),
+                (102, ALL_PLANKS),
+                (104, &["stick"]),
+                (107, &["stick"]),
+            ],
+        ),
+        "stone_pickaxe" => (
+            true,
+            vec![
+                (100, STONE_MATS),
+                (101, STONE_MATS),
+                (102, STONE_MATS),
+                (104, &["stick"]),
+                (107, &["stick"]),
+            ],
+        ),
+        "stone_axe" => (
+            true,
+            vec![
+                (100, STONE_MATS),
+                (101, STONE_MATS),
+                (103, STONE_MATS),
+                (104, &["stick"]),
+                (107, &["stick"]),
+            ],
+        ),
+        "stone_sword" => (
+            true,
+            vec![(101, STONE_MATS), (104, STONE_MATS), (107, &["stick"])],
+        ),
+        "stone_shovel" => (
+            true,
+            vec![(101, STONE_MATS), (104, &["stick"]), (107, &["stick"])],
+        ),
+        "furnace" => (
+            true,
+            vec![
+                (100, STONE_MATS),
+                (101, STONE_MATS),
+                (102, STONE_MATS),
+                (103, STONE_MATS),
+                (105, STONE_MATS),
+                (106, STONE_MATS),
+                (107, STONE_MATS),
+                (108, STONE_MATS),
+            ],
+        ),
+        "iron_pickaxe" => (
+            true,
+            vec![
+                (100, &["iron_ingot"]),
+                (101, &["iron_ingot"]),
+                (102, &["iron_ingot"]),
+                (104, &["stick"]),
+                (107, &["stick"]),
+            ],
+        ),
+        "diamond_pickaxe" => (
+            true,
+            vec![
+                (100, &["diamond"]),
+                (101, &["diamond"]),
+                (102, &["diamond"]),
+                (104, &["stick"]),
+                (107, &["stick"]),
+            ],
+        ),
+        "diamond_sword" => (
+            true,
+            vec![(101, &["diamond"]), (104, &["diamond"]), (107, &["stick"])],
+        ),
+        "diamond_chestplate" => (
+            true,
+            vec![
+                (100, &["diamond"]),
+                (102, &["diamond"]),
+                (103, &["diamond"]),
+                (104, &["diamond"]),
+                (105, &["diamond"]),
+                (106, &["diamond"]),
+                (107, &["diamond"]),
+                (108, &["diamond"]),
+            ],
+        ),
+        "golden_boots" => (
+            true,
+            vec![
+                (103, &["gold_ingot"]),
+                (105, &["gold_ingot"]),
+                (106, &["gold_ingot"]),
+                (108, &["gold_ingot"]),
+            ],
+        ),
+        "bucket" => (
+            true,
+            vec![
+                (103, &["iron_ingot"]),
+                (105, &["iron_ingot"]),
+                (107, &["iron_ingot"]),
+            ],
+        ),
+        "shield" => (
+            true,
+            vec![
+                (100, ALL_PLANKS),
+                (101, &["iron_ingot"]),
+                (102, ALL_PLANKS),
+                (103, ALL_PLANKS),
+                (104, ALL_PLANKS),
+                (105, ALL_PLANKS),
+                (107, ALL_PLANKS),
+            ],
+        ),
+        "bow" => (
+            true,
+            vec![
+                (101, &["stick"]),
+                (102, &["string"]),
+                (103, &["stick"]),
+                (105, &["string"]),
+                (107, &["stick"]),
+                (108, &["string"]),
+            ],
+        ),
+        "arrow" => (
+            true,
+            vec![(101, &["flint"]), (104, &["stick"]), (107, &["feather"])],
+        ),
+        "bed" => (
+            true,
+            vec![
+                (
+                    103,
+                    &[
+                        "white_wool",
+                        "light_gray_wool",
+                        "gray_wool",
+                        "black_wool",
+                        "brown_wool",
+                    ],
+                ),
+                (
+                    104,
+                    &[
+                        "white_wool",
+                        "light_gray_wool",
+                        "gray_wool",
+                        "black_wool",
+                        "brown_wool",
+                    ],
+                ),
+                (
+                    105,
+                    &[
+                        "white_wool",
+                        "light_gray_wool",
+                        "gray_wool",
+                        "black_wool",
+                        "brown_wool",
+                    ],
+                ),
+                (106, ALL_PLANKS),
+                (107, ALL_PLANKS),
+                (108, ALL_PLANKS),
+            ],
+        ),
+        _ => return None,
+    };
+    Some((is_3x3, grid))
+}

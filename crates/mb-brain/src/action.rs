@@ -1,0 +1,180 @@
+//! Interruptible `Action` state machine (`Running | Done | Failed`) + cached block break & safe pickup.
+
+use crate::blackboard::Blackboard;
+use crate::craft::finish_smelt;
+use crate::inventory::{organize_and_pin, prune_clutter, select_or_swap};
+use mb_protocol::client::HorizonClient;
+use mb_protocol::types::{BlockPos, CtlResult};
+use mb_world::ballistics::{Projectile, aim_at};
+use mb_world::blocks::{is_air_like, is_passable};
+use mb_world::rules::{best_tool_for_block, can_harvest};
+use std::time::{Duration, Instant};
+
+pub use crate::nav::{mine_targets_until, navigate_step_blocking, surface_to_sky};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionStatus {
+    Running,
+    Done,
+    Failed,
+}
+
+/// Non-blocking interruptible actions advanced tick-by-tick by `BrainEngine` (10-20 Hz).
+#[derive(Debug, Clone)]
+pub enum ActiveAction {
+    Eat {
+        food: String,
+        started: Instant,
+        hp0: f64,
+        holding: bool,
+    },
+    DrawBow {
+        target: [f64; 3],
+        started: Instant,
+        holding: bool,
+    },
+    SmeltWait {
+        fpos: BlockPos,
+        ends_at: Instant,
+        organized: bool,
+    },
+}
+
+impl ActiveAction {
+    /// Advance this interruptible action by ONE tick; reflex layer runs before this every tick.
+    pub fn tick(
+        &mut self,
+        ctl: &dyn HorizonClient,
+        bb: &mut Blackboard,
+    ) -> CtlResult<ActionStatus> {
+        match self {
+            Self::Eat {
+                food,
+                started,
+                hp0,
+                holding,
+            } => {
+                if bb.snap.state.health + 0.5 < *hp0 || bb.snap.state.food >= 20 {
+                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                    return Ok(ActionStatus::Done);
+                }
+                if !*holding {
+                    if !select_or_swap(ctl, bb, food)? {
+                        return Ok(ActionStatus::Failed);
+                    }
+                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    *holding = true;
+                    *started = Instant::now();
+                    return Ok(ActionStatus::Running);
+                }
+                if started.elapsed() >= Duration::from_millis(1680) {
+                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                    return Ok(ActionStatus::Done);
+                }
+                Ok(ActionStatus::Running)
+            }
+            Self::DrawBow {
+                target,
+                started,
+                holding,
+            } => {
+                let p = bb.snap.state.pos;
+                let eye = [p.0, p.1 + 1.62, p.2];
+                let Some((yaw, pitch)) = aim_at(&Projectile::ARROW, eye, *target) else {
+                    if *holding {
+                        let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                    }
+                    return Ok(ActionStatus::Failed);
+                };
+                let _ = ctl.look(yaw, pitch);
+                if !*holding {
+                    if !select_or_swap(ctl, bb, "bow")? {
+                        return Ok(ActionStatus::Failed);
+                    }
+                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    *holding = true;
+                    *started = Instant::now();
+                    return Ok(ActionStatus::Running);
+                }
+                if started.elapsed() >= Duration::from_millis(1050) {
+                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                    return Ok(ActionStatus::Done);
+                }
+                Ok(ActionStatus::Running)
+            }
+            Self::SmeltWait {
+                fpos,
+                ends_at,
+                organized,
+            } => {
+                if bb.world.name_at(*fpos) != "furnace" || Instant::now() >= *ends_at {
+                    finish_smelt(ctl, bb, *fpos)?;
+                    return Ok(ActionStatus::Done);
+                }
+                let rem = ends_at.saturating_duration_since(Instant::now()).as_secs();
+                if rem >= 5 && !*organized {
+                    *organized = true;
+                    let _ = prune_clutter(ctl, bb, 10);
+                    let _ = organize_and_pin(ctl, bb);
+                }
+                Ok(ActionStatus::Running)
+            }
+        }
+    }
+
+    pub fn cancel(&self, ctl: &dyn HorizonClient) {
+        if matches!(
+            self,
+            Self::Eat { holding: true, .. } | Self::DrawBow { holding: true, .. }
+        ) {
+            let _ = ctl.run_raw(&["mouse", "right", "up"]);
+        }
+    }
+}
+
+/// Break one block with optimal tool selection and update `WorldCache` immediately.
+pub fn break_block_cached(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    pos: BlockPos,
+    timeout_s: u64,
+) -> bool {
+    let blk = bb.world.name_at(pos).to_string();
+    if is_air_like(&blk) || is_passable(&blk) {
+        return true;
+    }
+    if !can_harvest(&blk, &bb.snap.slots) {
+        return false;
+    }
+    if let Some(tool) = best_tool_for_block(&blk, &bb.snap.slots) {
+        let _ = select_or_swap(ctl, bb, &tool);
+    }
+    if ctl.break_block(pos, timeout_s).is_ok() {
+        bb.world.clear_block(pos);
+        if matches!(blk.as_str(), "gravel" | "sand" | "red_sand") {
+            for _ in 0..6 {
+                let Ok(cur) = ctl.block(pos) else { break };
+                if is_air_like(&cur) || is_passable(&cur) {
+                    break;
+                }
+                let _ = ctl.break_block(pos, 3);
+            }
+        }
+        true
+    } else {
+        false
+    }
+}
+
+/// Lava/water-safe drop pickup that NEVER walks into lava or vacuums recent trash zones.
+pub fn safe_collect_drop(ctl: &dyn HorizonClient, bb: &Blackboard, pos: BlockPos, radius: i32) {
+    let (dry, water) = bb.world.safe_step_info(pos);
+    if !dry && !water {
+        return;
+    }
+    if bb.near_recent_trash(pos, (radius as f64) + 3.0) || water {
+        let _ = ctl.goto(pos, if water { 1.4 } else { 0.45 }, false, 4);
+    } else {
+        let _ = ctl.collect(radius);
+    }
+}

@@ -1,0 +1,231 @@
+//! Single non-blocking 10-20 Hz Tick Loop (`BrainEngine`):
+//! `Refresh Blackboard -> Priority Reflex Layer -> Interruptible Action -> Reactive Stage 00-09 FSM`.
+
+use crate::action::{ActionStatus, ActiveAction};
+use crate::blackboard::{Blackboard, Stage};
+use crate::reflex::{ReflexOutcome, evaluate_reflexes};
+use crate::stages_early::{select_stage, step_early_stage};
+use crate::stages_end::{step_ender_dragon, step_stronghold};
+use crate::stages_nether::{step_nether_stage, step_recover_loot};
+use mb_protocol::client::HorizonClient;
+use mb_protocol::types::CtlResult;
+use serde_json::json;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone)]
+pub struct BrainConfig {
+    pub tick_ms: u64,
+    pub cheat_locate: bool,
+    pub min_hp: f64,
+    pub max_ticks: Option<u64>,
+}
+
+impl Default for BrainConfig {
+    fn default() -> Self {
+        Self {
+            tick_ms: 50, // 20 Hz non-blocking loop
+            cheat_locate: true,
+            min_hp: 8.0,
+            max_ticks: None,
+        }
+    }
+}
+
+/// Emit compact NDJSON incident/milestone log if `MINEBRAIN_LOG_PATH` is configured.
+fn emit_telemetry(bb: &Blackboard, event: &str, detail: &str) {
+    let Ok(path) = std::env::var("MINEBRAIN_LOG_PATH") else {
+        return;
+    };
+    if path.trim().is_empty() {
+        return;
+    }
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let st = &bb.snap.state;
+    let line = json!({
+        "ts_unix": ts,
+        "event": event,
+        "detail": detail,
+        "dim": st.dimension,
+        "pos": st.block_pos.as_array(),
+        "hp": st.health,
+        "food": st.food,
+        "held": st.held,
+        "screen": st.screen,
+    })
+    .to_string();
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+pub struct BrainEngine {
+    pub cfg: BrainConfig,
+    pub bb: Blackboard,
+    pub active: Option<ActiveAction>,
+    last_stage: Option<Stage>,
+}
+
+impl BrainEngine {
+    pub fn new(cfg: BrainConfig) -> Self {
+        let bb = Blackboard::new(cfg.cheat_locate, cfg.min_hp);
+        Self {
+            cfg,
+            bb,
+            active: None,
+            last_stage: None,
+        }
+    }
+
+    /// Execute one non-blocking tick (`Reflex > ActiveAction > Stage FSM`).
+    /// Returns `Ok(true)` when Victory is reached.
+    pub fn step_once(&mut self, ctl: &dyn HorizonClient) -> CtlResult<bool> {
+        self.bb.refresh(ctl)?;
+
+        // Priority Layer 1: Survival Reflexes preempt any active goal/action immediately!
+        match evaluate_reflexes(ctl, &mut self.bb)? {
+            ReflexOutcome::Handled(tag) => {
+                if let Some(act) = self.active.take() {
+                    act.cancel(ctl);
+                }
+                if tag == "respawn" {
+                    emit_telemetry(&self.bb, "player_death", "Died and auto-respawned");
+                }
+                return Ok(false);
+            }
+            ReflexOutcome::RequestEat(food) => {
+                if !matches!(self.active, Some(ActiveAction::Eat { .. })) {
+                    if let Some(act) = self.active.take() {
+                        act.cancel(ctl);
+                    }
+                    self.active = Some(ActiveAction::Eat {
+                        food,
+                        started: Instant::now(),
+                        hp0: self.bb.snap.state.health,
+                        holding: false,
+                    });
+                }
+            }
+            ReflexOutcome::Clear => {}
+        }
+
+        // Priority Layer 2: Advance active interruptible action (`Eat`, `DrawBow`, `SmeltWait`).
+        if let Some(mut act) = self.active.take() {
+            match act.tick(ctl, &mut self.bb)? {
+                ActionStatus::Running => {
+                    self.active = Some(act);
+                    return Ok(false);
+                }
+                ActionStatus::Done | ActionStatus::Failed => {}
+            }
+        }
+
+        // Priority Layer 3: Unified Stage 00-09 Reactive FSM.
+        let stage = select_stage(&self.bb);
+        if self.last_stage != Some(stage) {
+            println!("[Brain] Stage -> {}", stage.label());
+            emit_telemetry(&self.bb, "stage_change", stage.label());
+            self.last_stage = Some(stage);
+        }
+
+        let next_act = match stage {
+            Stage::RecoverLoot => {
+                step_recover_loot(ctl, &mut self.bb)?;
+                None
+            }
+            Stage::WoodBootstrap
+            | Stage::StoneAndLoot
+            | Stage::FoodAndCoal
+            | Stage::FastIronKit
+            | Stage::DiamondsAndObsidian
+            | Stage::NetherPortal => step_early_stage(ctl, &mut self.bb, stage)?,
+            Stage::NetherFortress | Stage::PearlsAndEyes => {
+                step_nether_stage(ctl, &mut self.bb, stage)?
+            }
+            Stage::Stronghold => step_stronghold(ctl, &mut self.bb)?,
+            Stage::EnderDragon => {
+                let (act, won) = step_ender_dragon(ctl, &mut self.bb)?;
+                if won {
+                    emit_telemetry(
+                        &self.bb,
+                        "victory",
+                        "Entered Exit Portal after Dragon defeat",
+                    );
+                    return Ok(true);
+                }
+                act
+            }
+            Stage::Victory => return Ok(true),
+        };
+        if let Some(a) = next_act {
+            self.active = Some(a);
+        }
+        Ok(false)
+    }
+
+    /// Run the continuous non-blocking 10-20 Hz loop until Victory or `max_ticks`.
+    pub fn run(&mut self, ctl: &dyn HorizonClient) -> CtlResult<bool> {
+        let interval = Duration::from_millis(self.cfg.tick_ms.max(25));
+        loop {
+            let t0 = Instant::now();
+            match self.step_once(ctl) {
+                Ok(true) => return Ok(true),
+                Ok(false) => {}
+                Err(e) => {
+                    eprintln!("[Brain] tick error: {e}");
+                    emit_telemetry(&self.bb, "tick_error", &e.0);
+                    if let Some(act) = self.active.take() {
+                        act.cancel(ctl);
+                    }
+                    std::thread::sleep(Duration::from_millis(400));
+                }
+            }
+            if let Some(limit) = self.cfg.max_ticks {
+                if self.bb.tick >= limit {
+                    return Ok(false);
+                }
+            }
+            let elapsed = t0.elapsed();
+            if elapsed < interval {
+                std::thread::sleep(interval - elapsed);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mb_protocol::client::MockClient;
+    use serde_json::json;
+
+    #[test]
+    fn engine_ticks_cleanly_with_mock_client() {
+        let mock = MockClient::default();
+        mock.set_response(
+            "state",
+            json!({
+                "dimension": "minecraft:overworld",
+                "screen": "playing",
+                "player": { "health": 16.0, "food": 10, "air": 300, "pos": [0.0, 64.0, 0.0], "on_ground": true }
+            }),
+        );
+        mock.set_response(
+            "inventory",
+            json!({
+                "hotbar": [{ "slot": 8, "item": "minecraft:cooked_beef", "count": 4 }]
+            }),
+        );
+        let mut engine = BrainEngine::new(BrainConfig {
+            max_ticks: Some(1),
+            ..Default::default()
+        });
+        assert_eq!(engine.step_once(&mock).ok(), Some(false));
+        assert_eq!(engine.bb.tick, 1);
+        assert!(matches!(engine.active, Some(ActiveAction::Eat { .. })));
+    }
+}

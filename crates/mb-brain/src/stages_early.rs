@@ -1,0 +1,309 @@
+//! Unified Reactive FSM — Early Overworld Stages (`00_Wood` through `05_NetherPortal`).
+//!
+//! Auto-recovers if a pickaxe breaks or food drops, uses all 9 vanilla overworld log types,
+//! hunts 16 meat while already on the surface (no redundant cave->surface round trip), cooks
+//! all meats including chicken, fills `water_bucket` right after crafting `bucket`, and builds
+//! + ignites the 4x5 Nether Portal cleanly.
+
+use crate::action::{ActiveAction, mine_targets_until, navigate_step_blocking, surface_to_sky};
+use crate::blackboard::{Blackboard, Stage};
+use crate::craft::{craft_recipe, start_smelt};
+use crate::inventory::organize_and_pin;
+use crate::loot::prescan_and_loot;
+use crate::portal::{build_and_enter_nether_portal, ensure_water_bucket, gather_obsidian};
+use mb_protocol::client::HorizonClient;
+use mb_protocol::types::CtlResult;
+use mb_world::rules::{ALL_LOGS, RAW_MEATS, STONE_MATS, pickaxe_tier};
+
+/// Determine the current active stage strictly from live `Blackboard` state (zero stale flags!).
+pub fn select_stage(bb: &Blackboard) -> Stage {
+    let st = &bb.snap.state;
+    if st.is_end() {
+        return Stage::EnderDragon;
+    }
+    if st.is_nether() {
+        if bb.count("blaze_rod") < 7 && bb.count("blaze_powder") < 14 && bb.count("ender_eye") < 14
+        {
+            return Stage::NetherFortress;
+        }
+        return Stage::PearlsAndEyes;
+    }
+    // Check if we have a recent Overworld death recovery target while carrying minimal gear.
+    let best_pick = bb
+        .snap
+        .slots
+        .iter()
+        .map(|s| pickaxe_tier(&s.item))
+        .max()
+        .unwrap_or(0);
+    if best_pick == 0 {
+        if let Some((dpos, dim)) = bb.run_state.world(bb.world_id()).last_death {
+            if dim.contains("overworld")
+                && st
+                    .block_pos
+                    .dist(mb_protocol::types::BlockPos::from_array(dpos))
+                    <= 160.0
+            {
+                return Stage::RecoverLoot;
+            }
+        }
+        return Stage::WoodBootstrap;
+    }
+    if bb.count("ender_eye") >= 12 {
+        return Stage::Stronghold;
+    }
+    if (bb.count("blaze_rod") >= 7 || bb.count("blaze_powder") >= 14)
+        && bb.count("ender_pearl") >= 12
+    {
+        return Stage::PearlsAndEyes;
+    }
+    let has_iron_plus = best_pick >= 3;
+    let has_dia_plus = best_pick >= 4;
+    let has_util = bb.count("bucket") + bb.count("water_bucket") > 0
+        && bb.count("flint_and_steel") > 0
+        && (bb.has_shield_equipped() || bb.count("shield") > 0);
+    if !has_iron_plus && bb.count("iron_ingot") < 3 && !has_util {
+        let has_stone_kit = best_pick >= 2
+            && bb.count("stone_axe") + bb.count("iron_axe") + bb.count("diamond_axe") > 0
+            && bb.count("stone_shovel") + bb.count("iron_shovel") + bb.count("diamond_shovel") > 0
+            && bb.count("furnace") > 0;
+        if !has_stone_kit {
+            return Stage::StoneAndLoot;
+        }
+        if bb.count_any(&["coal", "charcoal"]) < 10 || bb.cooked_food_count() < 12 {
+            return Stage::FoodAndCoal;
+        }
+    }
+    if !has_iron_plus || !has_util {
+        return Stage::FastIronKit;
+    }
+    if !has_dia_plus || bb.count("golden_boots") < 1 || bb.count("obsidian") < 10 {
+        return Stage::DiamondsAndObsidian;
+    }
+    Stage::NetherPortal
+}
+
+pub fn step_early_stage(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    stage: Stage,
+) -> CtlResult<Option<ActiveAction>> {
+    match stage {
+        Stage::WoodBootstrap => {
+            surface_to_sky(ctl, bb, 63, 90)?;
+            if bb.count_any(ALL_LOGS) < 3 && bb.wood_plank_equivalents() < 12 {
+                mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 3, 90)?;
+            }
+            if bb.count_any(STONE_MATS) >= 3 {
+                craft_recipe(ctl, bb, "stone_pickaxe")?;
+            } else {
+                craft_recipe(ctl, bb, "wooden_pickaxe")?;
+            }
+            organize_and_pin(ctl, bb)?;
+        }
+        Stage::StoneAndLoot => {
+            if bb.count_any(STONE_MATS) < 15 {
+                mine_targets_until(ctl, bb, &["stone", "deepslate"], STONE_MATS, 15, 120)?;
+            }
+            if bb.count("stone_axe") == 0 {
+                craft_recipe(ctl, bb, "stone_axe")?;
+            }
+            if bb.count("stone_pickaxe") == 0 {
+                craft_recipe(ctl, bb, "stone_pickaxe")?;
+            }
+            if bb.count("stone_shovel") == 0 {
+                craft_recipe(ctl, bb, "stone_shovel")?;
+            }
+            if bb.count("stone_sword") == 0 {
+                craft_recipe(ctl, bb, "stone_sword")?;
+            }
+            if bb.count("furnace") == 0 {
+                craft_recipe(ctl, bb, "furnace")?;
+            }
+            if bb.snap.state.is_daytime()
+                && bb.count_any(ALL_LOGS) < 8
+                && surface_to_sky(ctl, bb, 63, 120)?
+            {
+                let _ = mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 8, 90);
+            }
+            let _ = prescan_and_loot(ctl, bb, 80);
+            organize_and_pin(ctl, bb)?;
+        }
+        Stage::FoodAndCoal => {
+            // Hunt 16 meat FIRST while already near surface (avoids an extra cave->surface trip!).
+            if bb.any_food_count() < 16 {
+                surface_to_sky(ctl, bb, 63, 120)?;
+                for attempt in 0..16 {
+                    bb.refresh(ctl)?;
+                    if bb.any_food_count() >= 16 {
+                        break;
+                    }
+                    let mut hit = false;
+                    for m in ["cow", "pig", "sheep", "chicken"] {
+                        if ctl.hunt(m, 32).is_ok() {
+                            let _ = ctl.collect(10);
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if !hit {
+                        let dirs = [(18, 0), (0, 18), (-18, 0), (0, -18)];
+                        let (dx, dz) = dirs[attempt % 4];
+                        let _ = ctl.goto(bb.snap.state.block_pos.offset(dx, 0, dz), 3.0, true, 6);
+                    }
+                }
+            }
+            if bb.count_any(&["coal", "charcoal"]) < 12 {
+                mine_targets_until(
+                    ctl,
+                    bb,
+                    &["coal_ore", "deepslate_coal_ore"],
+                    &["coal", "charcoal"],
+                    12,
+                    180,
+                )?;
+            }
+            for &meat in RAW_MEATS {
+                if bb.count(meat) > 0 {
+                    let (fpos, ends_at) = start_smelt(ctl, bb, meat)?;
+                    return Ok(Some(ActiveAction::SmeltWait {
+                        fpos,
+                        ends_at,
+                        organized: false,
+                    }));
+                }
+            }
+            if bb.count("torch") < 16 && bb.count_any(&["coal", "charcoal"]) >= 4 {
+                for _ in 0..4 {
+                    let _ = craft_recipe(ctl, bb, "torch");
+                }
+            }
+            if bb.count_any(&[
+                "white_wool",
+                "light_gray_wool",
+                "gray_wool",
+                "black_wool",
+                "brown_wool",
+            ]) >= 3
+                && bb.count("white_bed") == 0
+            {
+                let _ = craft_recipe(ctl, bb, "bed");
+            }
+            organize_and_pin(ctl, bb)?;
+        }
+        Stage::FastIronKit => {
+            if bb.count("raw_iron") + bb.count("iron_ingot") < 11 {
+                mine_targets_until(
+                    ctl,
+                    bb,
+                    &["iron_ore", "deepslate_iron_ore"],
+                    &["raw_iron", "iron_ingot"],
+                    11,
+                    200,
+                )?;
+            }
+            if bb.count("flint_and_steel") == 0 && bb.count("flint") == 0 {
+                mine_targets_until(ctl, bb, &["gravel"], &["flint"], 1, 90)?;
+            }
+            if bb.count("raw_iron") > 0 {
+                let (fpos, ends_at) = start_smelt(ctl, bb, "raw_iron")?;
+                return Ok(Some(ActiveAction::SmeltWait {
+                    fpos,
+                    ends_at,
+                    organized: false,
+                }));
+            }
+            if bb.wood_plank_equivalents() < 8 && surface_to_sky(ctl, bb, 63, 120)? {
+                let _ = mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 4, 90);
+            }
+            if bb.count("iron_pickaxe") == 0 && bb.count("diamond_pickaxe") == 0 {
+                craft_recipe(ctl, bb, "iron_pickaxe")?;
+            }
+            if bb.count("bucket") + bb.count("water_bucket") == 0 {
+                craft_recipe(ctl, bb, "bucket")?;
+                let _ = ensure_water_bucket(ctl, bb);
+            }
+            if !bb.has_shield_equipped() && bb.count("shield") == 0 {
+                craft_recipe(ctl, bb, "shield")?;
+            }
+            if bb.count("flint_and_steel") == 0 {
+                craft_recipe(ctl, bb, "flint_and_steel")?;
+            }
+            organize_and_pin(ctl, bb)?;
+        }
+        Stage::DiamondsAndObsidian => {
+            if bb.snap.state.block_pos.y > 10 && bb.count("water_bucket") == 0 {
+                let _ = ensure_water_bucket(ctl, bb);
+            }
+            if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") < 13 {
+                // Carve diagonal staircase legs down to Y = -50.
+                let mut dir = 0usize;
+                while bb.snap.state.block_pos.y > -50 {
+                    let cur = bb.snap.state.block_pos;
+                    let dy = (cur.y + 50).clamp(4, 10);
+                    let (dx, dz) = [(1, 0), (0, 1), (-1, 0), (0, -1)][dir % 4];
+                    let leg = cur.offset(dx * dy, -dy, dz * dy);
+                    let _ = navigate_step_blocking(ctl, bb, leg, 1, 30)?;
+                    if bb.snap.state.block_pos.y >= cur.y - 1 {
+                        dir += 1;
+                    }
+                    if dir >= 16 {
+                        break;
+                    }
+                }
+                if bb.count("iron_pickaxe") == 0 && bb.count("iron_ingot") >= 3 {
+                    let _ = craft_recipe(ctl, bb, "iron_pickaxe");
+                }
+                mine_targets_until(
+                    ctl,
+                    bb,
+                    &["diamond_ore", "deepslate_diamond_ore"],
+                    &["diamond"],
+                    13,
+                    360,
+                )?;
+            }
+            if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") >= 3 {
+                craft_recipe(ctl, bb, "diamond_pickaxe")?;
+            }
+            if bb.count("diamond_sword") == 0 && bb.count("diamond") >= 2 {
+                let _ = craft_recipe(ctl, bb, "diamond_sword");
+            }
+            if bb.count("diamond_chestplate") == 0 && bb.count("diamond") >= 8 {
+                let _ = craft_recipe(ctl, bb, "diamond_chestplate");
+            }
+            if bb.count("golden_boots") == 0 {
+                if bb.count("raw_gold") + bb.count("gold_ingot") < 4 {
+                    mine_targets_until(
+                        ctl,
+                        bb,
+                        &["gold_ore", "deepslate_gold_ore"],
+                        &["raw_gold", "gold_ingot"],
+                        4,
+                        240,
+                    )?;
+                }
+                if bb.count("raw_gold") > 0 {
+                    let (fpos, ends_at) = start_smelt(ctl, bb, "raw_gold")?;
+                    return Ok(Some(ActiveAction::SmeltWait {
+                        fpos,
+                        ends_at,
+                        organized: false,
+                    }));
+                }
+                if bb.count("gold_ingot") >= 4 {
+                    craft_recipe(ctl, bb, "golden_boots")?;
+                }
+            }
+            if bb.count("obsidian") < 10 {
+                gather_obsidian(ctl, bb, 10, 360)?;
+            }
+            organize_and_pin(ctl, bb)?;
+        }
+        Stage::NetherPortal => {
+            build_and_enter_nether_portal(ctl, bb)?;
+        }
+        _ => {}
+    }
+    Ok(None)
+}

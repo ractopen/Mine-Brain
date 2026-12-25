@@ -1,0 +1,235 @@
+//! Horizon-Native water-bucket sourcing and dry shoreline obsidian casting.
+
+use crate::action::{navigate_step_blocking, surface_to_sky};
+use crate::blackboard::Blackboard;
+use crate::inventory::{prune_clutter, select_or_swap};
+use mb_protocol::client::HorizonClient;
+use mb_protocol::types::{BlockPos, CtlError, CtlResult};
+use mb_world::blocks::{is_air_like, is_liquid};
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+pub use crate::portal_build::{build_and_enter_nether_portal, find_existing_unlit_frame};
+
+/// Find exact `[level=0]` fluid source blocks via `WorldCache` + raw `blocks` fallback.
+pub fn find_fluid_sources(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    fluid: &str,
+) -> Vec<BlockPos> {
+    let want = format!("minecraft:{fluid}[level=0]");
+    let cur = bb.snap.state.block_pos;
+    let mut hits = bb.world.find_raw_state(&want, cur, 20.0);
+    if hits.is_empty() {
+        let _ = bb.world.sync_box(ctl, cur, 15, 12);
+        hits = bb.world.find_raw_state(&want, cur, 22.0);
+    }
+    if hits.is_empty() {
+        if let Ok(far) = ctl.find_block(fluid, 48) {
+            if let Some(&first) = far.first() {
+                let _ = bb.world.sync_box(ctl, first, 12, 10);
+                hits = bb.world.find_raw_state(&want, cur, 64.0);
+            }
+        }
+    }
+    hits
+}
+
+/// Fill an empty `bucket` into `water_bucket` from nearest `[level=0]` water (with surface fallback).
+pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
+    if bb.count("water_bucket") >= 1 {
+        return Ok(true);
+    }
+    if bb.count("bucket") < 1 {
+        return Ok(false);
+    }
+    for _pass in 0..2 {
+        let sources = find_fluid_sources(ctl, bb, "water");
+        for w in sources.into_iter().take(5) {
+            let nav_s = ((bb.snap.state.block_pos.dist(w) * 2.5) as u64).clamp(30, 100);
+            if !navigate_step_blocking(ctl, bb, w, 2, nav_s)? {
+                continue;
+            }
+            if !select_or_swap(ctl, bb, "bucket")? {
+                return Ok(false);
+            }
+            let _ = ctl.look_at(w.x as f64 + 0.5, w.y as f64 + 0.5, w.z as f64 + 0.5);
+            let _ = ctl.use_item();
+            bb.refresh(ctl)?;
+            if bb.count("water_bucket") >= 1 {
+                return Ok(true);
+            }
+            let _ = ctl.interact(w, None);
+            bb.refresh(ctl)?;
+            if bb.count("water_bucket") >= 1 {
+                return Ok(true);
+            }
+        }
+        if bb.snap.state.block_pos.y < 58 && !surface_to_sky(ctl, bb, 62, 180)? {
+            break;
+        }
+    }
+    Ok(bb.count("water_bucket") >= 1)
+}
+
+fn reclaim_nearby_water(ctl: &dyn HorizonClient, bb: &mut Blackboard) {
+    if bb.count("bucket") < 1 {
+        return;
+    }
+    let cur = bb.snap.state.block_pos;
+    if let Some(&w) = find_fluid_sources(ctl, bb, "water")
+        .iter()
+        .find(|&&p| p.dist(cur) <= 6.0)
+    {
+        let _ = ctl.goto(w, 2.2, false, 5);
+        if select_or_swap(ctl, bb, "bucket").unwrap_or(false) {
+            let _ = ctl.look_at(w.x as f64 + 0.5, w.y as f64 + 0.5, w.z as f64 + 0.5);
+            let _ = ctl.use_item();
+            let _ = bb.refresh(ctl);
+        }
+    }
+}
+
+fn mine_safe_local_obsidian(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    target: i32,
+) -> CtlResult<i32> {
+    let _ = prune_clutter(ctl, bb, 6);
+    reclaim_nearby_water(ctl, bb);
+    bb.refresh(ctl)?;
+    let cur = bb.snap.state.block_pos;
+    let obs: Vec<BlockPos> = bb
+        .world
+        .find_named(&["obsidian"], cur, 6.0)
+        .into_iter()
+        .filter(|&p| bb.world.is_safe_obsidian(p))
+        .collect();
+    if obs.is_empty() || !select_or_swap(ctl, bb, "diamond_pickaxe")? {
+        return Ok(0);
+    }
+    let mut mined = 0;
+    for pos in obs {
+        if bb.count("obsidian") >= target {
+            break;
+        }
+        if bb.snap.state.block_pos.dist(pos) > 3.8 {
+            let _ = ctl.goto(pos, 1.8, false, 5);
+        }
+        let _ = ctl.select("diamond_pickaxe");
+        if ctl.break_block(pos, 18).is_ok() {
+            bb.world.clear_block(pos);
+            mined += 1;
+            let (dry, _) = bb.world.safe_step_info(pos);
+            if dry {
+                let _ = ctl.goto(pos, 0.45, false, 4);
+            }
+            bb.refresh(ctl)?;
+        }
+    }
+    Ok(mined)
+}
+
+/// Gather `target` obsidian: skips if frame/portal exists, harvests lava-free obsidian first,
+/// else casts dry obsidian over 1-deep shoreline lava using `water_bucket` + re-scoop.
+pub fn gather_obsidian(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    target: i32,
+    timeout_s: u64,
+) -> CtlResult<bool> {
+    if !ctl
+        .find_block("nether_portal", 24)
+        .unwrap_or_default()
+        .is_empty()
+        || find_existing_unlit_frame(bb).is_some()
+    {
+        return Ok(true);
+    }
+    let start = Instant::now();
+    let deadline = Duration::from_secs(timeout_s.max(60));
+    let mut bad_lava: HashSet<BlockPos> = HashSet::new();
+    while start.elapsed() < deadline {
+        bb.refresh(ctl)?;
+        if bb.count("obsidian") >= target {
+            return Ok(true);
+        }
+        let _ = mine_safe_local_obsidian(ctl, bb, target)?;
+        if bb.count("obsidian") >= target {
+            return Ok(true);
+        }
+        let cur = bb.snap.state.block_pos;
+        if let Some(opos) = bb
+            .world
+            .find_named(&["obsidian"], cur, 18.0)
+            .into_iter()
+            .find(|&p| bb.world.is_safe_obsidian(p))
+        {
+            let _ = navigate_step_blocking(ctl, bb, opos, 2, 24)?;
+            let _ = mine_safe_local_obsidian(ctl, bb, target)?;
+            continue;
+        }
+        if !ensure_water_bucket(ctl, bb)? {
+            return Err(CtlError(
+                "Cannot fill water_bucket for obsidian casting".into(),
+            ));
+        }
+        let lavas = find_fluid_sources(ctl, bb, "lava");
+        let mut pour_spot = None;
+        for dry_below in [true, false] {
+            for &lp in lavas.iter().filter(|p| !bad_lava.contains(p)).take(120) {
+                if dry_below && is_liquid(bb.world.name_at(lp.offset(0, -1, 0))) {
+                    continue;
+                }
+                if is_liquid(bb.world.name_at(lp.offset(0, 1, 0))) {
+                    continue;
+                }
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let edge = lp.offset(dx, 0, dz);
+                    let stand = edge.offset(0, 1, 0);
+                    let eb = bb.world.name_at(edge);
+                    if !is_air_like(eb)
+                        && !is_liquid(eb)
+                        && !is_liquid(bb.world.name_at(stand))
+                        && !is_liquid(bb.world.name_at(stand.offset(0, 1, 0)))
+                    {
+                        pour_spot = Some((lp, stand));
+                        break;
+                    }
+                }
+                if pour_spot.is_some() {
+                    break;
+                }
+            }
+            if pour_spot.is_some() {
+                break;
+            }
+        }
+        let Some((lpos, stand)) = pour_spot else {
+            if cur.y > -48 {
+                let _ = navigate_step_blocking(ctl, bb, cur.offset(8, -8, 0), 2, 30);
+                continue;
+            }
+            return Err(CtlError("No accessible lava source for obsidian".into()));
+        };
+        if !navigate_step_blocking(ctl, bb, stand, 1, 45)? {
+            bad_lava.insert(lpos);
+            continue;
+        }
+        if select_or_swap(ctl, bb, "water_bucket")? {
+            let pour_at = stand.offset(0, -1, 0);
+            let _ = ctl.look_at(
+                pour_at.x as f64 + 0.5,
+                pour_at.y as f64 + 1.0,
+                pour_at.z as f64 + 0.5,
+            );
+            let _ = ctl.use_item();
+            let _ = bb.world.sync_box(ctl, stand, 8, 5);
+        }
+        let mined = mine_safe_local_obsidian(ctl, bb, target)?;
+        if mined == 0 {
+            bad_lava.insert(lpos);
+        }
+    }
+    Ok(bb.count("obsidian") >= target)
+}

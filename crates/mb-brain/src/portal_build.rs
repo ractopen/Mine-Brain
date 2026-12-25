@@ -1,0 +1,186 @@
+//! Horizon-Native 10-obsidian 4x5 Nether Portal builder (X+Z axis scan, 3-step stair, `interact up`).
+
+use crate::action::{break_block_cached, navigate_step_blocking};
+use crate::blackboard::Blackboard;
+use crate::inventory::select_or_swap;
+use mb_protocol::client::HorizonClient;
+use mb_protocol::types::{BlockPos, CtlError, CtlResult};
+use mb_world::blocks::{is_air_like, is_liquid, is_passable};
+use std::time::{Duration, Instant};
+
+/// Scan `WorldCache` for an existing 4x5 unlit obsidian frame on BOTH X and Z axes.
+pub fn find_existing_unlit_frame(bb: &Blackboard) -> Option<(BlockPos, BlockPos)> {
+    const REL: [(i32, i32); 9] = [
+        (1, 0),
+        (-1, 1),
+        (-1, 2),
+        (-1, 3),
+        (2, 1),
+        (2, 2),
+        (2, 3),
+        (0, 4),
+        (1, 4),
+    ];
+    let cur = bb.snap.state.block_pos;
+    for p in bb.world.find_named(&["obsidian"], cur, 12.0) {
+        if REL
+            .iter()
+            .all(|&(d, dy)| bb.world.name_at(p.offset(d, dy, 0)) == "obsidian")
+        {
+            return Some((p.offset(0, 1, 0), p.offset(0, 0, -1)));
+        }
+        if REL
+            .iter()
+            .all(|&(d, dy)| bb.world.name_at(p.offset(0, dy, d)) == "obsidian")
+        {
+            return Some((p.offset(0, 1, 0), p.offset(-1, 0, 0)));
+        }
+    }
+    None
+}
+
+fn place_verified(ctl: &dyn HorizonClient, bb: &mut Blackboard, pos: BlockPos, item: &str) -> bool {
+    if ctl.block(pos).ok().as_deref() == Some(item) {
+        return true;
+    }
+    for _ in 0..3 {
+        let _ = select_or_swap(ctl, bb, item);
+        if ctl.place(pos, Some(item), false).is_ok() && ctl.block(pos).ok().as_deref() == Some(item)
+        {
+            bb.world.set_block(pos, format!("minecraft:{item}"));
+            return true;
+        }
+    }
+    false
+}
+
+fn ignite_and_enter(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    interior: BlockPos,
+    stand: BlockPos,
+) -> CtlResult<bool> {
+    let _ = navigate_step_blocking(ctl, bb, stand, 1, 15);
+    let _ = select_or_swap(ctl, bb, "flint_and_steel");
+    for dx in [0, 1] {
+        let bot = interior.offset(dx, -1, 0);
+        let _ = ctl.interact(bot, Some("up"));
+        if !ctl
+            .find_block("nether_portal", 10)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            break;
+        }
+        let _ = ctl.place(interior.offset(dx, 0, 0), Some("flint_and_steel"), false);
+    }
+    let _ = ctl.goto(interior, 0.35, false, 8);
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(8) {
+        bb.refresh(ctl)?;
+        if bb.snap.state.is_nether() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Build, ignite via `interact up` on bottom obsidian, and enter a 4x5 Nether Portal.
+pub fn build_and_enter_nether_portal(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+) -> CtlResult<bool> {
+    if bb.snap.state.is_nether() {
+        return Ok(true);
+    }
+    if let Some(&p) = ctl
+        .find_block("nether_portal", 24)
+        .unwrap_or_default()
+        .first()
+    {
+        let _ = navigate_step_blocking(ctl, bb, p, 1, 25);
+        let _ = ctl.goto(p, 0.35, false, 6);
+        bb.refresh(ctl)?;
+        if bb.snap.state.is_nether() {
+            return Ok(true);
+        }
+    }
+    if let Some((interior, stand)) = find_existing_unlit_frame(bb) {
+        return ignite_and_enter(ctl, bb, interior, stand);
+    }
+    if bb.count("obsidian") < 10 || bb.count("flint_and_steel") < 1 {
+        return Err(CtlError("Need >= 10 obsidian and flint_and_steel".into()));
+    }
+    let bp = BlockPos::new;
+    let st = bb.snap.state.block_pos;
+    let (ox, oy, oz) = (st.x - 1, st.y, st.z + 2);
+    for x in ox..=(ox + 3) {
+        for z in (oz - 2)..=oz {
+            let flr = bp(x, oy - 1, z);
+            if is_air_like(bb.world.name_at(flr)) || is_liquid(bb.world.name_at(flr)) {
+                let _ = place_verified(ctl, bb, flr, "cobblestone");
+            }
+            for y in oy..=(oy + 4) {
+                let p = bp(x, y, z);
+                let b = bb.world.name_at(p);
+                if !is_air_like(b)
+                    && !is_passable(b)
+                    && b != "obsidian"
+                    && bb.world.is_safe_break(p)
+                {
+                    let _ = break_block_cached(ctl, bb, p, 5);
+                }
+            }
+        }
+    }
+    let frame = [
+        bp(ox + 1, oy, oz),
+        bp(ox + 2, oy, oz),
+        bp(ox, oy + 1, oz),
+        bp(ox, oy + 2, oz),
+        bp(ox, oy + 3, oz),
+        bp(ox + 3, oy + 1, oz),
+        bp(ox + 3, oy + 2, oz),
+        bp(ox + 3, oy + 3, oz),
+        bp(ox + 1, oy + 4, oz),
+        bp(ox + 2, oy + 4, oz),
+    ];
+    for _pass in 0..2 {
+        let _ = place_verified(ctl, bb, bp(ox, oy, oz), "cobblestone");
+        let _ = place_verified(ctl, bb, bp(ox + 3, oy, oz), "cobblestone");
+        for &pos in &frame[..8] {
+            let _ = ctl.goto(bp(pos.x.clamp(ox + 1, ox + 2), oy, oz - 1), 0.4, false, 4);
+            let _ = place_verified(ctl, bb, pos, "obsidian");
+        }
+        for step in 0..3 {
+            for h in 0..=step {
+                let _ = place_verified(ctl, bb, bp(ox + step, oy + h, oz - 2), "cobblestone");
+            }
+            let _ = ctl.goto(bp(ox + step, oy + step + 1, oz - 2), 0.45, false, 4);
+        }
+        let _ = place_verified(ctl, bb, bp(ox, oy + 4, oz), "cobblestone");
+        let _ = place_verified(ctl, bb, bp(ox + 3, oy + 4, oz), "cobblestone");
+        for &pos in &frame[8..] {
+            let _ = place_verified(ctl, bb, pos, "obsidian");
+        }
+        if frame
+            .iter()
+            .all(|&p| ctl.block(p).ok().as_deref() == Some("obsidian"))
+        {
+            break;
+        }
+    }
+    for x in (ox + 1)..=(ox + 2) {
+        for y in (oy + 1)..=(oy + 3) {
+            let p = bp(x, y, oz);
+            if !is_air_like(bb.world.name_at(p)) {
+                let _ = break_block_cached(ctl, bb, p, 4);
+            }
+        }
+    }
+    let wid = bb.world_id().to_string();
+    bb.run_state
+        .set_overworld_portal(&wid, bp(ox + 1, oy + 1, oz));
+    bb.save_run_state();
+    ignite_and_enter(ctl, bb, bp(ox + 1, oy + 1, oz), bp(ox + 1, oy, oz - 1))
+}

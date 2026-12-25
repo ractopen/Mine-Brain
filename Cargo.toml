@@ -1,41 +1,23 @@
 [workspace]
 resolver = "2"
-default-members = [".", "crates/mb-cli"]
+default-members = ["crates/mb-cli"]
 members = [
-    ".",
-    "crates/mb-core",
-    "crates/mb-rules",
-    "crates/mb-transport",
-    "crates/mb-ai",
-    "crates/mb-physics",
-    "crates/mb-pathfinder",
+    "crates/mb-protocol",
+    "crates/mb-world",
+    "crates/mb-brain",
     "crates/mb-cli",
-    "crates/mb-gui",
 ]
 
 [workspace.package]
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/ractopen/Mine-Brain"
 rust-version = "1.85"
 
-[package]
-name = "minebrain"
-version = "0.4.1"
-edition = "2024"
-description = "4-layer autonomous Minecraft Game-AI engine (GOAP + HTN + Utility AI + Reflex Arbiter) for Horizon & Baritone"
-license = "MIT"
-repository = "https://github.com/ractopen/Mine-Brain"
-
-[lib]
-name = "horizon_mine_rs"
-path = "src/lib.rs"
-
-[dependencies]
-mb-ai = { path = "crates/mb-ai" }
-mb-core = { path = "crates/mb-core" }
-mb-rules = { path = "crates/mb-rules" }
-mb-transport = { path = "crates/mb-transport" }
+[workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+mb-protocol = { path = "crates/mb-protocol" }
+mb-world = { path = "crates/mb-world" }
+mb-brain = { path = "crates/mb-brain" }
