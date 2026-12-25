@@ -8,7 +8,7 @@ use crate::blackboard::{Blackboard, Stage};
 use crate::craft::{craft_recipe, start_smelt};
 use crate::inventory::{organize_and_pin, select_or_swap};
 use crate::loot::parse_locate_coords;
-use crate::portal::build_and_enter_nether_portal;
+use crate::portal_build::build_and_enter_portal_to;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
 use mb_world::blocks::is_air_like;
@@ -132,15 +132,17 @@ pub fn step_nether_stage(
                         }
                     }
                 }
-                // Piglin bartering fallback if no Warped Forest within 300m: craft 9 gold_nugget -> gold_ingot!
+                // Piglin bartering fallback if no Warped Forest within 300m: mine >= 16 ingots worth of gold!
                 if !used_warped && bb.count("ender_pearl") < 14 {
-                    if bb.count("gold_ingot") < 16 && bb.count("gold_nugget") < 9 {
+                    let gold_equiv = bb.count("gold_ingot") + bb.count("gold_nugget") / 9;
+                    if gold_equiv < 16 {
+                        let need_nuggets = ((16 - bb.count("gold_ingot")).max(1) * 9).min(144);
                         let _ = mine_targets_until(
                             ctl,
                             bb,
                             &["nether_gold_ore"],
-                            &["gold_nugget", "gold_ingot"],
-                            18,
+                            &["gold_nugget"],
+                            need_nuggets,
                             120,
                         );
                     }
@@ -170,14 +172,16 @@ pub fn step_nether_stage(
             // Return to Overworld via persisted `nether_portal` coordinates (or emergency return portal).
             if bb.snap.state.is_nether() && bb.count("ender_pearl") >= 12 {
                 let wid = bb.world_id().to_string();
+                let can_build_return =
+                    bb.count("obsidian") >= 10 && bb.count("flint_and_steel") >= 1;
                 if let Some(parr) = bb.run_state.world(&wid).nether_portal {
                     let ppos = BlockPos::from_array(parr);
-                    if bb.snap.state.block_pos.dist(ppos) <= 250.0 {
+                    if bb.snap.state.block_pos.dist(ppos) > 250.0 && can_build_return {
+                        let _ = build_and_enter_portal_to(ctl, bb, false);
+                    } else {
                         let _ = navigate_step_blocking(ctl, bb, ppos, 2, 180);
                         let _ = ctl.goto(ppos, 0.35, false, 8);
                         bb.refresh(ctl)?;
-                    } else if bb.count("obsidian") >= 10 && bb.count("flint_and_steel") >= 1 {
-                        let _ = build_and_enter_nether_portal(ctl, bb);
                     }
                 } else if let Some(&p) = ctl
                     .find_block("nether_portal", 48)
@@ -186,6 +190,8 @@ pub fn step_nether_stage(
                 {
                     let _ = navigate_step_blocking(ctl, bb, p, 1, 60);
                     let _ = ctl.goto(p, 0.35, false, 8);
+                } else if can_build_return {
+                    let _ = build_and_enter_portal_to(ctl, bb, false);
                 }
             }
             // Back in Overworld: craft 14 Blaze Powder + 14 Eyes of Ender + Bow/Arrows if materials exist.

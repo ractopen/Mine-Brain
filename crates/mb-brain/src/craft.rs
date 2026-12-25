@@ -267,6 +267,14 @@ pub fn start_smelt(
     bb: &mut Blackboard,
     input_item: &str,
 ) -> CtlResult<(BlockPos, Instant)> {
+    if find_slot_any(bb, &[input_item], 1).is_none() {
+        return Err(CtlError(format!("No {input_item} to smelt")));
+    }
+    if find_slot_any(bb, FUELS, 1).is_none() {
+        return Err(CtlError("No fuel in inventory for furnace".into()));
+    }
+    let (fpos, _) = ensure_station(ctl, bb, "furnace")?;
+    bb.refresh(ctl)?;
     let Some(in_slot) = find_slot_any(bb, &[input_item], 1) else {
         return Err(CtlError(format!("No {input_item} to smelt")));
     };
@@ -280,7 +288,6 @@ pub fn start_smelt(
     let Some(fuel_slot) = find_slot_any(bb, FUELS, 1) else {
         return Err(CtlError("No fuel in inventory for furnace".into()));
     };
-    let (fpos, _) = ensure_station(ctl, bb, "furnace")?;
     ctl.interact(fpos, None)?;
     ctl.click_slot(in_slot, false, false)?;
     ctl.click_slot(300, false, false)?;

@@ -61,6 +61,7 @@ fn ignite_and_enter(
     interior: BlockPos,
     stand: BlockPos,
     is_z_axis: bool,
+    target_nether: bool,
 ) -> CtlResult<bool> {
     let _ = navigate_step_blocking(ctl, bb, stand, 1, 15);
     let _ = select_or_swap(ctl, bb, "flint_and_steel");
@@ -81,19 +82,40 @@ fn ignite_and_enter(
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(8) {
         bb.refresh(ctl)?;
-        if bb.snap.state.is_nether() {
+        let reached = if target_nether {
+            bb.snap.state.is_nether()
+        } else {
+            bb.snap.state.is_overworld()
+        };
+        if reached {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-/// Build, ignite via `interact up` on bottom obsidian, and enter a 4x5 Nether Portal.
+/// Build, ignite via `interact up` on bottom obsidian, and enter a 4x5 portal to the Nether.
 pub fn build_and_enter_nether_portal(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
 ) -> CtlResult<bool> {
-    if bb.snap.state.is_nether() {
+    build_and_enter_portal_to(ctl, bb, true)
+}
+
+/// Dimension-aware 4x5 portal builder: `target_nether = true` enters Nether, `false` returns to Overworld.
+pub fn build_and_enter_portal_to(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    target_nether: bool,
+) -> CtlResult<bool> {
+    let in_target = |b: &Blackboard| {
+        if target_nether {
+            b.snap.state.is_nether()
+        } else {
+            b.snap.state.is_overworld()
+        }
+    };
+    if in_target(bb) {
         return Ok(true);
     }
     if let Some(&p) = ctl
@@ -104,12 +126,12 @@ pub fn build_and_enter_nether_portal(
         let _ = navigate_step_blocking(ctl, bb, p, 1, 25);
         let _ = ctl.goto(p, 0.35, false, 6);
         bb.refresh(ctl)?;
-        if bb.snap.state.is_nether() {
+        if in_target(bb) {
             return Ok(true);
         }
     }
     if let Some((interior, stand, is_z_axis)) = find_existing_unlit_frame(bb) {
-        return ignite_and_enter(ctl, bb, interior, stand, is_z_axis);
+        return ignite_and_enter(ctl, bb, interior, stand, is_z_axis, target_nether);
     }
     if bb.count("obsidian") < 10 || bb.count("flint_and_steel") < 1 {
         return Err(CtlError("Need >= 10 obsidian and flint_and_steel".into()));
@@ -185,8 +207,12 @@ pub fn build_and_enter_nether_portal(
         }
     }
     let wid = bb.world_id().to_string();
-    bb.run_state
-        .set_overworld_portal(&wid, bp(ox + 1, oy + 1, oz));
+    if target_nether {
+        bb.run_state
+            .set_overworld_portal(&wid, bp(ox + 1, oy + 1, oz));
+    } else {
+        bb.run_state.set_nether_portal(&wid, bp(ox + 1, oy + 1, oz));
+    }
     bb.save_run_state();
     ignite_and_enter(
         ctl,
@@ -194,5 +220,6 @@ pub fn build_and_enter_nether_portal(
         bp(ox + 1, oy + 1, oz),
         bp(ox + 1, oy, oz - 1),
         false,
+        target_nether,
     )
 }

@@ -264,6 +264,7 @@ pub fn mine_targets_until(
     target_count: i32,
     timeout_s: u64,
 ) -> CtlResult<bool> {
+    bb.target_queue.clear();
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(30));
     while start.elapsed() < deadline {

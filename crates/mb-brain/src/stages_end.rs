@@ -172,12 +172,12 @@ pub fn step_ender_dragon(
                 false,
             ));
         }
-        // Caged crystal (iron bars) or out of arrows: pillar up with cobble, break iron bars, shield feet & pop!
-        let base = BlockPos::new(cblock.x + 2, cur.y, cblock.z);
-        let _ = navigate_step_blocking(ctl, bb, base, 3, 25);
+        // Caged crystal (iron bars) or out of arrows: pillar up to crystal height, break iron bars, shield feet & pop!
         if let Some(bar) = caged {
-            let _ = navigate_step_blocking(ctl, bb, bar.offset(1, 0, 0), 2, 20);
+            let _ = navigate_step_blocking(ctl, bb, bar.offset(1, 0, 0), 2, 45);
             let _ = break_block_cached(ctl, bb, bar, 6);
+        } else {
+            let _ = navigate_step_blocking(ctl, bb, cblock.offset(2, 0, 0), 2, 45);
         }
         if bb.snap.state.block_pos.dist(cblock) <= 5.0 {
             // Place blast-shield cobblestone at feet level between player and crystal before detonating!
