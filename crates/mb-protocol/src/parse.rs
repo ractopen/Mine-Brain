@@ -12,7 +12,8 @@ pub fn parse_state(v: &Value) -> CtlResult<PlayerState> {
     }
     let p = v.get("player").unwrap_or(v);
     let pos = p
-        .get("pos")
+        .get("position")
+        .or_else(|| p.get("pos"))
         .and_then(Value::as_array)
         .filter(|a| a.len() >= 3)
         .map(|a| {
@@ -23,6 +24,18 @@ pub fn parse_state(v: &Value) -> CtlResult<PlayerState> {
             )
         })
         .unwrap_or((0.0, 64.0, 0.0));
+    let block_pos = p
+        .get("block_pos")
+        .and_then(Value::as_array)
+        .filter(|a| a.len() >= 3)
+        .map(|a| {
+            BlockPos::new(
+                a[0].as_i64().unwrap_or(0) as i32,
+                a[1].as_i64().unwrap_or(64) as i32,
+                a[2].as_i64().unwrap_or(0) as i32,
+            )
+        })
+        .unwrap_or_else(|| BlockPos::from_f64(pos.0, pos.1, pos.2));
     let vel = p
         .get("velocity")
         .or_else(|| p.get("vel"))
@@ -54,7 +67,7 @@ pub fn parse_state(v: &Value) -> CtlResult<PlayerState> {
         air: p.get("air").and_then(Value::as_i64).unwrap_or(300) as i32,
         pos,
         vel,
-        block_pos: BlockPos::from_f64(pos.0, pos.1, pos.2),
+        block_pos,
         yaw: p.get("yaw").and_then(Value::as_f64).unwrap_or(0.0),
         pitch: p.get("pitch").and_then(Value::as_f64).unwrap_or(0.0),
         on_ground: p.get("on_ground").and_then(Value::as_bool).unwrap_or(true),

@@ -266,6 +266,9 @@ pub fn step_early_stage(
             if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") >= 3 {
                 craft_recipe(ctl, bb, "diamond_pickaxe")?;
             }
+            if bb.count("diamond_pickaxe") == 0 {
+                return Ok(None);
+            }
             if bb.count("diamond_sword") == 0 && bb.count("diamond") >= 2 {
                 let _ = craft_recipe(ctl, bb, "diamond_sword");
             }

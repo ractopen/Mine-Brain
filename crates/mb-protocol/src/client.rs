@@ -23,7 +23,7 @@ pub trait HorizonClient: Send + Sync {
 
     fn entities(&self, radius: i32) -> CtlResult<Vec<EntityInfo>> {
         let r = radius.to_string();
-        parse_entities(&self.run_raw(&["entities", "--radius", &r])?)
+        parse_entities(&self.run_raw(&["entities", &r])?)
     }
 
     /// Fetch a complete tick snapshot (state + inventory + nearby entities) over the persistent socket.
@@ -83,9 +83,13 @@ pub trait HorizonClient: Send + Sync {
 
     fn find_block(&self, block: &str, radius: i32) -> CtlResult<Vec<BlockPos>> {
         let r = radius.to_string();
-        let v = self.run_raw(&["find-block", block, "--radius", &r])?;
+        let v = self.run_raw(&["find-block", block, &r])?;
         let mut out = Vec::new();
-        if let Some(arr) = v.get("blocks").and_then(Value::as_array) {
+        let arr = v
+            .get("nearest")
+            .or_else(|| v.get("blocks"))
+            .and_then(Value::as_array);
+        if let Some(arr) = arr {
             for item in arr {
                 if let Some(pos) = item.get("pos").and_then(Value::as_array) {
                     if pos.len() >= 3 {
@@ -101,10 +105,15 @@ pub trait HorizonClient: Send + Sync {
         Ok(out)
     }
 
+    /// Check open sky above `pos` via a 1x48x1 vertical `blocks` column (returns `15` if clear sky, `0` if roofed).
     fn sky_light(&self, pos: BlockPos) -> CtlResult<i32> {
-        let (x, y, z) = (pos.x.to_string(), pos.y.to_string(), pos.z.to_string());
-        let v = self.run_raw(&["light", &x, &y, &z])?;
-        Ok(v.get("sky").and_then(Value::as_i64).unwrap_or(0) as i32)
+        let top = BlockPos::new(pos.x, (pos.y + 48).min(200), pos.z);
+        let col = self.blocks_box_raw(pos.offset(0, 1, 0), top)?;
+        let roofed = col.values().any(|raw| {
+            let b = clean_block_name(raw);
+            !matches!(b, "" | "air" | "cave_air" | "void_air") && !b.ends_with("_leaves")
+        });
+        Ok(if roofed { 0 } else { 15 })
     }
 
     fn goto(&self, pos: BlockPos, near: f64, sprint: bool, timeout_s: u64) -> CtlResult<Value> {
@@ -147,15 +156,19 @@ pub trait HorizonClient: Send + Sync {
 
     fn place(&self, pos: BlockPos, item: Option<&str>, sneak: bool) -> CtlResult<Value> {
         let (x, y, z) = (pos.x.to_string(), pos.y.to_string(), pos.z.to_string());
+        if sneak {
+            let _ = self.run_raw(&["key", "shift", "down"]);
+        }
         let mut args = vec!["place", &x, &y, &z];
         if let Some(it) = item {
             args.push("--item");
             args.push(it);
         }
+        let res = self.run_raw(&args);
         if sneak {
-            args.push("--sneak");
+            let _ = self.run_raw(&["key", "shift", "up"]);
         }
-        self.run_raw(&args)
+        res
     }
 
     fn interact(&self, pos: BlockPos, face: Option<&str>) -> CtlResult<Value> {
@@ -209,14 +222,48 @@ pub trait HorizonClient: Send + Sync {
         Ok(())
     }
 
+    /// Native socket hunt: locate nearest `mob` within `radius`, close distance, and melee attack.
     fn hunt(&self, mob: &str, radius: i32) -> CtlResult<Value> {
-        let r = radius.to_string();
-        self.run_raw(&["hunt", mob, "--radius", &r])
+        let ents = self.entities(radius)?;
+        let Some(target) = ents
+            .into_iter()
+            .filter(|e| e.mob_type == mob)
+            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+        else {
+            return Err(crate::types::CtlError(format!(
+                "no '{mob}' within {radius}m"
+            )));
+        };
+        let tp = BlockPos::from_f64(target.pos.0, target.pos.1, target.pos.2);
+        let _ = self.goto(tp, 2.6, true, 6);
+        for _ in 0..5 {
+            let _ = self.attack(&target.id);
+            let alive = self
+                .entities(10)
+                .map(|list| list.iter().any(|e| e.id == target.id))
+                .unwrap_or(false);
+            if !alive {
+                break;
+            }
+            if let Ok(list) = self.entities(14) {
+                if let Some(m) = list.into_iter().find(|e| e.id == target.id) {
+                    if m.distance > 3.2 {
+                        let mp = BlockPos::from_f64(m.pos.0, m.pos.1, m.pos.2);
+                        let _ = self.goto(mp, 2.4, true, 3);
+                    }
+                }
+            }
+        }
+        Ok(serde_json::json!({ "ok": true, "mob": mob }))
     }
 
+    /// Native socket drop collector: walks over nearby item entities within `radius`.
     fn collect(&self, radius: i32) -> CtlResult<()> {
-        let r = radius.to_string();
-        let _ = self.run_raw(&["collect", "--radius", &r]);
+        let ents = self.entities(radius).unwrap_or_default();
+        for item in ents.into_iter().filter(|e| e.kind == "item").take(6) {
+            let p = BlockPos::from_f64(item.pos.0, item.pos.1, item.pos.2);
+            let _ = self.goto(p, 0.6, false, 4);
+        }
         Ok(())
     }
 
