@@ -200,6 +200,19 @@ pub fn step_early_stage(
                     180,
                 )?;
             }
+            if !bb.has_any_bed() {
+                for (wool, recipe) in WOOL_BEDS {
+                    if bb.count(wool) >= 3 {
+                        let _ = craft_recipe(ctl, bb, recipe);
+                        break;
+                    }
+                }
+            }
+            if bb.count("torch") < 16 && bb.count_any(&["coal", "charcoal"]) >= 4 {
+                for _ in 0..4 {
+                    let _ = craft_recipe(ctl, bb, "torch");
+                }
+            }
             for &meat in RAW_MEATS {
                 if bb.count(meat) > 0 {
                     let (fpos, ends_at) = start_smelt(ctl, bb, meat)?;
@@ -208,19 +221,6 @@ pub fn step_early_stage(
                         ends_at,
                         organized: false,
                     }));
-                }
-            }
-            if bb.count("torch") < 16 && bb.count_any(&["coal", "charcoal"]) >= 4 {
-                for _ in 0..4 {
-                    let _ = craft_recipe(ctl, bb, "torch");
-                }
-            }
-            if !bb.has_any_bed() {
-                for (wool, recipe) in WOOL_BEDS {
-                    if bb.count(wool) >= 3 {
-                        let _ = craft_recipe(ctl, bb, recipe);
-                        break;
-                    }
                 }
             }
             organize_and_pin(ctl, bb)?;
