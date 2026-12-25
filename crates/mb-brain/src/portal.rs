@@ -148,7 +148,6 @@ fn mine_safe_local_obsidian(
     bb: &mut Blackboard,
     target: i32,
 ) -> CtlResult<i32> {
-    let _ = prune_clutter(ctl, bb, 6);
     reclaim_nearby_water(ctl, bb);
     bb.refresh(ctl)?;
     let cur = bb.snap.state.block_pos;
@@ -159,6 +158,11 @@ fn mine_safe_local_obsidian(
         .filter(|&p| bb.world.is_safe_obsidian(p))
         .collect();
     if obs.is_empty() || !select_or_swap(ctl, bb, "diamond_pickaxe")? {
+        return Ok(0);
+    }
+    let _ = prune_clutter(ctl, bb, 6);
+    bb.refresh(ctl)?;
+    if !select_or_swap(ctl, bb, "diamond_pickaxe")? {
         return Ok(0);
     }
     let mut mined = 0;
@@ -206,6 +210,7 @@ pub fn gather_obsidian(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(60));
     let mut bad_lava: HashSet<BlockPos> = HashSet::new();
+    let mut explore_dir = 0usize;
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
         if handle_nav_reflex(ctl, bb)? {
@@ -277,20 +282,25 @@ pub fn gather_obsidian(
             }
         }
         let Some((lpos, stand)) = pour_spot else {
-            if let Some(far_lava) = ctl
-                .find_block("lava", 96)
-                .ok()
-                .and_then(|v| v.into_iter().find(|p| !bad_lava.contains(p)))
-            {
-                let _ = navigate_step_blocking(ctl, bb, far_lava.offset(0, 2, 0), 6, 40)?;
-                let _ = bb.world.sync_box(ctl, far_lava, 12, 8);
+            if let Some(far_lava) = ctl.find_block("lava", 96).ok().and_then(|v| {
+                v.into_iter()
+                    .find(|p| !bad_lava.iter().any(|b| b.dist(*p) < 16.0))
+            }) {
+                if cur.dist(far_lava) > 10.0 {
+                    let _ = navigate_step_blocking(ctl, bb, far_lava.offset(0, 2, 0), 6, 40)?;
+                    let _ = bb.world.sync_box(ctl, far_lava, 12, 8);
+                } else {
+                    bad_lava.insert(far_lava);
+                }
                 continue;
             }
             if cur.y > -46 {
                 let _ = safe_dig_down_to(ctl, bb, (cur.y - 24).max(-52), 60, false)?;
                 continue;
             }
-            let _ = navigate_step_blocking(ctl, bb, cur.offset(24, 0, 0), 3, 35)?;
+            let (dx, dz) = [(28, 0), (0, 28), (-28, 0), (0, -28)][explore_dir % 4];
+            explore_dir += 1;
+            let _ = navigate_step_blocking(ctl, bb, cur.offset(dx, 0, dz), 3, 40)?;
             continue;
         };
         if !navigate_step_blocking(ctl, bb, stand, 1, 45)? {

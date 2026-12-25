@@ -305,8 +305,7 @@ pub fn prune_clutter(
         [(1, 0), (-1, 0), (0, 1), (0, -1)]
             .into_iter()
             .find(|&(dx, dz)| {
-                is_air_like(bb.world.name_at(cur.offset(dx, 1, dz)))
-                    && is_air_like(bb.world.name_at(cur.offset(dx * 2, 1, dz * 2)))
+                (1..=4).all(|k| is_air_like(bb.world.name_at(cur.offset(dx * k, 1, dz * k))))
             })
             .map(|(dx, dz)| {
                 (
@@ -339,9 +338,11 @@ pub fn prune_clutter(
         }
     }
     if let Some((top, _, cap)) = pit_opt {
-        let _ = ctl.run_raw(&["wait", "6"]);
-        let _ = ctl.place(top, Some(&cap), false);
-        bb.world.set_block(top, format!("minecraft:{cap}"));
+        let _ = ctl.run_raw(&["wait", "8"]);
+        if select_or_swap(ctl, bb, &cap).unwrap_or(false) {
+            let _ = ctl.place(top, Some(&cap), false);
+            bb.world.set_block(top, format!("minecraft:{cap}"));
+        }
     } else if lava_opt.is_none() && dropped > 0 {
         bb.record_trash_drop(cur);
         let _ = ctl.run_raw(&["move", "back", "0.55"]);
