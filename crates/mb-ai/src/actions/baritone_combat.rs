@@ -103,7 +103,7 @@ impl BaritoneClient {
                 let _ = self.exec(ctl, "invert");
                 ws.skip_mobs
                     .insert(mob_id, Instant::now() + Duration::from_secs(6));
-                ws.stall_polls = 0;
+                ws.stall_since = None;
                 return Ok(Flow::Next);
             }
             let decision = evaluate_tactical_threat(
@@ -143,7 +143,7 @@ impl BaritoneClient {
                         }
                     }
                     let _ = self.resume(ctl);
-                    ws.stall_polls = 0;
+                    ws.stall_since = None;
                     return Ok(Flow::Next);
                 }
                 CombatAction::BlockOff => {

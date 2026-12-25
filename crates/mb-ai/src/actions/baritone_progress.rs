@@ -64,6 +64,14 @@ fn is_clearable_unstick_block(blk: &str, has_pick: bool) -> bool {
 fn try_clear(ctl: &dyn CtlClient, pos: BlockPos, has_pick: bool) {
     let blk = ctl.block(pos).unwrap_or_default();
     if is_clearable_unstick_block(&blk, has_pick) {
+        if let Ok((slots, _, _)) = ctl.inventory()
+            && let Some(tool) = crate::tools::pick_best_tool_in_hotbar(
+                &slots,
+                crate::tools::tool_type_for_block(&blk, "pickaxe"),
+            )
+        {
+            let _ = ctl.select(tool);
+        }
         let _ = ctl.break_block(pos);
     }
 }
