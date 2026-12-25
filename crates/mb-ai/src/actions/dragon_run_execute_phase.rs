@@ -1,10 +1,24 @@
-//! dragon_run (continued): items split to keep files small.
+//! dragon_run (continued): early phases G0..G4 with post-mine pickup and verified portal building.
 
 use super::dragon_run::*;
-use crate::ctl::{CtlClient, CtlResult};
+use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::inventory::{auto_equip_gear, organize_inventory};
+use crate::runlog::record_event;
 use crate::tools::FOODS;
 use crate::types::BlockPos;
+
+fn verify_and_place_obsidian(ctl: &dyn CtlClient, pos: BlockPos) -> bool {
+    if ctl.block(pos).ok().as_deref() == Some("obsidian") {
+        return true;
+    }
+    for _ in 0..2 {
+        let _ = ctl.place(pos, Some("obsidian"), false);
+        if ctl.block(pos).ok().as_deref() == Some("obsidian") {
+            return true;
+        }
+    }
+    false
+}
 
 impl DragonRunTask {
     pub(super) fn execute_phase(
@@ -44,6 +58,7 @@ impl DragonRunTask {
                                 >= 8,
                         )
                     })?;
+                    let _ = ctl.collect(8);
                     b.configure_survival(ctl, false)?;
                 }
                 let (slots, _, _) = ctl.inventory()?;
@@ -57,6 +72,7 @@ impl DragonRunTask {
                                 >= 20,
                         )
                     })?;
+                    let _ = ctl.collect(8);
                 }
                 Ok("G0 resources gathered (8+ logs, 20+ cobble); craft stone pickaxe/axe/sword + furnace".into())
             }
@@ -64,6 +80,7 @@ impl DragonRunTask {
                 b.configure_survival(ctl, false)?;
                 for mob in ["cow", "pig", "sheep", "chicken"] {
                     let _ = ctl.hunt(mob, 25);
+                    let _ = ctl.collect(8);
                     let (slots, _, _) = ctl.inventory()?;
                     let meat_and_food = count_any(&count_items(&slots), FOODS)
                         + count_any(
@@ -79,6 +96,7 @@ impl DragonRunTask {
                     let (s, _, _) = c.inventory()?;
                     Ok(count_any(&count_items(&s), &["coal"]) >= 12)
                 })?;
+                let _ = ctl.collect(8);
                 Ok("G1 food & coal gathered; smelt food and craft bed if 3+ wool".into())
             }
             DragonPhase::G2IronAge => {
@@ -89,6 +107,7 @@ impl DragonRunTask {
                     let cm = count_items(&s);
                     Ok(count_any(&cm, &["raw_iron", "iron_ingot"]) >= 28)
                 })?;
+                let _ = ctl.collect(8);
                 Ok("G2 iron mined (28+); smelt and craft full iron armor + shield + water bucket + flint & steel".into())
             }
             DragonPhase::G3DiamondAndObsidian => {
@@ -103,26 +122,54 @@ impl DragonRunTask {
                         let (s, _, _) = c.inventory()?;
                         Ok(count_any(&count_items(&s), &["diamond"]) >= 5)
                     })?;
+                    let _ = ctl.collect(8);
                     return Ok(
                         "G3 diamonds gathered (5+); craft diamond_pickaxe then mine obsidian"
                             .into(),
                     );
                 }
+                // Guard: do not re-mine obsidian if a lit nether_portal is already right here.
+                if let Ok(portals) = ctl.find_block("nether_portal", 16)
+                    && !portals.is_empty()
+                {
+                    let _ = b.goto_xyz(ctl, portals[0]);
+                    return Ok("G3 skipped obsidian mine: lit nether_portal already nearby".into());
+                }
+                let had_water = count_any(&counts, &["water_bucket"]) > 0;
                 b.mine(ctl, Some(10), &["obsidian"])?;
                 b.wait_while(ctl, 480, 1500, self.config.min_hp, |c| {
                     let (s, _, _) = c.inventory()?;
                     Ok(count_any(&count_items(&s), &["obsidian"]) >= 10)
                 })?;
+                let _ = ctl.collect(8);
+                if had_water
+                    && let Ok((after, _, _)) = ctl.inventory()
+                    && count_any(&count_items(&after), &["water_bucket"]) == 0
+                {
+                    record_event(
+                        ctl,
+                        "water_bucket_empty",
+                        "water_bucket emptied during obsidian/lava interaction; re-evaluate bucket",
+                    );
+                }
                 Ok("G3 obsidian gathered (10+); ready to build Nether Portal".into())
             }
             DragonPhase::G4BuildNetherPortal => {
+                // If a lit portal already exists nearby, enter it instead of building a second one.
+                if let Ok(portals) = ctl.find_block("nether_portal", 16)
+                    && let Some(&portal_pos) = portals.first()
+                {
+                    let _ = b.goto_xyz(ctl, portal_pos);
+                    return Ok(format!(
+                        "G4 reusing existing lit nether_portal at ({},{},{})",
+                        portal_pos.x, portal_pos.y, portal_pos.z
+                    ));
+                }
                 let st = ctl.state()?;
-                // Build a 4x5 portal (10 obsidian + air interior) 3 blocks ahead on flat ground.
                 let ox = st.block_pos.x + 3;
                 let oy = st.block_pos.y;
                 let oz = st.block_pos.z;
                 let frame = [
-                    // Bottom row (2)
                     BlockPos {
                         x: ox,
                         y: oy,
@@ -133,7 +180,6 @@ impl DragonRunTask {
                         y: oy,
                         z: oz,
                     },
-                    // Left pillar (3)
                     BlockPos {
                         x: ox - 1,
                         y: oy + 1,
@@ -149,7 +195,6 @@ impl DragonRunTask {
                         y: oy + 3,
                         z: oz,
                     },
-                    // Right pillar (3)
                     BlockPos {
                         x: ox + 2,
                         y: oy + 1,
@@ -165,7 +210,6 @@ impl DragonRunTask {
                         y: oy + 3,
                         z: oz,
                     },
-                    // Top row (2)
                     BlockPos {
                         x: ox,
                         y: oy + 4,
@@ -177,8 +221,19 @@ impl DragonRunTask {
                         z: oz,
                     },
                 ];
+                let mut placed = 0usize;
                 for pos in frame {
-                    let _ = ctl.place(pos, Some("obsidian"), false);
+                    if verify_and_place_obsidian(ctl, pos) {
+                        placed += 1;
+                    }
+                }
+                if placed < frame.len() {
+                    let msg = format!(
+                        "portal frame incomplete ({placed}/{} obsidian verified at ({ox},{oy},{oz})); aborting so G3 does not re-mine placed frame",
+                        frame.len()
+                    );
+                    record_event(ctl, "portal_failed", msg.clone());
+                    return Err(CtlError(msg));
                 }
                 let _ = ctl.select("flint_and_steel");
                 let _ = ctl.interact(BlockPos {
@@ -186,6 +241,17 @@ impl DragonRunTask {
                     y: oy,
                     z: oz,
                 });
+                let lit = ctl
+                    .find_block("nether_portal", 8)
+                    .map(|v| !v.is_empty())
+                    .unwrap_or(false);
+                if !lit {
+                    let msg = format!(
+                        "portal frame placed at ({ox},{oy},{oz}) but ignition did not produce nether_portal"
+                    );
+                    record_event(ctl, "portal_failed", msg.clone());
+                    return Err(CtlError(msg));
+                }
                 let _ = b.goto_xyz(
                     ctl,
                     BlockPos {

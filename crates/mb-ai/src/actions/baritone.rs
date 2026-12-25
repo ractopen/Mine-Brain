@@ -100,13 +100,14 @@ impl BaritoneClient {
             ("enterPortal", "false"),
             ("antiCheatCompatibility", "false"),
             ("blockBreakAdditionalPenalty", "0.5"),
-            ("mineDropLoiterDurationMSThanksLouca", "50"),
+            // Wait long enough for mined item entities to settle & get picked up instead of walking away.
+            ("mineDropLoiterDurationMSThanksLouca", "450"),
             ("legitMine", if legit_mine { "true" } else { "false" }),
         ];
         for (k, v) in settings {
             let _ = self.exec(ctl, &format!("set {k} {v}"));
         }
-        std::thread::sleep(Duration::from_millis(150));
+        crate::tick::wait(Duration::from_millis(150));
         Ok(())
     }
 

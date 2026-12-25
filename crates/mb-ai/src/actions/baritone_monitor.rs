@@ -125,7 +125,7 @@ impl BaritoneClient {
                 let _ = ctl.select(&food.item);
                 // Eating in Horizon requires holding right-click for ~32 ticks (1.8s), not a single use-item tap!
                 let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                std::thread::sleep(Duration::from_millis(1850));
+                crate::tick::wait(Duration::from_millis(1850));
                 let _ = ctl.run_raw(&["mouse", "right", "up"]);
                 let _ = self.resume(ctl);
             }
@@ -157,7 +157,7 @@ impl BaritoneClient {
 
             self.check_progress(ctl, &st, &mut ws)?;
 
-            std::thread::sleep(step);
+            crate::tick::wait(step);
         }
     }
 }

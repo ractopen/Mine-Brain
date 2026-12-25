@@ -1,14 +1,47 @@
-//! Structured live telemetry logger for iterative Dragon Run debugging & optimization.
-//! Writes JSONL snapshots (`~/.local/state/horizon-mine/run_events.jsonl`) capturing player state,
-//! nearby mobs/attackers, HP changes, Baritone commands, crafting, stalls, and deaths.
+//! Structured live telemetry logger for Dragon Run debugging & optimization.
+//! Supports `MINEBRAIN_LOG_PATH` (per-instance log file) and `MINEBRAIN_LOG_MODE=incidents`
+//! (buffers routine events in memory and writes to disk only on deaths, stalls, or failure loops).
 
 use crate::telemetry::TelemetrySource;
 use crate::types::strip_mc_prefix;
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Environment variable overriding the JSONL log path.
+pub const LOG_PATH_ENV: &str = "MINEBRAIN_LOG_PATH";
+/// Environment variable controlling verbosity: `all` (default) or `incidents`.
+pub const LOG_MODE_ENV: &str = "MINEBRAIN_LOG_MODE";
+
+const RING_CAP: usize = 5;
+static RECENT: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+
+/// Event names always persisted in `incidents` mode.
+pub fn is_incident_event(event: &str) -> bool {
+    matches!(
+        event,
+        "player_death"
+            | "known_failure_loop"
+            | "stalled"
+            | "rejected"
+            | "timeout"
+            | "safety_stop"
+            | "portal_failed"
+            | "task_error"
+            | "auto_unstick"
+    )
+}
+
+/// True when `MINEBRAIN_LOG_MODE=incidents`.
+pub fn incidents_only_mode() -> bool {
+    std::env::var(LOG_MODE_ENV)
+        .map(|v| v.trim().eq_ignore_ascii_case("incidents"))
+        .unwrap_or(false)
+}
 
 /// Nearby entity snapshot for combat/danger analysis.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +69,11 @@ pub struct RunEvent {
 }
 
 pub fn default_log_path() -> PathBuf {
+    if let Ok(custom) = std::env::var(LOG_PATH_ENV)
+        && !custom.trim().is_empty()
+    {
+        return PathBuf::from(custom.trim());
+    }
     if let Ok(home) = std::env::var("HOME") {
         return PathBuf::from(home).join(".local/state/horizon-mine/run_events.jsonl");
     }
@@ -49,10 +87,46 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Capture a live snapshot of player state, nearby mobs (`<= 16m`), and key items, then append to JSONL.
+fn push_breadcrumb(event: &str, detail: &str) {
+    if let Ok(mut q) = RECENT.lock() {
+        if q.len() >= RING_CAP {
+            q.pop_front();
+        }
+        q.push_back(format!("{event}: {detail}"));
+    }
+}
+
+fn take_breadcrumbs() -> String {
+    let Ok(mut q) = RECENT.lock() else {
+        return String::new();
+    };
+    if q.is_empty() {
+        return String::new();
+    }
+    let joined = q.iter().cloned().collect::<Vec<_>>().join(" -> ");
+    q.clear();
+    joined
+}
+
+/// Capture a live snapshot and append to JSONL (respects `MINEBRAIN_LOG_MODE=incidents`).
 pub fn record_event(src: &dyn TelemetrySource, event: &str, detail: impl Into<String>) {
+    let detail = detail.into();
+    if incidents_only_mode() && !is_incident_event(event) {
+        push_breadcrumb(event, &detail);
+        return;
+    }
+    let enriched = if incidents_only_mode() {
+        let trail = take_breadcrumbs();
+        if trail.is_empty() {
+            detail
+        } else {
+            format!("{detail} | trail=[{trail}]")
+        }
+    } else {
+        detail
+    };
     let path = default_log_path();
-    let _ = record_event_to(&path, src, event, detail.into());
+    let _ = record_event_to(&path, src, event, enriched);
 }
 
 pub fn record_event_to(

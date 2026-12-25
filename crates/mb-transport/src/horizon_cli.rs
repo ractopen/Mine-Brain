@@ -36,6 +36,7 @@ pub fn find_horizon_ctl() -> CtlResult<PathBuf> {
     }
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         version_roots.push(PathBuf::from(&home).join(".local/share/horizon-launcher/versions"));
+        version_roots.push(PathBuf::from(&home).join("Apps/mors-baritone/versions"));
         version_roots.push(
             PathBuf::from(&home).join("Library/Application Support/horizon-launcher/versions"),
         );
@@ -64,19 +65,30 @@ pub fn find_horizon_ctl() -> CtlResult<PathBuf> {
 #[derive(Debug, Clone)]
 pub struct HorizonCtlCli {
     pub ctl_bin: PathBuf,
+    /// Optional explicit Horizon control socket passed via `--socket` (from `HORIZON_SOCKET`).
+    pub socket_path: Option<PathBuf>,
 }
 
 impl HorizonCtlCli {
     pub fn new() -> CtlResult<Self> {
+        let socket_path = std::env::var("HORIZON_SOCKET")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from);
         Ok(Self {
             ctl_bin: find_horizon_ctl()?,
+            socket_path,
         })
     }
 }
 
 impl CtlClient for HorizonCtlCli {
     fn run_raw(&self, args: &[&str]) -> CtlResult<Value> {
-        let output = Command::new(&self.ctl_bin)
+        let mut cmd = Command::new(&self.ctl_bin);
+        if let Some(sock) = &self.socket_path {
+            cmd.arg("--socket").arg(sock);
+        }
+        let output = cmd
             .args(args)
             .output()
             .map_err(|e| CtlError(format!("failed to spawn horizon-ctl: {e}")))?;

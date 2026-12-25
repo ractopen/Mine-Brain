@@ -85,3 +85,15 @@ fn memory_roundtrip_and_chest_ledger() {
 fn missing_log_file_yields_empty_tail() {
     assert!(tail_formatted(&temp_path("absent.jsonl"), 3).is_empty());
 }
+
+#[test]
+fn incident_classifier_matches_failures_only() {
+    use mb_core::runlog::is_incident_event;
+    assert!(is_incident_event("player_death"));
+    assert!(is_incident_event("known_failure_loop"));
+    assert!(is_incident_event("portal_failed"));
+    assert!(is_incident_event("stalled"));
+    assert!(!is_incident_event("baritone_cmd"));
+    assert!(!is_incident_event("goal_done"));
+    assert!(!is_incident_event("note"));
+}

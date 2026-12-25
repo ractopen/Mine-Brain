@@ -44,6 +44,11 @@ pub struct WorldMemory {
 
 impl WorldMemory {
     pub fn default_path() -> PathBuf {
+        if let Ok(custom) = std::env::var("MINEBRAIN_MEMORY_PATH")
+            && !custom.trim().is_empty()
+        {
+            return PathBuf::from(custom.trim());
+        }
         let home = std::env::var("HOME")
             .or_else(|_| std::env::var("USERPROFILE"))
             .unwrap_or_else(|_| ".".into());
