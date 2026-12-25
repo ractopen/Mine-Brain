@@ -12,15 +12,17 @@ use mb_world::rules::{ALL_LOGS, ALL_PLANKS, best_tool_for_block, recipe_grid};
 pub use crate::smelt::{finish_smelt, start_smelt};
 
 pub(crate) fn find_slot_any(bb: &Blackboard, accepted: &[&str], min_count: i32) -> Option<i32> {
-    bb.snap
-        .slots
-        .iter()
-        .find(|s| {
-            (0..=35).contains(&s.slot)
-                && accepted.contains(&s.item.as_str())
-                && s.count >= min_count
-        })
-        .map(|s| s.slot)
+    for &want in accepted {
+        if let Some(s) = bb
+            .snap
+            .slots
+            .iter()
+            .find(|s| (0..=35).contains(&s.slot) && s.item == want && s.count >= min_count)
+        {
+            return Some(s.slot);
+        }
+    }
+    None
 }
 
 fn is_station_dry(bb: &Blackboard, pos: BlockPos) -> bool {

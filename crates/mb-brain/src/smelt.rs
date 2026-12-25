@@ -54,6 +54,14 @@ pub fn start_smelt(
     }
 
     let (fpos1, _) = ensure_station(ctl, bb, "furnace")?;
+    let mut furnaces = vec![fpos1];
+    // Drain any leftover items already sitting inside an existing furnace before loading.
+    if ctl.interact(fpos1, None).is_ok() {
+        let _ = ctl.click_slot(302, false, true);
+        let _ = ctl.click_slot(301, false, true);
+        let _ = ctl.click_slot(300, false, true);
+        let _ = ctl.close_screen();
+    }
     bb.refresh(ctl)?;
     let Some(in_slot1) = find_slot_any(bb, &[input_item], 1) else {
         return Err(CtlError(format!("No {input_item} to smelt")));
@@ -75,8 +83,6 @@ pub fn start_smelt(
         .find(|s| s.slot == fuel_slot1)
         .map(|s| s.count)
         .unwrap_or(1);
-
-    let mut furnaces = vec![fpos1];
     let can_dual = in_count >= 6 && fuel_count >= 2 && bb.count("furnace") >= 1;
     load_furnace(ctl, fpos1, in_slot1, fuel_slot1, can_dual)?;
 
@@ -130,8 +136,10 @@ pub fn finish_smelt(
     furnaces: &[BlockPos],
 ) -> CtlResult<()> {
     for &fpos in furnaces {
-        let _ = navigate_step_blocking(ctl, bb, fpos, 2, 16);
-        if ctl.interact(fpos, None).is_ok() {
+        let _ = navigate_step_blocking(ctl, bb, fpos, 2, 30);
+        let opened = ctl.interact(fpos, None).is_ok()
+            || (ctl.goto(fpos, 1.8, false, 5).is_ok() && ctl.interact(fpos, None).is_ok());
+        if opened {
             let _ = ctl.click_slot(302, false, true);
             let _ = ctl.click_slot(301, false, true);
             let _ = ctl.click_slot(300, false, true);
@@ -181,7 +189,9 @@ pub fn pick_smelt_side_task(bb: &Blackboard, fpos: BlockPos) -> Option<BlockPos>
             .into_iter()
             .find(|&p| {
                 p.dist(fpos) <= 14.0
-                    && (p.y - fpos.y).abs() <= 5
+                    && p.y >= fpos.y - 1
+                    && p != cur.offset(0, -1, 0)
+                    && (p.y - fpos.y).abs() <= 4
                     && !bb.bad_targets.contains(&p)
                     && bb.world.has_exposed_face(p)
                     && bb.world.is_safe_break(p)
