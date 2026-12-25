@@ -86,6 +86,9 @@ In `incidents` mode:
 17. **`/b surface` open-air valley fallback (`GoalYLevel`):**
     - In an open-air ravine/valley below `min_y` (`y = 56 < 63`), `/b surface` sees the sky overhead and immediately exits with `"No higher location found"`, causing `ActionStep::Surface` to stall waiting for `y >= 63`.
     - Rule: If `/b surface` reports `"No higher location found"`, `ActionStep::Surface` immediately falls back to `/b goto <min_y>` (`GoalYLevel`) to climb out.
+18. **Unshielded/unarmored no-charge combat & 250ms tool-swap polling:**
+    - Never melee-charge (`CritFight`) zombies/skeletons when `!has_shield && armor_pieces == 0` (naked Stone Age); wall off (`BlockOff`) at `<= 5.5m` or `Avoid` from distance until a shield/armor is equipped.
+    - Poll `select_tool_for_looking` at `250ms` in `bmine`/`surface` (with wall-clock `Instant` stall timers) so shovel/pickaxe/axe swaps happen immediately as the crosshair crosses dirt/stone/wood.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 

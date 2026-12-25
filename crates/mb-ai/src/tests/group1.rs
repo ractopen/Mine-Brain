@@ -106,6 +106,29 @@ fn tactical_combat_decision_crit_vs_block_vs_avoid() {
         ),
         CombatAction::BlockOff
     );
+    // Lone zombie while unshielded + unarmored -> BlockOff close, Avoid at range (never face-rush!).
+    assert_eq!(
+        evaluate_tactical_threat(
+            &[("zombie", 4.6)],
+            20.0,
+            Some("stone_sword"),
+            0,
+            false,
+            true
+        ),
+        CombatAction::BlockOff
+    );
+    assert_eq!(
+        evaluate_tactical_threat(
+            &[("zombie", 7.5)],
+            20.0,
+            Some("stone_sword"),
+            0,
+            false,
+            true
+        ),
+        CombatAction::Avoid
+    );
     // Full diamond armor + shield + diamond_sword vs 2 zombies -> CritFight!
     assert_eq!(
         evaluate_tactical_threat(

@@ -105,6 +105,16 @@ pub fn evaluate_tactical_threat(
         };
     }
 
+    // Unshielded & unarmored guard: never melee-charge zombies/skeletons without a shield or armor.
+    // Wall off close threats if we have blocks, otherwise keep distance until Iron Age shield/armor.
+    if !has_shield && armor_pieces == 0 {
+        return if has_blocks && closest_dist <= 5.5 {
+            CombatAction::BlockOff
+        } else {
+            CombatAction::Avoid
+        };
+    }
+
     let hp_scale = (hp / 20.0).clamp(0.1, 1.0);
     let armor_power = (armor_pieces.min(4) as f64) * 8.0;
     let shield_power = if has_shield { 25.0 } else { 0.0 };
