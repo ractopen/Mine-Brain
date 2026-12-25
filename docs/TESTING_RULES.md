@@ -89,6 +89,9 @@ In `incidents` mode:
 18. **Unshielded/unarmored no-charge combat & 250ms tool-swap polling:**
     - Never melee-charge (`CritFight`) zombies/skeletons when `!has_shield && armor_pieces == 0` (naked Stone Age); wall off (`BlockOff`) at `<= 5.5m` or `Avoid` from distance until a shield/armor is equipped.
     - Poll `select_tool_for_looking` at `250ms` in `bmine`/`surface` (with wall-clock `Instant` stall timers) so shovel/pickaxe/axe swaps happen immediately as the crosshair crosses dirt/stone/wood.
+19. **Creeper & `BlockOff` retreat discipline (never walk back into a creeper/barrier):**
+    - After placing a blast block against an unshielded creeper (`<= 6.5m`), turn 180 degrees away, sprint forward `1.8s`, and hold `/b invert` for `2.5s` without adding the creeper to `skip_mobs` — never immediately resume Baritone straight back into the creeper.
+    - Similarly, after `BlockOff`, back up `1.0s` and invert Baritone for `2.2s` so Baritone does not immediately break through its own barrier.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 

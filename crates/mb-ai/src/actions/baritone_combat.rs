@@ -148,23 +148,31 @@ impl BaritoneClient {
                 }
                 CombatAction::BlockOff => {
                     println!(
-                        "[Combat] BlockOff vs '{mob}' (HP={:.1}, horde={horde}); placing barrier...",
+                        "[Combat] BlockOff vs '{mob}' (HP={:.1}, horde={horde}); placing barrier & backing off...",
                         st.health
                     );
                     let _ = self.pause(ctl);
+                    crate::tick::wait(Duration::from_millis(100));
                     let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
+                    let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);
+                    let _ = ctl.run_raw(&["move", "back", "1.0"]);
                     record_event(
                         ctl,
                         "block_off",
                         format!("Blocked off '{mob}' (placed={placed}, horde={horde})"),
                     );
                     ws.skip_mobs
-                        .insert(mob_id, Instant::now() + Duration::from_secs(12));
+                        .insert(mob_id, Instant::now() + Duration::from_secs(6));
+                    // Invert goal briefly so Baritone walks AWAY instead of immediately mining through our barrier!
                     let _ = self.resume(ctl);
+                    let _ = self.exec(ctl, "invert");
+                    crate::tick::wait(Duration::from_millis(2200));
+                    let _ = self.exec(ctl, "invert");
+                    ws.stall_since = None;
                     return Ok(Flow::Next);
                 }
                 CombatAction::Avoid => {
-                    // Fast directional shield block OR active Creeper blast-shield + backpedal!
+                    // Fast directional shield block OR active Creeper blast-block + sprint away!
                     if has_shield_equipped(ctl)
                         && RANGED_OR_BLAST_THREATS.contains(&mob.as_str())
                         && ((mob == "creeper" && dist <= 5.0) || (mob != "creeper" && dist <= 12.0))
@@ -178,14 +186,24 @@ impl BaritoneClient {
                             .insert(mob_id, Instant::now() + Duration::from_secs(4));
                         return Ok(Flow::Next);
                     }
-                    if mob == "creeper" && dist <= 5.5 {
+                    if mob == "creeper" && dist <= 6.5 {
                         println!(
-                            "[Combat] Creeper at {dist:.1}m (no shield)! Placing blast block & backing away..."
+                            "[Combat] Creeper at {dist:.1}m (no shield)! Placing blast block & sprinting away..."
                         );
                         let _ = self.pause(ctl);
-                        let placed = try_block_off(ctl, st.block_pos, mpos, &slots);
-                        let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);
-                        let _ = ctl.run_raw(&["move", "back", "1.4"]);
+                        crate::tick::wait(Duration::from_millis(100));
+                        let placed = if dist <= 5.5 {
+                            try_block_off(ctl, st.block_pos, mpos, &slots)
+                        } else {
+                            false
+                        };
+                        // Turn 180° AWAY from the creeper and sprint forward (~5.6 m/s vs 2.8 m/s backpedal).
+                        let away_x = 2.0 * st.pos.0 - mpos.0;
+                        let away_z = 2.0 * st.pos.2 - mpos.2;
+                        let _ = ctl.look_at(away_x, st.pos.1 + 1.0, away_z);
+                        let _ = ctl.run_raw(&["key", "ctrl", "down"]);
+                        let _ = ctl.run_raw(&["move", "forward", "1.8"]);
+                        let _ = ctl.run_raw(&["key", "ctrl", "up"]);
                         record_event(
                             ctl,
                             "creeper_evade",
@@ -193,9 +211,12 @@ impl BaritoneClient {
                                 "Evaded creeper id={mob_id} at {dist:.1}m (blast_block={placed})"
                             ),
                         );
+                        // Keep Baritone inverted briefly so it never immediately walks back into the creeper!
                         let _ = self.resume(ctl);
-                        ws.skip_mobs
-                            .insert(mob_id, Instant::now() + Duration::from_secs(3));
+                        let _ = self.exec(ctl, "invert");
+                        crate::tick::wait(Duration::from_millis(2500));
+                        let _ = self.exec(ctl, "invert");
+                        ws.stall_since = None;
                         return Ok(Flow::Next);
                     }
                     if dist <= 5.0 {
