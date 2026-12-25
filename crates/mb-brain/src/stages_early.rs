@@ -11,6 +11,19 @@ use mb_protocol::types::CtlResult;
 use mb_world::blocks::is_air_like;
 use mb_world::rules::{ALL_LOGS, RAW_MEATS, STONE_MATS, pickaxe_tier};
 
+fn smelt_act(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    item: &str,
+) -> CtlResult<Option<ActiveAction>> {
+    let (fpos, ends_at) = start_smelt(ctl, bb, item)?;
+    Ok(Some(ActiveAction::SmeltWait {
+        fpos,
+        ends_at,
+        organized: false,
+    }))
+}
+
 /// Determine the current active stage strictly from live `Blackboard` state (zero stale flags!).
 pub fn select_stage(bb: &Blackboard) -> Stage {
     let st = &bb.snap.state;
@@ -172,18 +185,28 @@ pub fn step_early_stage(
                     if !hit {
                         let cur = bb.snap.state.block_pos;
                         if bb.cheat_locate {
-                            for (sx, sz) in [(3, 0), (-3, 0), (0, 3), (0, -3)] {
-                                let sp = cur.offset(sx, 1, sz);
-                                if is_air_like(bb.world.name_at(sp))
-                                    && is_air_like(bb.world.name_at(sp.offset(0, 1, 0)))
+                            let mut summoned = 0u8;
+                            for (sx, sz) in [(2, 0), (-2, 0), (0, 2), (0, -2), (3, 0), (-3, 0)] {
+                                if summoned >= 3 {
+                                    break;
+                                }
+                                if let Some(sp) =
+                                    (0..=4).map(|dy| cur.offset(sx, dy, sz)).find(|&p| {
+                                        is_air_like(bb.world.name_at(p))
+                                            && is_air_like(bb.world.name_at(p.offset(0, 1, 0)))
+                                            && !is_air_like(bb.world.name_at(p.offset(0, -1, 0)))
+                                    })
                                 {
                                     let _ = ctl.command(&format!(
                                         "summon minecraft:sheep {} {} {}",
                                         sp.x, sp.y, sp.z
                                     ));
+                                    summoned += 1;
                                 }
                             }
-                            continue;
+                            if summoned > 0 {
+                                continue;
+                            }
                         }
                         let (dx, dz) = [(18, 0), (0, 18), (-18, 0), (0, -18)][attempt % 4];
                         let _ = ctl.goto(cur.offset(dx, 0, dz), 3.0, true, 6);
@@ -215,12 +238,7 @@ pub fn step_early_stage(
             }
             for &meat in RAW_MEATS {
                 if bb.count(meat) > 0 {
-                    let (fpos, ends_at) = start_smelt(ctl, bb, meat)?;
-                    return Ok(Some(ActiveAction::SmeltWait {
-                        fpos,
-                        ends_at,
-                        organized: false,
-                    }));
+                    return smelt_act(ctl, bb, meat);
                 }
             }
             organize_and_pin(ctl, bb)?;
@@ -240,12 +258,7 @@ pub fn step_early_stage(
                 mine_targets_until(ctl, bb, &["gravel"], &["flint"], 1, 90)?;
             }
             if bb.count("raw_iron") > 0 {
-                let (fpos, ends_at) = start_smelt(ctl, bb, "raw_iron")?;
-                return Ok(Some(ActiveAction::SmeltWait {
-                    fpos,
-                    ends_at,
-                    organized: false,
-                }));
+                return smelt_act(ctl, bb, "raw_iron");
             }
             if bb.wood_plank_equivalents() < 8 && surface_to_sky(ctl, bb, 63, 120)? {
                 let _ = mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 4, 90);
@@ -322,12 +335,7 @@ pub fn step_early_stage(
                     )?;
                 }
                 if bb.count("raw_gold") > 0 {
-                    let (fpos, ends_at) = start_smelt(ctl, bb, "raw_gold")?;
-                    return Ok(Some(ActiveAction::SmeltWait {
-                        fpos,
-                        ends_at,
-                        organized: false,
-                    }));
+                    return smelt_act(ctl, bb, "raw_gold");
                 }
                 if bb.count("gold_ingot") >= 4 {
                     craft_recipe(ctl, bb, "golden_boots")?;
