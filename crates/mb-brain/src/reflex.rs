@@ -196,7 +196,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 7.5
             };
             let max_dy = if is_ranged { 8.0 } else { 4.0 };
-            let visible = e.distance <= 5.0
+            let visible = e.distance <= 2.5
                 || took_damage
                 || (st.health < 10.0 && e.distance <= 10.0)
                 || bb
@@ -245,7 +245,12 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             }
             let mut in_reach = mdist <= 4.2;
             if !in_reach {
-                let _ = ctl.goto(BlockPos::from_f64(mpos.0, mpos.1, mpos.2), 2.5, true, 3);
+                let goto_ok = ctl
+                    .goto(BlockPos::from_f64(mpos.0, mpos.1, mpos.2), 2.5, true, 3)
+                    .is_ok();
+                if !goto_ok && !took_damage {
+                    return Ok(ReflexOutcome::Clear);
+                }
                 in_reach = ctl
                     .entities(6)
                     .map(|es| es.iter().any(|e| e.id == mid && e.distance <= 4.2))
@@ -253,6 +258,8 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             }
             if in_reach {
                 let _ = ctl.attack(&mid);
+            } else if !took_damage {
+                return Ok(ReflexOutcome::Clear);
             }
             return Ok(ReflexOutcome::Handled("melee_defense"));
         }
