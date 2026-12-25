@@ -36,7 +36,10 @@ pub(super) enum Flow {
 pub(super) struct WaitState {
     pub anchor_xz: Option<(i32, i32)>,
     pub last_inv_total: i32,
-    pub stall_polls: u32,
+    pub stall_since: Option<Instant>,
+    pub ground_cover_swept: bool,
+    pub hard_reject_checked: bool,
+    pub soft_reject_checked: bool,
     pub unstuck_tried: bool,
     pub sprint_conserved: bool,
     pub skip_mobs: HashMap<String, Instant>,
@@ -50,7 +53,10 @@ impl WaitState {
                 .inventory()
                 .map(|(s, _, _)| s.iter().map(|x| x.count).sum())
                 .unwrap_or(0),
-            stall_polls: 0,
+            stall_since: None,
+            ground_cover_swept: false,
+            hard_reject_checked: false,
+            soft_reject_checked: false,
             unstuck_tried: false,
             sprint_conserved: false,
             skip_mobs: HashMap::new(),

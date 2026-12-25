@@ -136,6 +136,48 @@ pub fn tool_type_for_block<'a>(block_name: &str, default_tool: &'a str) -> &'a s
         "axe"
     } else if clean == "cobweb" {
         "sword"
+    } else if clean.ends_with("_ore")
+        || clean.ends_with("_stone")
+        || clean.ends_with("_bricks")
+        || clean.ends_with("_terracotta")
+        || clean.ends_with("_concrete")
+        || clean.contains("deepslate")
+        || clean.contains("blackstone")
+        || clean.contains("sandstone")
+        || clean.contains("copper")
+        || clean.contains("obsidian")
+        || matches!(
+            clean,
+            "stone"
+                | "cobblestone"
+                | "mossy_cobblestone"
+                | "andesite"
+                | "diorite"
+                | "granite"
+                | "tuff"
+                | "calcite"
+                | "dripstone_block"
+                | "pointed_dripstone"
+                | "netherrack"
+                | "basalt"
+                | "smooth_basalt"
+                | "magma_block"
+                | "terracotta"
+                | "furnace"
+                | "blast_furnace"
+                | "smoker"
+                | "iron_block"
+                | "gold_block"
+                | "diamond_block"
+                | "coal_block"
+                | "ancient_debris"
+                | "amethyst_block"
+                | "ice"
+                | "packed_ice"
+                | "blue_ice"
+        )
+    {
+        "pickaxe"
     } else {
         default_tool
     }
@@ -259,56 +301,6 @@ pub fn format_eta(seconds: u64) -> String {
         format!("~{seconds}s")
     } else {
         format!("~{}m {}s", seconds / 60, seconds % 60)
-    }
-}
-
-/// Select the right hotbar tool for the currently looked-at block (`shovel`/`axe`/`pickaxe`),
-/// falling back to `fallback_kind` when `looking_at` is empty or hand-breakable.
-/// Preserves throwaway building blocks when Baritone is not actively mining (so pillaring/bridging works).
-pub fn select_tool_for_looking(
-    ctl: &dyn crate::ctl::CtlClient,
-    slots: &[InventorySlot],
-    fallback_kind: Option<&str>,
-) {
-    let Ok(st) = ctl.state() else {
-        return;
-    };
-    let held_is_building_block = st.held.as_deref().is_some_and(|h| {
-        matches!(
-            h,
-            "cobblestone"
-                | "cobbled_deepslate"
-                | "dirt"
-                | "netherrack"
-                | "stone"
-                | "sandstone"
-                | "andesite"
-                | "diorite"
-                | "granite"
-                | "tuff"
-                | "oak_planks"
-                | "birch_planks"
-                | "spruce_planks"
-        )
-    });
-    if held_is_building_block && !st.mining {
-        return;
-    }
-    let target_kind = ctl
-        .looking_at()
-        .ok()
-        .flatten()
-        .map(|(_, blk)| tool_type_for_block(&blk, "hand"))
-        .filter(|&k| k != "hand")
-        .or(fallback_kind);
-    let Some(kind) = target_kind else {
-        return;
-    };
-    let Some(best) = pick_best_tool_in_hotbar(slots, kind) else {
-        return;
-    };
-    if st.held.as_deref() != Some(best) {
-        let _ = ctl.select(best);
     }
 }
 

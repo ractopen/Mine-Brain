@@ -70,7 +70,7 @@ impl TaskEngine {
                 println!("[TaskEngine] Surfacing (y >= {min_y}): {sent}");
                 record_event(ctl, "surface_start", format!("min_y={min_y}"));
                 self.baritone
-                    .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
+                    .wait_while(ctl, *timeout_s, 500, self.min_hp, |c| {
                         let st = c.state()?;
                         if let Ok((slots, _, _)) = c.inventory() {
                             select_tool_for_looking(c, &slots, Some("pickaxe"));
@@ -218,7 +218,7 @@ impl TaskEngine {
                 let sent = self.baritone.goto_xyz(ctl, pos)?;
                 println!("[TaskEngine] {sent}");
                 self.baritone
-                    .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
+                    .wait_while(ctl, *timeout_s, 500, self.min_hp, |c| {
                         Ok(c.state()?.block_pos.manhattan(pos) <= 4)
                     })
             }

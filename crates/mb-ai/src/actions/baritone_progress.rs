@@ -96,35 +96,41 @@ impl BaritoneClient {
             .unwrap_or(false);
 
         if near_anchor && !inv_changed {
-            ws.stall_polls += 1;
+            let since = *ws.stall_since.get_or_insert_with(std::time::Instant::now);
+            let stall_s = since.elapsed().as_secs();
             // Fail fast after 4s only on hard fatal Baritone rejections (e.g. allowBreak=false).
             // "No path to the goal" during MineProcess only blacklists ONE unreachable vein before
             // Baritone automatically re-paths to the next closest vein, so wait until after Unstick (16s).
-            if ws.stall_polls == 4
-                && let Ok(msgs) = ctl.messages()
-                && let Some(err_line) = msgs
-                    .iter()
-                    .take(2)
-                    .find(|m| m.contains("Unable to mine") || m.contains("Unable to do it"))
-            {
-                let _ = self.stop(ctl);
-                record_event(ctl, "rejected", err_line.clone());
-                return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
+            if stall_s >= 4 && !ws.hard_reject_checked {
+                ws.hard_reject_checked = true;
+                if let Ok(msgs) = ctl.messages()
+                    && let Some(err_line) = msgs
+                        .iter()
+                        .take(2)
+                        .find(|m| m.contains("Unable to mine") || m.contains("Unable to do it"))
+                {
+                    let _ = self.stop(ctl);
+                    record_event(ctl, "rejected", err_line.clone());
+                    return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
+                }
             }
-            if ws.stall_polls == 16
-                && let Ok(msgs) = ctl.messages()
-                && let Some(err_line) = msgs
-                    .iter()
-                    .take(2)
-                    .find(|m| m.contains("No path to the goal"))
-            {
-                let _ = self.stop(ctl);
-                record_event(ctl, "rejected", err_line.clone());
-                return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
+            if stall_s >= 16 && !ws.soft_reject_checked {
+                ws.soft_reject_checked = true;
+                if let Ok(msgs) = ctl.messages()
+                    && let Some(err_line) = msgs
+                        .iter()
+                        .take(2)
+                        .find(|m| m.contains("No path to the goal"))
+                {
+                    let _ = self.stop(ctl);
+                    record_event(ctl, "rejected", err_line.clone());
+                    return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
+                }
             }
             // Fast 5s ground-cover sweep: MC 26.3 leaf_litter/wildflowers freeze baritone-rs in 5s
             // (TimedOut); clearing adjacent 1-tick ground cover early avoids 12-24s forest stalls.
-            if ws.stall_polls == 5 {
+            if stall_s >= 5 && !ws.ground_cover_swept {
+                ws.ground_cover_swept = true;
                 let mut cleared_any = false;
                 for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
                     for dy in [0_i32, 1] {
@@ -147,8 +153,8 @@ impl BaritoneClient {
                     let _ = self.resume(ctl);
                 }
             }
-            // Auto-unstick at 12 polls (avoids interrupting 3-5s bare-hand wood/ore breaks).
-            if ws.stall_polls == 12 && !ws.unstuck_tried {
+            // Auto-unstick at 12s (avoids interrupting 3-5s bare-hand wood/ore breaks).
+            if stall_s >= 12 && !ws.unstuck_tried {
                 ws.unstuck_tried = true;
                 println!(
                     "[Unstick] Stuck near ({},{},{}) — clearing headroom/pit walls & stepping back...",
@@ -235,13 +241,13 @@ impl BaritoneClient {
                 let _ = ctl.run_raw(&["key", "shift", "up"]);
                 let _ = self.resume(ctl);
             }
-            if ws.stall_polls >= 24 {
+            if stall_s >= 24 {
                 let _ = self.stop(ctl);
                 record_event(
                     ctl,
                     "stalled",
                     format!(
-                        "Stalled 24 polls near ({},{},{})",
+                        "Stalled 24s near ({},{},{})",
                         st.block_pos.x, st.block_pos.y, st.block_pos.z
                     ),
                 );
@@ -251,7 +257,10 @@ impl BaritoneClient {
                 )));
             }
         } else {
-            ws.stall_polls = 0;
+            ws.stall_since = None;
+            ws.ground_cover_swept = false;
+            ws.hard_reject_checked = false;
+            ws.soft_reject_checked = false;
             ws.unstuck_tried = false;
             ws.anchor_xz = Some((st.block_pos.x, st.block_pos.z));
         }

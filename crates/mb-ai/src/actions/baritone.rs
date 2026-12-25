@@ -110,8 +110,8 @@ impl BaritoneClient {
                 if can_break { "0.5" } else { "8.0" },
             ),
             ("blocksToAvoidBreaking", avoid_breaking),
-            // Wait long enough for mined item entities to settle & get picked up instead of walking away.
-            ("mineDropLoiterDurationMSThanksLouca", "450"),
+            // Wait long enough for mined item entities to settle & get picked up without sluggish pauses.
+            ("mineDropLoiterDurationMSThanksLouca", "350"),
             ("legitMine", if legit_mine { "true" } else { "false" }),
         ];
         for (k, v) in settings {
