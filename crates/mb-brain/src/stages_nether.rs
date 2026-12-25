@@ -31,11 +31,19 @@ pub fn step_recover_loot(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         dpos.x, dpos.y, dpos.z
     );
     let _ = navigate_step_blocking(ctl, bb, dpos, 3, nav_s);
-    let _ = ctl.collect(12);
     bb.refresh(ctl)?;
-    let _ = organize_and_pin(ctl, bb);
-    bb.run_state.clear_last_death(&wid);
-    bb.save_run_state();
+    let arrived = bb.snap.state.block_pos.dist(dpos) <= 16.0;
+    if arrived {
+        let _ = ctl.collect(12);
+        bb.refresh(ctl)?;
+        let _ = organize_and_pin(ctl, bb);
+    }
+    bb.recover_attempts = bb.recover_attempts.saturating_add(1);
+    if arrived || bb.recover_attempts >= 3 {
+        bb.recover_attempts = 0;
+        bb.run_state.clear_last_death(&wid);
+        bb.save_run_state();
+    }
     Ok(())
 }
 

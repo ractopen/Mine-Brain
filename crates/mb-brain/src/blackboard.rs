@@ -127,6 +127,7 @@ pub struct Blackboard {
     pub last_dim: String,
     pub drowning_swimming: bool,
     pub had_gear: bool,
+    pub recover_attempts: u8,
     pub furnace_active_at: Option<(Vec<BlockPos>, Instant)>,
     pub current_stage: &'static str,
 }
@@ -157,6 +158,7 @@ impl Blackboard {
             last_dim: String::new(),
             drowning_swimming: false,
             had_gear: false,
+            recover_attempts: 0,
             furnace_active_at: None,
             current_stage: "init",
         }
@@ -180,8 +182,20 @@ impl Blackboard {
         self.snap = ctl.snapshot(22)?;
         self.tick += 1;
         if !self.snap.state.is_dead() {
-            self.had_gear =
-                self.snap.slots.len() >= 3 || self.snap.armor.iter().any(|(_, a)| a.is_some());
+            self.had_gear = self.snap.armor.iter().any(|(_, a)| a.is_some())
+                || self.snap.slots.iter().any(|s| {
+                    s.item.contains("diamond")
+                        || s.item.contains("iron")
+                        || matches!(
+                            s.item.as_str(),
+                            "obsidian"
+                                | "blaze_rod"
+                                | "ender_pearl"
+                                | "ender_eye"
+                                | "shield"
+                                | "water_bucket"
+                        )
+                });
         }
         if self.tick > 1 {
             self.last_hp = prev_hp;
