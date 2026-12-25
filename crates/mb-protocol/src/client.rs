@@ -119,7 +119,11 @@ pub trait HorizonClient: Send + Sync {
     }
 
     fn goto(&self, pos: BlockPos, near: f64, sprint: bool, timeout_s: u64) -> CtlResult<Value> {
-        let (x, y, z) = (pos.x.to_string(), pos.y.to_string(), pos.z.to_string());
+        let (x, y, z) = (
+            format!("{:.2}", pos.x as f64 + 0.5),
+            pos.y.to_string(),
+            format!("{:.2}", pos.z as f64 + 0.5),
+        );
         let n = format!("{near:.2}");
         let t = timeout_s.to_string();
         let mut args = vec!["goto", &x, &y, &z, "--near", &n, "--timeout", &t];
