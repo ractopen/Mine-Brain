@@ -1,42 +1,13 @@
 //! Horizon-Native obsidian casting (water bucket on lava) and 4x5 Nether Portal builder.
 
-use super::horizon_native::{SafetyClock, ToolCache, count_items_in_inv, is_air_like};
+use super::horizon_native::{SafetyClock, ToolCache, is_air_like};
 use super::horizon_path::native_navigate_to;
 pub use super::horizon_portal_build::native_build_and_enter_nether_portal;
+use super::horizon_portal_build::{count_one, select_item};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::types::BlockPos;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
-
-pub(super) fn count_one(ctl: &dyn CtlClient, item: &str) -> i32 {
-    count_items_in_inv(ctl, &[item.to_string()]).unwrap_or(0)
-}
-
-pub(super) fn select_item(ctl: &dyn CtlClient, item: &str) -> CtlResult<bool> {
-    let (slots, _, _) = ctl.inventory()?;
-    if slots
-        .iter()
-        .any(|s| (0..=8).contains(&s.slot) && s.item == item && s.count > 0)
-    {
-        let _ = ctl.select(item);
-        return Ok(true);
-    }
-    if let Some(hit) = slots
-        .iter()
-        .find(|s| (9..=35).contains(&s.slot) && s.item == item && s.count > 0)
-    {
-        ctl.open_inventory()?;
-        std::thread::sleep(Duration::from_millis(120));
-        let _ = ctl.click_slot(hit.slot, false, false);
-        let _ = ctl.click_slot(8, false, false);
-        let _ = ctl.click_slot(hit.slot, false, false);
-        let _ = ctl.close_screen();
-        std::thread::sleep(Duration::from_millis(100));
-        let _ = ctl.select(item);
-        return Ok(true);
-    }
-    Ok(false)
-}
 
 /// Scan a single `31x25x31` raw `blocks` box (<= 24,025 blocks in 1 RPC) for exact `[level=0]`
 /// fluid source blocks so `find-block`'s top-16 truncation never hides upstream sources behind
@@ -201,52 +172,58 @@ fn find_lava_pour_spot(
     let cur = ctl.state()?.block_pos;
     let mut lavas = find_fluid_sources(ctl, cur, "lava");
     lavas.retain(|p| !bad.contains(p));
-    for lpos in lavas.into_iter().take(24) {
-        let min_b = BlockPos {
-            x: lpos.x - 2,
-            y: lpos.y - 1,
-            z: lpos.z - 2,
-        };
-        let max_b = BlockPos {
-            x: lpos.x + 2,
-            y: lpos.y + 3,
-            z: lpos.z + 2,
-        };
-        let Ok(box_w) = ctl.blocks_box(min_b, max_b) else {
-            continue;
-        };
-        let above_lava = box_w
-            .get(&BlockPos {
+    let min_b = BlockPos {
+        x: cur.x - 16,
+        y: (cur.y - 13).max(-63),
+        z: cur.z - 16,
+    };
+    let max_b = BlockPos {
+        x: cur.x + 16,
+        y: (cur.y + 13).min(319),
+        z: cur.z + 16,
+    };
+    let box_w = ctl.blocks_box(min_b, max_b)?;
+    let is_fluid = |p: BlockPos| {
+        box_w
+            .get(&p)
+            .map(|b| b.contains("lava") || b.contains("water"))
+            .unwrap_or(false)
+    };
+    for require_air_above in [true, false] {
+        for &lpos in lavas.iter().take(200) {
+            let above = BlockPos {
                 y: lpos.y + 1,
                 ..lpos
-            })
-            .map(|b| is_air_like(b))
-            .unwrap_or(false);
-        if !above_lava {
-            continue;
-        }
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let edge = BlockPos {
-                x: lpos.x + dx,
-                y: lpos.y,
-                z: lpos.z + dz,
             };
-            let stand = BlockPos {
-                y: lpos.y + 1,
-                ..edge
+            let above_ok = if require_air_above {
+                box_w.get(&above).map(|b| is_air_like(b)).unwrap_or(true)
+            } else {
+                !is_fluid(above)
             };
-            let head = BlockPos {
-                y: lpos.y + 2,
-                ..edge
-            };
-            let edge_solid = box_w
-                .get(&edge)
-                .map(|b| !is_air_like(b) && b != "lava" && b != "flowing_lava")
-                .unwrap_or(false);
-            let stand_air = box_w.get(&stand).map(|b| is_air_like(b)).unwrap_or(false);
-            let head_air = box_w.get(&head).map(|b| is_air_like(b)).unwrap_or(false);
-            if edge_solid && stand_air && head_air {
-                return Ok(Some((lpos, stand)));
+            if !above_ok {
+                continue;
+            }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let edge = BlockPos {
+                    x: lpos.x + dx,
+                    y: lpos.y,
+                    z: lpos.z + dz,
+                };
+                let stand = BlockPos {
+                    y: lpos.y + 1,
+                    ..edge
+                };
+                let head = BlockPos {
+                    y: lpos.y + 2,
+                    ..edge
+                };
+                let edge_solid = box_w
+                    .get(&edge)
+                    .map(|b| !is_air_like(b) && !b.contains("lava") && !b.contains("water"))
+                    .unwrap_or(false);
+                if edge_solid && !is_fluid(stand) && !is_fluid(head) {
+                    return Ok(Some((lpos, stand)));
+                }
             }
         }
     }

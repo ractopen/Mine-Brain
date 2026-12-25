@@ -1,11 +1,40 @@
 //! Horizon-Native 4x5 Nether Portal builder, igniter, and dimension-entry executor.
 
-use super::horizon_native::{ToolCache, is_air_like, is_safe_voxel_break};
+use super::horizon_native::{ToolCache, count_items_in_inv, is_air_like, is_safe_voxel_break};
 use super::horizon_path::{is_passable_non_solid, native_navigate_to};
-use super::horizon_portal::{count_one, select_item};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::types::BlockPos;
 use std::time::{Duration, Instant};
+
+pub(super) fn count_one(ctl: &dyn CtlClient, item: &str) -> i32 {
+    count_items_in_inv(ctl, &[item.to_string()]).unwrap_or(0)
+}
+
+pub(super) fn select_item(ctl: &dyn CtlClient, item: &str) -> CtlResult<bool> {
+    let (slots, _, _) = ctl.inventory()?;
+    if slots
+        .iter()
+        .any(|s| (0..=8).contains(&s.slot) && s.item == item && s.count > 0)
+    {
+        let _ = ctl.select(item);
+        return Ok(true);
+    }
+    if let Some(hit) = slots
+        .iter()
+        .find(|s| (9..=35).contains(&s.slot) && s.item == item && s.count > 0)
+    {
+        ctl.open_inventory()?;
+        std::thread::sleep(Duration::from_millis(120));
+        let _ = ctl.click_slot(hit.slot, false, false);
+        let _ = ctl.click_slot(8, false, false);
+        let _ = ctl.click_slot(hit.slot, false, false);
+        let _ = ctl.close_screen();
+        std::thread::sleep(Duration::from_millis(100));
+        let _ = ctl.select(item);
+        return Ok(true);
+    }
+    Ok(false)
+}
 
 fn wait_for_nether(ctl: &dyn CtlClient, secs: u64) -> bool {
     let t0 = Instant::now();
