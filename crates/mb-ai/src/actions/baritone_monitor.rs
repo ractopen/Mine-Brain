@@ -147,6 +147,8 @@ impl BaritoneClient {
                             })
                             .flatten()
                     });
+                let conserve_sprint =
+                    (food_item.is_none() && st.food <= 10) || (st.health <= min_hp && st.food < 18);
                 if (st.food <= 12 || (st.health <= 14.0 && st.food < 20))
                     && let Some(food) = food_item
                 {
@@ -165,10 +167,13 @@ impl BaritoneClient {
                     crate::tick::wait(Duration::from_millis(1850));
                     let _ = ctl.run_raw(&["mouse", "right", "up"]);
                     let _ = self.resume(ctl);
-                } else if food_item.is_none() && st.food <= 10 && !ws.sprint_conserved {
+                } else if conserve_sprint && !ws.sprint_conserved {
                     ws.sprint_conserved = true;
                     let _ = self.exec(ctl, "set allowSprint false");
-                } else if ws.sprint_conserved && (food_item.is_some() || st.food > 12) {
+                    if st.health <= min_hp {
+                        let _ = self.exec(ctl, "set maxFallHeightNoWater 2");
+                    }
+                } else if !conserve_sprint && ws.sprint_conserved && st.food > 12 {
                     ws.sprint_conserved = false;
                     let _ = self.exec(ctl, "set allowSprint true");
                 }
@@ -211,12 +216,6 @@ impl BaritoneClient {
                         }
                     }
                     let _ = self.resume(ctl);
-                } else if !ws.sprint_conserved {
-                    // Low HP with food < 18 and no threat: cannot regen naturally, so keep moving carefully
-                    // (no sprinting, strict 2-block max fall) instead of deadlocking forever in safety_stop!
-                    ws.sprint_conserved = true;
-                    let _ = self.exec(ctl, "set allowSprint false");
-                    let _ = self.exec(ctl, "set maxFallHeightNoWater 2");
                 }
             }
 
