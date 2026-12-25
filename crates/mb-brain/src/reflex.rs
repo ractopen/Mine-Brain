@@ -38,6 +38,10 @@ const HOSTILES: &[&str] = &[
     "piglin_brute",
 ];
 
+const RANGED_HOSTILES: &[&str] = &[
+    "skeleton", "stray", "bogged", "pillager", "witch", "blaze", "ghast",
+];
+
 /// Result of running the priority reflex layer for one tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReflexOutcome {
@@ -186,35 +190,33 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         return Ok(ReflexOutcome::Handled("dodge_breath"));
     }
 
-    // 6. Shielded Creeper & nearby hostile combat/flee reflex (ranged mobs detected out to 12m when unshielded).
-    let shielded_now = bb.has_shield_equipped();
+    // 6. Shielded Creeper, ranged shooter (16m / 20m on hit), and close hostile reflex (no 4.5-7.5m dead zone!).
+    let shielded = bb.has_shield_equipped();
+    let took_damage = st.health + 0.25 < bb.last_hp;
     if let Some(mob) = bb
         .snap
         .entities
         .iter()
         .filter(|e| {
-            let max_d = if !shielded_now
-                && matches!(
-                    e.mob_type.as_str(),
-                    "skeleton" | "stray" | "bogged" | "pillager" | "witch"
-                ) {
+            let is_ranged = RANGED_HOSTILES.contains(&e.mob_type.as_str());
+            let max_d = if took_damage && is_ranged {
+                20.0
+            } else if is_ranged {
+                16.0
+            } else if took_damage {
                 12.0
             } else {
                 7.5
             };
+            let max_dy = if is_ranged { 8.0 } else { 4.0 };
             HOSTILES.contains(&e.mob_type.as_str())
                 && e.distance <= max_d
-                && (e.pos.1 - st.pos.1).abs() <= 4.0
+                && (e.pos.1 - st.pos.1).abs() <= max_dy
         })
         .min_by(|a, b| a.distance.total_cmp(&b.distance))
     {
-        let mtype = mob.mob_type.clone();
-        let mid = mob.id.clone();
-        let mdist = mob.distance;
-        let mpos = mob.pos;
-        let shielded = shielded_now;
-
-        // P0 FIX: Shielded creeper ALWAYS raises shield + backs away (NEVER falls through idle!).
+        let (mtype, mid, mdist, mpos) =
+            (mob.mob_type.clone(), mob.id.clone(), mob.distance, mob.pos);
         if mtype == "creeper" && mdist <= bb.params.creeper_dist {
             close_gui(ctl, bb);
             let _ = ctl.stop();
@@ -230,23 +232,32 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             }
             return Ok(ReflexOutcome::Handled("creeper_reflex"));
         }
-
-        if mtype != "creeper" && mdist <= 4.5 && st.health >= 10.0 && shielded {
-            if let Some(weapon) = bb.best_weapon() {
-                close_gui(ctl, bb);
-                let _ = select_or_swap(ctl, bb, &weapon);
-                let _ = ctl.attack(&mid);
-                return Ok(ReflexOutcome::Handled("melee_defense"));
-            }
-        }
-        if (!shielded && mdist <= 12.0) || st.health < 12.0 {
+        if mtype != "creeper" && shielded && st.health >= 10.0 && mdist <= 14.0 {
             close_gui(ctl, bb);
             let _ = ctl.stop();
-            let (ax, az) = pick_safe_escape_bearing(bb, mpos);
-            let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
-            let _ = ctl.run_raw(&["move", "forward", "1.1", "--sprint", "--jump"]);
-            return Ok(ReflexOutcome::Handled("hostile_flee"));
+            if let Some(weapon) = bb.best_weapon() {
+                let _ = select_or_swap(ctl, bb, &weapon);
+            }
+            if mdist > 4.5 {
+                let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);
+                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                let _ = ctl.goto(BlockPos::from_f64(mpos.0, mpos.1, mpos.2), 2.5, true, 3);
+                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+            }
+            let _ = ctl.attack(&mid);
+            return Ok(ReflexOutcome::Handled("melee_defense"));
         }
+        close_gui(ctl, bb);
+        let _ = ctl.stop();
+        let (ax, az) = pick_safe_escape_bearing(bb, mpos);
+        let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
+        let _ = ctl.run_raw(&["move", "forward", "1.2", "--sprint", "--jump"]);
+        return Ok(ReflexOutcome::Handled("hostile_flee"));
+    } else if took_damage && st.health < 18.0 {
+        close_gui(ctl, bb);
+        let _ = ctl.stop();
+        let _ = ctl.run_raw(&["move", "forward", "1.0", "--sprint", "--jump"]);
+        return Ok(ReflexOutcome::Handled("damage_evade"));
     }
 
     // 7. Ranked cooked-first interruptible auto-eat (`food <= 14` or regen needed).

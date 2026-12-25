@@ -176,7 +176,7 @@ impl Blackboard {
     /// Refresh snapshot + incrementally sync `WorldCache` (only when moved >= 6m or > 6s old).
     pub fn refresh(&mut self, ctl: &dyn HorizonClient) -> CtlResult<()> {
         let prev_hp = self.snap.state.health;
-        self.snap = ctl.snapshot(20)?;
+        self.snap = ctl.snapshot(22)?;
         self.tick += 1;
         if self.tick > 1 {
             self.last_hp = prev_hp;

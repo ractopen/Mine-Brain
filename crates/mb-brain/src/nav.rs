@@ -304,11 +304,13 @@ pub fn mine_targets_until(
                 if before + mined >= target_count {
                     break;
                 }
+                bb.refresh(ctl)?;
+                if handle_nav_reflex(ctl, bb)? {
+                    break;
+                }
+                cur = bb.snap.state.block_pos;
                 if cur.dist(p) > 4.2 {
                     let _ = ctl.goto(p, 2.2, false, 4);
-                    if let Ok(st) = ctl.state() {
-                        cur = st.block_pos;
-                    }
                 }
                 if break_block_cached(ctl, bb, p, 8) {
                     last = Some(p);
@@ -319,7 +321,6 @@ pub fn mine_targets_until(
             }
             if let Some(lp) = last {
                 bb.refresh(ctl)?;
-                // Only move to pick up drops if inventory didn't already receive them.
                 if bb.count_any(count_items) <= before {
                     safe_collect_drop(ctl, bb, lp, 6);
                 }

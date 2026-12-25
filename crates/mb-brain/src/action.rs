@@ -125,6 +125,10 @@ impl ActiveAction {
                         {
                             bb.bad_targets.insert(target);
                         }
+                        bb.refresh(ctl)?;
+                        if crate::nav::handle_nav_reflex(ctl, bb)? {
+                            return Ok(ActionStatus::Running);
+                        }
                         if bb.snap.state.block_pos.dist(target) <= 4.5 {
                             if break_block_cached(ctl, bb, target, 5) {
                                 safe_collect_drop(ctl, bb, target, 5);
