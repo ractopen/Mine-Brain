@@ -362,7 +362,7 @@ pub fn gather_obsidian(
             let _ = navigate_step_blocking(ctl, bb, cur.offset(dx, 0, dz), 3, 45)?;
             continue;
         };
-        if !navigate_step_blocking(ctl, bb, stand, 1, 45)? {
+        if !navigate_step_blocking(ctl, bb, stand, 0, 45)? {
             bad_lava.insert(lpos);
             continue;
         }

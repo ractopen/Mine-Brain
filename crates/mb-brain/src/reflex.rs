@@ -72,15 +72,20 @@ pub fn pick_safe_escape_bearing(bb: &Blackboard, threat: (f64, f64, f64)) -> (f6
 /// Evaluate all survival reflexes in strict priority order on every tick.
 pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<ReflexOutcome> {
     let st = &bb.snap.state;
-    // 1. Death -> persist death coordinates in world-keyed `run_state.json` (only if player had gear!) & respawn.
+    // 1. Death -> persist death coordinates in world-keyed `run_state.json` (only if player had gear and didn't burn in lava!) & respawn.
     if st.is_dead() {
         let wid = bb.world_id().to_string();
-        if bb.had_gear {
+        let in_lava = bb.world.name_at(st.block_pos).contains("lava")
+            || bb
+                .world
+                .name_at(st.block_pos.offset(0, -1, 0))
+                .contains("lava");
+        if bb.had_gear && !in_lava {
             bb.run_state
                 .set_last_death(&wid, st.block_pos, &st.dimension);
             bb.save_run_state();
-            bb.had_gear = false;
         }
+        bb.had_gear = false;
         bb.damage_taken = None;
         println!(
             "[Reflex] Player died at ({},{},{}) in {}; respawning...",
@@ -123,25 +128,61 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         }
     }
 
-    // 3. Nether-aware single-click Lava / Fire escape (never double-clicks & re-scoops!).
-    let foot = bb.world.name_at(st.block_pos);
-    let below = bb.world.name_at(st.block_pos.offset(0, -1, 0));
+    // 3. Live-verified, dry-shore-targeted Lava / Fire escape (never runs blind `move back` into lava!).
+    let foot = bb.world.name_at(st.block_pos).to_string();
+    let below = bb.world.name_at(st.block_pos.offset(0, -1, 0)).to_string();
     if foot.contains("lava") || foot == "fire" || below.contains("lava") {
-        close_gui(ctl, bb);
-        let _ = ctl.stop();
-        if !st.is_nether()
-            && bb.count("water_bucket") > 0
-            && select_or_swap(ctl, bb, "water_bucket")?
-        {
-            let _ = ctl.look(st.yaw, 85.0);
-            let _ = ctl.use_item();
-        } else if let Some(blk) = bb.throwaway_block() {
-            let _ = select_or_swap(ctl, bb, &blk);
-            let _ = ctl.run_raw(&["jump"]);
-            let _ = ctl.place(st.block_pos, Some(&blk), false);
+        let live_f = ctl.block(st.block_pos).unwrap_or_else(|_| foot.clone());
+        let live_b = ctl
+            .block(st.block_pos.offset(0, -1, 0))
+            .unwrap_or_else(|_| below.clone());
+        if !(live_f.contains("lava") || live_f.ends_with("fire") || live_b.contains("lava")) {
+            let _ = bb.world.sync_box(ctl, st.block_pos, 4, 3);
+        } else {
+            close_gui(ctl, bb);
+            let _ = ctl.stop();
+            if !st.is_nether()
+                && bb.count("water_bucket") > 0
+                && select_or_swap(ctl, bb, "water_bucket")?
+            {
+                let _ = ctl.look(st.yaw, 85.0);
+                let _ = ctl.use_item();
+                let _ = ctl.run_raw(&["wait", "4"]);
+                let _ = bb.world.sync_box(ctl, st.block_pos, 4, 3);
+                return Ok(ReflexOutcome::Handled("lava_escape"));
+            }
+            // Find nearest dry, solid, non-hazard shore block within 6m and sprint-jump directly onto it!
+            let cur = st.block_pos;
+            let mut shore: Option<(f64, BlockPos)> = None;
+            for dy in -1_i32..=2 {
+                for dx in -5_i32..=5 {
+                    for dz in -5_i32..=5 {
+                        let p = cur.offset(dx, dy, dz);
+                        let flr = p.offset(0, -1, 0);
+                        if is_air_like(bb.world.name_at(p))
+                            && is_air_like(bb.world.name_at(p.offset(0, 1, 0)))
+                            && bb.world.height_at(flr) >= 0.5
+                            && !bb.world.is_hazard_at(flr)
+                            && !bb.world.is_hazard_at(p)
+                        {
+                            let d = p.dist2(cur);
+                            if shore.is_none_or(|(bd, _)| d < bd) {
+                                shore = Some((d, p));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some((_, sp)) = shore {
+                let _ = ctl.look_at(sp.x as f64 + 0.5, sp.y as f64 + 0.5, sp.z as f64 + 0.5);
+                let _ = ctl.run_raw(&["move", "forward", "0.8", "--sprint", "--jump"]);
+            } else if let Some(blk) = bb.throwaway_block() {
+                let _ = select_or_swap(ctl, bb, &blk);
+                let _ = ctl.run_raw(&["jump"]);
+                let _ = ctl.place(cur, Some(&blk), false);
+            }
+            return Ok(ReflexOutcome::Handled("lava_escape"));
         }
-        let _ = ctl.run_raw(&["move", "back", "0.7", "--jump"]);
-        return Ok(ReflexOutcome::Handled("lava_escape"));
     }
 
     // 4. Drowning escape (`air <= 90` -> swim straight up; release `space` as soon as safe!).
@@ -367,6 +408,10 @@ mod tests {
         bb.snap.state.block_pos = BlockPos::new(0, 40, 0);
         bb.world
             .set_block(BlockPos::new(0, 40, 0), "minecraft:lava[level=0]");
+        mock.set_response(
+            "getblock 0 40 0",
+            serde_json::json!({"block": "minecraft:lava"}),
+        );
         let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
         assert_eq!(out, ReflexOutcome::Handled("lava_escape"));
         assert!(!mock.recorded_commands().iter().any(|c| c == "use-item"));

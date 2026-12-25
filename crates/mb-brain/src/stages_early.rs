@@ -48,11 +48,10 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
         .unwrap_or(0);
     if best_pick < 3 {
         if let Some((dpos, dim)) = bb.run_state.world(bb.world_id()).last_death {
+            let dp = mb_protocol::types::BlockPos::from_array(dpos);
             if dim.contains("overworld")
-                && st
-                    .block_pos
-                    .dist(mb_protocol::types::BlockPos::from_array(dpos))
-                    <= 500.0
+                && (dp.y >= 40 || (st.block_pos.y - dp.y).abs() <= 25)
+                && st.block_pos.dist(dp) <= 500.0
             {
                 return Stage::RecoverLoot;
             }
