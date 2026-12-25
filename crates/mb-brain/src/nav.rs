@@ -102,29 +102,44 @@ pub fn navigate_step_blocking(
         let mut i = 0;
         while i < max_steps && start.elapsed() < deadline {
             let step = path.steps[i];
-            if !matches!(
-                step.kind,
-                MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall
-            ) {
+            let is_walk = |k| {
+                matches!(
+                    k,
+                    MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall
+                )
+            };
+            if !is_walk(step.kind) {
                 bb.refresh(ctl)?;
                 if handle_nav_reflex(ctl, bb)? {
                     break;
                 }
+                if bb.snap.state.block_pos != prev {
+                    let _ = ctl.goto(prev, 0.25, false, 3);
+                    bb.refresh(ctl)?;
+                    if bb.snap.state.block_pos != prev {
+                        let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 6, 4);
+                        break;
+                    }
+                }
             }
             match step.kind {
                 MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall => {
-                    let is_walk = |k| {
-                        matches!(
-                            k,
-                            MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall
-                        )
-                    };
+                    let dir = (
+                        (step.pos.x - prev.x).signum(),
+                        (step.pos.z - prev.z).signum(),
+                    );
                     let mut j = i;
-                    while j + 1 < max_steps && (j - i) < 14 && is_walk(path.steps[j + 1].kind) {
+                    while j + 1 < max_steps
+                        && (j - i) < 14
+                        && is_walk(path.steps[j + 1].kind)
+                        && (path.steps[j + 1].pos.x - path.steps[j].pos.x).signum() == dir.0
+                        && (path.steps[j + 1].pos.z - path.steps[j].pos.z).signum() == dir.1
+                    {
                         j += 1;
                     }
                     let dst = path.steps[j].pos;
-                    let _ = ctl.goto(dst, if j + 1 < max_steps { 0.9 } else { 0.35 }, sprint, 6);
+                    let next_is_walk = j + 1 < max_steps && is_walk(path.steps[j + 1].kind);
+                    let _ = ctl.goto(dst, if next_is_walk { 0.8 } else { 0.25 }, sprint, 6);
                     prev = dst;
                     i = j + 1;
                 }
@@ -148,7 +163,7 @@ pub fn navigate_step_blocking(
                         let _ = bb.world.sync_box(ctl, cur, 6, 4);
                         break;
                     }
-                    let _ = ctl.goto(step.pos, 0.75, false, 2);
+                    let _ = ctl.goto(step.pos, 0.35, false, 3);
                     prev = step.pos;
                     i += 1;
                 }
