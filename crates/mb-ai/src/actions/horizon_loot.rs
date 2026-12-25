@@ -68,61 +68,20 @@ fn save_cache(c: &LootCache) {
     }
 }
 
-const USEFUL_EXACT: &[&str] = &[
-    "diamond",
-    "emerald",
-    "iron_ingot",
-    "iron_nugget",
-    "gold_ingot",
-    "gold_nugget",
-    "gold_block",
-    "obsidian",
-    "flint_and_steel",
-    "flint",
-    "fire_charge",
-    "bucket",
-    "water_bucket",
-    "coal",
-    "charcoal",
-    "torch",
-    "stick",
-    "ender_pearl",
-    "blaze_rod",
-    "golden_apple",
-    "enchanted_golden_apple",
-    "golden_carrot",
-    "bread",
-    "apple",
-    "hay_block",
-    "shield",
-    "bow",
-    "arrow",
-    "lapis_lazuli",
-    "crafting_table",
-    "furnace",
-];
+const USEFUL_EXACT: &str = "diamond emerald iron_ingot iron_nugget gold_ingot gold_nugget gold_block \
+    obsidian flint_and_steel flint fire_charge bucket water_bucket coal charcoal torch stick \
+    ender_pearl blaze_rod golden_apple enchanted_golden_apple golden_carrot bread apple hay_block \
+    shield bow arrow lapis_lazuli crafting_table furnace";
 
-const USEFUL_SUFFIXES: &[&str] = &[
-    "_pickaxe",
-    "_sword",
-    "_axe",
-    "_shovel",
-    "_helmet",
-    "_chestplate",
-    "_leggings",
-    "_boots",
-    "_log",
-    "_planks",
-    "_bed",
-    "_wool",
-];
+const USEFUL_SUFFIXES: &str =
+    "_pickaxe _sword _axe _shovel _helmet _chestplate _leggings _boots _log _planks _bed _wool";
 
 /// Pure, unit-testable loot item filter: only takes genuinely valuable/useful survival items.
 pub fn is_useful_loot(raw_item: &str) -> bool {
     let it = strip_mc_prefix(raw_item);
     FOODS.contains(&it)
-        || USEFUL_EXACT.contains(&it)
-        || USEFUL_SUFFIXES.iter().any(|s| it.ends_with(s))
+        || USEFUL_EXACT.split_whitespace().any(|w| w == it)
+        || USEFUL_SUFFIXES.split_whitespace().any(|s| it.ends_with(s))
 }
 
 /// Live environmental risk score around a chest (traps, spawners, lava, water, nearby hostiles).
