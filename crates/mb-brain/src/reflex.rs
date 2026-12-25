@@ -4,8 +4,8 @@ use crate::blackboard::Blackboard;
 use crate::inventory::select_or_swap;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
-use mb_world::blocks::{is_air_like, is_hazard, is_liquid};
-use mb_world::mlg::{ClutchConfig, plan_water_clutch};
+use mb_world::blocks::is_air_like;
+use mb_world::mlg::{ClutchConfig, plan_water_clutch, safe_escape_bearing};
 
 const HOSTILES: &[&str] = &[
     "zombie",
@@ -54,43 +54,29 @@ fn close_gui(ctl: &dyn HorizonClient, bb: &Blackboard) {
     }
 }
 
-/// Sample 6 escape bearings against `WorldCache` so sprint-away NEVER runs off cliffs or into lava.
+/// Sample 8 terrain-aware escape bearings against `WorldCache`.
 pub fn pick_safe_escape_bearing(bb: &Blackboard, threat: (f64, f64, f64)) -> (f64, f64) {
-    let pos = bb.snap.state.pos;
-    let bp = bb.snap.state.block_pos;
-    let base = (pos.2 - threat.2).atan2(pos.0 - threat.0);
-    for off in [0.0_f64, 0.78, -0.78, 1.57, -1.57, std::f64::consts::PI] {
-        let ang = base + off;
-        let (dx, dz) = (ang.cos(), ang.sin());
-        let ok = (1..=3).all(|step| {
-            let tx = (pos.0 + dx * (step as f64)).floor() as i32;
-            let tz = (pos.2 + dz * (step as f64)).floor() as i32;
-            let f = bb.world.name_at(BlockPos::new(tx, bp.y, tz));
-            let h = bb.world.name_at(BlockPos::new(tx, bp.y + 1, tz));
-            let solid_below = (1..=3).any(|d| {
-                let b = bb.world.name_at(BlockPos::new(tx, bp.y - d, tz));
-                !is_air_like(b) && !is_liquid(b)
-            });
-            is_air_like(f) && is_air_like(h) && !is_hazard(f) && solid_below
-        });
-        if ok {
-            return (pos.0 + dx * 6.0, pos.2 + dz * 6.0);
-        }
-    }
-    (2.0 * pos.0 - threat.0, 2.0 * pos.2 - threat.2)
+    safe_escape_bearing(
+        &bb.world,
+        bb.snap.state.pos,
+        bb.snap.state.block_pos,
+        threat,
+    )
 }
 
 /// Evaluate all survival reflexes in strict priority order on every tick.
 pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<ReflexOutcome> {
     let st = &bb.snap.state;
-    // 1. Death -> persist death coordinates in world-keyed `run_state.json` (only if carrying gear!) & respawn.
+    // 1. Death -> persist death coordinates in world-keyed `run_state.json` (only if player had gear!) & respawn.
     if st.is_dead() {
         let wid = bb.world_id().to_string();
-        if bb.snap.slots.len() >= 3 || bb.snap.armor.iter().any(|(_, a)| a.is_some()) {
+        if bb.had_gear {
             bb.run_state
                 .set_last_death(&wid, st.block_pos, &st.dimension);
             bb.save_run_state();
+            bb.had_gear = false;
         }
+        bb.damage_taken = None;
         println!(
             "[Reflex] Player died at ({},{},{}) in {}; respawning...",
             st.block_pos.x, st.block_pos.y, st.block_pos.z, st.dimension
@@ -249,8 +235,13 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         close_gui(ctl, bb);
         let _ = ctl.stop();
         let (ax, az) = pick_safe_escape_bearing(bb, mpos);
-        let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
-        let _ = ctl.run_raw(&["move", "forward", "1.2", "--sprint", "--jump"]);
+        if ctl
+            .goto(BlockPos::from_f64(ax, st.pos.1, az), 1.8, true, 2)
+            .is_err()
+        {
+            let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
+            let _ = ctl.run_raw(&["move", "forward", "1.2", "--sprint", "--jump"]);
+        }
         return Ok(ReflexOutcome::Handled("hostile_flee"));
     } else if took_damage && st.health < 18.0 {
         close_gui(ctl, bb);

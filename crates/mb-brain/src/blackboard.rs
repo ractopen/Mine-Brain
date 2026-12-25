@@ -1,7 +1,4 @@
-//! Single unified `Blackboard` struct + pre-cached TSP `TargetQueue` + fixed hotbar pins.
-//!
-//! Updated ONCE per tick from the persistent Horizon socket; every reflex, action, and stage
-//! reads it in microseconds with zero redundant RPCs.
+//! Unified `Blackboard` struct + pre-cached TSP `TargetQueue` + fixed hotbar pins.
 
 use crate::params::Params;
 use mb_protocol::client::HorizonClient;
@@ -13,14 +10,12 @@ use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// Fixed hotbar slot reservations so `select_or_swap` never clobbers emergency gear.
 pub const PIN_WEAPON: i32 = 0;
 pub const PIN_PICKAXE: i32 = 1;
 pub const PIN_BLOCKS: i32 = 2;
 pub const PIN_WATER: i32 = 7;
 pub const PIN_FOOD: i32 = 8;
 
-/// Unified Spawn-to-Ender-Dragon Reactive FSM stages (zero split-brain planners).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     RecoverLoot,
@@ -131,6 +126,7 @@ pub struct Blackboard {
     pub damage_taken: Option<(f64, f64)>,
     pub last_dim: String,
     pub drowning_swimming: bool,
+    pub had_gear: bool,
     pub furnace_active_at: Option<(Vec<BlockPos>, Instant)>,
     pub current_stage: &'static str,
 }
@@ -160,6 +156,7 @@ impl Blackboard {
             damage_taken: None,
             last_dim: String::new(),
             drowning_swimming: false,
+            had_gear: false,
             furnace_active_at: None,
             current_stage: "init",
         }
@@ -182,6 +179,10 @@ impl Blackboard {
         let prev_hp = self.snap.state.health;
         self.snap = ctl.snapshot(22)?;
         self.tick += 1;
+        if !self.snap.state.is_dead() {
+            self.had_gear =
+                self.snap.slots.len() >= 3 || self.snap.armor.iter().any(|(_, a)| a.is_some());
+        }
         if self.tick > 1 {
             self.last_hp = prev_hp;
             if self.snap.state.health + 0.25 < prev_hp {
