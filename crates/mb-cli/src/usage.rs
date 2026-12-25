@@ -3,7 +3,7 @@
 pub fn print_usage() {
     eprintln!(
         "minebrain (horizon-mine-rs): 4-Layer Autonomous Minecraft Game-AI (MC 26.3)\n\
-         Usage (global flags: --mc-version 26.3|1.21.11, --backend socket|cli|mcp):\n\
+         Usage (global flags: --mc-version 26.3|1.21.11, --backend socket|cli|mcp|native):\n\
          \tminebrain status\n\
          \tminebrain organize\n\
          \tminebrain watch [seconds]\n\

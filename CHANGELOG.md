@@ -22,6 +22,7 @@ Scope tags: `[ai]` `[core]` `[actions]` `[rules]` `[tasks]` `[docs]` `[scripts]`
 - `[core]` Added clean-room `crates/mb-pathfinder` (binary-heap 3D A*: walk, diagonal, step-up, 1-3 block gap jumps, falls with damage-weighted cost, lava/void avoidance); a 64-block obstacle grid solves in under 10 ms in release builds (TASK-012).
 - `[core]` Extended `mb-pathfinder` with tool-aware tunnel mining and dig-down (via `mb-rules` harvest laws), vertical pillaring, and edge bridging; paths report blocks mined and placed (TASK-013).
 - `[ai]` Added clean-room WindMouse smooth camera aim (`aim_windmouse.rs`), bow/pearl ballistic pitch solver (`ballistics.rs`), and water-bucket/pearl fall-clutch timing (`mlg.rs`) with unit tests (TASK-014).
+- `[ai]` Wired `NativePhysicsController` and `NativeMotorCtl` (`--backend native`) executing `mb-pathfinder` paths over `mb-physics` / low-level tick inputs without Baritone or UnionClef (TASK-015).
 
 ---
 

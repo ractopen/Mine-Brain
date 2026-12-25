@@ -9,6 +9,8 @@ rust-version.workspace = true
 
 [dependencies]
 mb-core = { path = "../mb-core" }
+mb-pathfinder = { path = "../mb-pathfinder" }
+mb-physics = { path = "../mb-physics" }
 mb-rules = { path = "../mb-rules" }
 mb-transport = { path = "../mb-transport" }
 serde = { version = "1", features = ["derive"] }

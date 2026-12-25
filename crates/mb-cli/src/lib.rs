@@ -75,7 +75,7 @@ pub fn run() -> i32 {
     let backend = match take_flag(&mut args, "--backend") {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("Error: {e} (socket | cli | mcp)");
+            eprintln!("Error: {e} (socket | cli | mcp | native)");
             return 2;
         }
     };

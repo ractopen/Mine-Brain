@@ -227,6 +227,11 @@ impl AnyCtl {
 }
 
 impl AnyCtl {
+    /// Wrap any `CtlClient` implementation (e.g. a native physics motor wrapper).
+    pub fn from_boxed(inner: Box<dyn CtlClient>) -> Self {
+        Self(inner)
+    }
+
     /// `horizon-ctl` subprocess backend.
     pub fn cli() -> CtlResult<Self> {
         Ok(Self(Box::new(HorizonCtlCli::new()?)))

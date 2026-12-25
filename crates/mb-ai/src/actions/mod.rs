@@ -15,6 +15,7 @@ mod dragon_run_dragonruntask;
 mod dragon_run_execute_phase;
 mod dragon_run_late_phases;
 pub mod inventory;
+pub mod native_motor;
 pub mod storage;
 mod storage_stash_valuables_for_risk;
 pub mod tasks;
