@@ -7,7 +7,7 @@ use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
 use mb_world::ballistics::{Projectile, aim_at};
 use mb_world::blocks::{is_air_like, is_passable};
-use mb_world::rules::{best_tool_for_block, can_harvest};
+use mb_world::rules::{ALL_LOGS, STONE_MATS, best_tool_for_block, can_harvest};
 use std::time::{Duration, Instant};
 
 pub use crate::nav::{mine_targets_until, navigate_step_blocking, surface_to_sky};
@@ -116,6 +116,23 @@ impl ActiveAction {
                     *organized = true;
                     let _ = prune_clutter(ctl, bb, 10);
                     let _ = organize_and_pin(ctl, bb);
+                    return Ok(ActionStatus::Running);
+                }
+                if rem >= 6 {
+                    if let Some(target) = pick_smelt_side_task(bb, *fpos) {
+                        if bb.snap.state.block_pos.dist(target) > 4.2
+                            && !navigate_step_blocking(ctl, bb, target, 2, 6)?
+                        {
+                            bb.bad_targets.insert(target);
+                        }
+                        if bb.snap.state.block_pos.dist(target) <= 4.5
+                            && break_block_cached(ctl, bb, target, 5)
+                        {
+                            safe_collect_drop(ctl, bb, target, 5);
+                        }
+                    }
+                } else if bb.snap.state.block_pos.dist(*fpos) > 4.5 {
+                    let _ = navigate_step_blocking(ctl, bb, *fpos, 2, 6);
                 }
                 Ok(ActionStatus::Running)
             }
@@ -130,6 +147,49 @@ impl ActiveAction {
             let _ = ctl.run_raw(&["mouse", "right", "up"]);
         }
     }
+}
+
+/// Pick one high-value harvestable block within 14m of an active furnace (ores, wood, coal, flint, stone)
+/// so `SmeltWait` never stands idle while nearby resources sit unmined.
+fn pick_smelt_side_task(bb: &Blackboard, fpos: BlockPos) -> Option<BlockPos> {
+    let cur = bb.snap.state.block_pos;
+    let mut pools: Vec<&[&str]> = vec![&[
+        "diamond_ore",
+        "deepslate_diamond_ore",
+        "iron_ore",
+        "deepslate_iron_ore",
+        "gold_ore",
+        "deepslate_gold_ore",
+    ]];
+    if bb.count_any(&["coal", "charcoal"]) < 24 {
+        pools.push(&["coal_ore", "deepslate_coal_ore"]);
+    }
+    if bb.count_any(ALL_LOGS) < 16 {
+        pools.push(ALL_LOGS);
+    }
+    if bb.count("flint") == 0 && bb.count("flint_and_steel") == 0 {
+        pools.push(&["gravel"]);
+    }
+    if bb.count_any(STONE_MATS) < 64 {
+        pools.push(&["stone", "deepslate"]);
+    }
+    for names in pools {
+        if let Some(pos) = bb
+            .world
+            .find_named(names, cur, 14.0)
+            .into_iter()
+            .find(|&p| {
+                p.dist(fpos) <= 14.0
+                    && (p.y - fpos.y).abs() <= 5
+                    && !bb.bad_targets.contains(&p)
+                    && bb.world.is_safe_break(p)
+                    && can_harvest(bb.world.name_at(p), &bb.snap.slots)
+            })
+        {
+            return Some(pos);
+        }
+    }
+    None
 }
 
 /// Break one block with optimal tool selection and update `WorldCache` immediately.
