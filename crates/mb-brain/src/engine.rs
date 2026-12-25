@@ -103,6 +103,13 @@ impl BrainEngine {
             self.cfg.tick_ms = self.bb.params.tick_ms;
         }
         self.bb.refresh(ctl)?;
+        if !self.bb.snap.state.screen.is_empty()
+            && self.bb.snap.state.screen != "playing"
+            && !self.bb.snap.state.is_dead()
+        {
+            let _ = ctl.close_screen();
+            self.bb.refresh(ctl)?;
+        }
         let stage_now = select_stage(&self.bb);
         self.bb.current_stage = stage_now.label();
         if let Some((from, to)) = self.bb.damage_taken {
