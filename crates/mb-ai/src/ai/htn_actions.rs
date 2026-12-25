@@ -7,35 +7,9 @@ use crate::craft::{craft_3x3, smelt_items};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::inventory::organize_inventory;
 use crate::runlog::record_event;
+use crate::tools::select_tool_for_looking;
 use crate::types::{BlockPos, strip_mc_prefix};
 use std::time::Duration;
-
-/// Mine-Brain native auto-tool: selects the right hotbar tool for the block currently targeted
-/// (shovel for dirt/gravel/sand, axe for logs, pickaxe for stone/ores), falling back to `fallback_kind`.
-fn select_tool_for_looking(
-    ctl: &dyn CtlClient,
-    slots: &[crate::types::InventorySlot],
-    fallback_kind: Option<&str>,
-) {
-    let target_kind = ctl
-        .looking_at()
-        .ok()
-        .flatten()
-        .map(|(_, blk)| crate::tools::tool_type_for_block(&blk, "hand"))
-        .filter(|&k| k != "hand")
-        .or(fallback_kind);
-    let Some(kind) = target_kind else {
-        return;
-    };
-    let Some(best) = crate::tools::pick_best_tool_in_hotbar(slots, kind) else {
-        return;
-    };
-    if let Ok(st) = ctl.state()
-        && st.held.as_deref() != Some(best)
-    {
-        let _ = ctl.select(best);
-    }
-}
 
 impl TaskEngine {
     pub(super) fn run_action(&self, ctl: &dyn CtlClient, act: &ActionStep) -> CtlResult<()> {
@@ -81,7 +55,18 @@ impl TaskEngine {
                 {
                     let _ = ctl.select(pick);
                 }
-                let sent = self.baritone.surface(ctl)?;
+                let mut sent = self.baritone.surface(ctl)?;
+                crate::tick::wait(Duration::from_millis(300));
+                if let Ok(msgs) = ctl.messages()
+                    && msgs
+                        .iter()
+                        .take(3)
+                        .any(|m| m.contains("No higher location found"))
+                {
+                    // Open-air valley/ravine floor below min_y: `/b surface` sees sky and exits;
+                    // climb out via GoalYLevel (`/b goto <min_y>`) instead.
+                    sent = self.baritone.exec(ctl, &format!("goto {min_y}"))?;
+                }
                 println!("[TaskEngine] Surfacing (y >= {min_y}): {sent}");
                 record_event(ctl, "surface_start", format!("min_y={min_y}"));
                 self.baritone

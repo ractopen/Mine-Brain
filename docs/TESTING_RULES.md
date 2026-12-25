@@ -83,6 +83,9 @@ In `incidents` mode:
 16. **Cliff-safe `[Unstick]` & no low-HP `safety_stop` deadlock:**
     - `[Unstick]` holds `shift` (sneak) during `move back 0.5` so it can never walk backwards off a cliff (prevented an 11-HP cliff fall).
     - `safety_stop` (`HP <= min_hp`) only aborts when taking active damage or a hostile mob is within 12 blocks. When safe at low HP with `food >= 18`, it pauses to regen; when safe at low HP with `food < 18` and no food, it disables sprinting (`maxFallHeightNoWater=2`) and keeps progressing instead of deadlocking forever at `0.2 HP`.
+17. **`/b surface` open-air valley fallback (`GoalYLevel`):**
+    - In an open-air ravine/valley below `min_y` (`y = 56 < 63`), `/b surface` sees the sky overhead and immediately exits with `"No higher location found"`, causing `ActionStep::Surface` to stall waiting for `y >= 63`.
+    - Rule: If `/b surface` reports `"No higher location found"`, `ActionStep::Surface` immediately falls back to `/b goto <min_y>` (`GoalYLevel`) to climb out.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 
