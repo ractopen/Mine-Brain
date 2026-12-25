@@ -34,8 +34,7 @@ pub fn select_or_swap(ctl: &dyn HorizonClient, bb: &Blackboard, item: &str) -> C
         .iter()
         .any(|s| (0..=8).contains(&s.slot) && s.item == item && s.count > 0)
     {
-        let _ = ctl.select(item);
-        return Ok(true);
+        return Ok(ctl.select(item).is_ok());
     }
     let Some(hit) = bb
         .snap
@@ -50,8 +49,7 @@ pub fn select_or_swap(ctl: &dyn HorizonClient, bb: &Blackboard, item: &str) -> C
         .find(|&hb| !bb.snap.slots.iter().any(|s| s.slot == hb && s.count > 0))
         .unwrap_or(6);
     swap_slots(ctl, hit.slot, target_hb)?;
-    let _ = ctl.select(item);
-    Ok(true)
+    Ok(ctl.select(item).is_ok())
 }
 
 /// Pin emergency gear to fixed hotbar slots and auto-equip best armor + offhand shield.
@@ -232,7 +230,7 @@ pub fn choose_trash_slots(bb: &Blackboard) -> Vec<(i32, String)> {
     out
 }
 
-/// Dig a safe 2-block-deep pit next to player so tossed junk can be capped and NEVER re-picked up.
+/// Dig a safe 3-block-deep open-top pit next to player so tossed junk drops BELOW pickup reach.
 fn dig_sealed_pit(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -240,45 +238,43 @@ fn dig_sealed_pit(
     let cap = bb.throwaway_block()?;
     let cur = bb.snap.state.block_pos;
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-        let top = cur.offset(dx, -1, dz);
-        let bot = cur.offset(dx, -2, dz);
-        let flr = cur.offset(dx, -3, dz);
-        let (tb, b_b, fb) = (
-            bb.world.name_at(top).to_string(),
-            bb.world.name_at(bot).to_string(),
-            bb.world.name_at(flr).to_string(),
-        );
-        if is_air_like(&tb)
-            || is_air_like(&b_b)
-            || is_air_like(&fb)
-            || !bb.world.is_safe_break(top)
-            || !bb.world.is_safe_break(bot)
-            || matches!(
-                tb.as_str(),
-                "obsidian" | "chest" | "furnace" | "crafting_table"
-            )
-            || matches!(
-                b_b.as_str(),
-                "obsidian" | "chest" | "furnace" | "crafting_table"
-            )
+        if !is_air_like(bb.world.name_at(cur.offset(dx, 0, dz)))
+            || !is_air_like(bb.world.name_at(cur.offset(dx, 1, dz)))
         {
             continue;
         }
+        let (p1, p2, p3, flr) = (
+            cur.offset(dx, -1, dz),
+            cur.offset(dx, -2, dz),
+            cur.offset(dx, -3, dz),
+            cur.offset(dx, -4, dz),
+        );
+        let ok = [p1, p2, p3].iter().all(|&p| {
+            let n = bb.world.name_at(p);
+            !is_air_like(n)
+                && bb.world.is_safe_break(p)
+                && !matches!(n, "obsidian" | "chest" | "furnace" | "crafting_table")
+        }) && !is_air_like(bb.world.name_at(flr));
+        if !ok {
+            continue;
+        }
+        let tb = bb.world.name_at(p1).to_string();
         if let Some(tool) = best_tool_for_block(&tb, &bb.snap.slots) {
             let _ = select_or_swap(ctl, bb, &tool);
         }
-        if ctl.break_block(top, 4).is_ok() {
-            bb.world.clear_block(top);
-            if ctl.break_block(bot, 4).is_ok() {
-                bb.world.clear_block(bot);
-                return Some((top, bot, cap));
+        if [p1, p2, p3].into_iter().all(|p| {
+            ctl.break_block(p, 4).is_ok() && {
+                bb.world.clear_block(p);
+                true
             }
+        }) {
+            return Some((p1, p3, cap));
         }
     }
     None
 }
 
-/// Prune clutter into: (1) nearby lava, (2) 2-deep cobble-sealed burial pit, or (3) arc-throw + step-back.
+/// Prune clutter into: (1) nearby lava, (2) 3-deep open-top sealed pit, or (3) open-corridor throw.
 pub fn prune_clutter(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -301,13 +297,25 @@ pub fn prune_clutter(
     } else {
         None
     };
-    if let Some(lp) = lava_opt {
-        let _ = ctl.look_at(lp.x as f64 + 0.5, lp.y as f64 + 0.5, lp.z as f64 + 0.5);
+    let aim_target = if let Some(lp) = lava_opt {
+        Some((lp.x as f64 + 0.5, lp.y as f64 + 0.5, lp.z as f64 + 0.5))
     } else if let Some((_, bot, _)) = &pit_opt {
-        let _ = ctl.look_at(bot.x as f64 + 0.5, bot.y as f64 + 0.3, bot.z as f64 + 0.5);
+        Some((bot.x as f64 + 0.5, bot.y as f64 + 0.2, bot.z as f64 + 0.5))
     } else {
-        let _ = ctl.look((bb.snap.state.yaw + 180.0) % 360.0, -20.0);
-    }
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .find(|&(dx, dz)| {
+                is_air_like(bb.world.name_at(cur.offset(dx, 1, dz)))
+                    && is_air_like(bb.world.name_at(cur.offset(dx * 2, 1, dz * 2)))
+            })
+            .map(|(dx, dz)| {
+                (
+                    cur.x as f64 + (dx * 4) as f64 + 0.5,
+                    cur.y as f64 + 1.8,
+                    cur.z as f64 + (dz * 4) as f64 + 0.5,
+                )
+            })
+    };
     let mut dropped = 0usize;
     for (slot, name) in trash.into_iter().take(10) {
         if (0..=8).contains(&slot) {
@@ -317,17 +325,24 @@ pub fn prune_clutter(
         } else {
             break;
         }
+        if let Some((ax, ay, az)) = aim_target {
+            let _ = ctl.look_at(ax, ay, az);
+        } else {
+            let _ = ctl.look((bb.snap.state.yaw + 180.0) % 360.0, -15.0);
+        }
         if ctl.run_raw(&["drop", "all"]).is_ok() {
             dropped += 1;
             println!("[Inventory] Pruned {name} (slot {slot})");
         }
     }
     if let Some((top, _, cap)) = pit_opt {
+        let _ = ctl.run_raw(&["wait", "6"]);
         let _ = ctl.place(top, Some(&cap), false);
         bb.world.set_block(top, format!("minecraft:{cap}"));
     } else if lava_opt.is_none() && dropped > 0 {
         bb.record_trash_drop(cur);
-        let _ = ctl.run_raw(&["move", "back", "0.45"]);
+        let _ = ctl.run_raw(&["move", "back", "0.55"]);
     }
+    let _ = bb.refresh(ctl);
     Ok(dropped)
 }
