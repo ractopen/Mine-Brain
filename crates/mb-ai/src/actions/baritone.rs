@@ -93,8 +93,12 @@ impl BaritoneClient {
             ("allowSprint", "true"),
             ("allowBreak", if can_break { "true" } else { "false" }),
             ("allowPlace", "true"),
-            ("allowParkour", "true"),
+            ("allowParkour", "false"),
             ("allowDiagonalAscend", "false"),
+            ("allowDiagonalDescend", "true"),
+            ("allowDownward", "true"),
+            ("breakFromAbove", "true"),
+            ("goalBreakFromAbove", "true"),
             (
                 "allowWaterBucketFall",
                 if has_water_bucket { "true" } else { "false" },

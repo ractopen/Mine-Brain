@@ -92,6 +92,9 @@ In `incidents` mode:
 19. **Creeper & `BlockOff` retreat discipline (never walk back into a creeper/barrier):**
     - After placing a blast block against an unshielded creeper (`<= 6.5m`), turn 180 degrees away, sprint forward `1.8s`, and hold `/b invert` for `2.5s` without adding the creeper to `skip_mobs` — never immediately resume Baritone straight back into the creeper.
     - Similarly, after `BlockOff`, back up `1.0s` and invert Baritone for `2.2s` so Baritone does not immediately break through its own barrier.
+20. **Direct dig-down stone bootstrap (`Descend` + Baritone vertical digging settings):**
+    - Instead of wandering 50+ blocks across the surface looking for exposed cliff/cave stone, `01_stone_bootstrap.json` calls `{ "action": "descend", "max_y": 58 }` (`/b goto 58`) to dig directly down into stone right where it stands.
+    - `configure_survival()` enables `allowDiagonalDescend true`, `allowDownward true`, `breakFromAbove true`, `goalBreakFromAbove true`, and disables `allowParkour false` to prevent early-game fall damage and hunger waste.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 

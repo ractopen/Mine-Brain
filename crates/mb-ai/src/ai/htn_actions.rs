@@ -78,6 +78,23 @@ impl TaskEngine {
                         Ok(st.block_pos.y >= *min_y)
                     })
             }
+            ActionStep::Descend { max_y, timeout_s } => {
+                if ctl.state()?.block_pos.y <= *max_y {
+                    return Ok(());
+                }
+                let _ = self.baritone.configure_survival(ctl, false);
+                let sent = self.baritone.exec(ctl, &format!("goto {max_y}"))?;
+                println!("[TaskEngine] Descending (y <= {max_y}): {sent}");
+                record_event(ctl, "descend_start", format!("max_y={max_y}"));
+                self.baritone
+                    .wait_while(ctl, *timeout_s, 250, self.min_hp, |c| {
+                        let st = c.state()?;
+                        if let Ok((slots, _, _)) = c.inventory() {
+                            select_tool_for_looking(c, &slots, Some("pickaxe"));
+                        }
+                        Ok(st.block_pos.y <= *max_y)
+                    })
+            }
             ActionStep::Bmine {
                 target_count,
                 count_items,

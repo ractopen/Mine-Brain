@@ -70,6 +70,12 @@ pub enum ActionStep {
         #[serde(default = "default_timeout")]
         timeout_s: u64,
     },
+    Descend {
+        #[serde(default = "default_descend_y")]
+        max_y: i32,
+        #[serde(default = "default_timeout")]
+        timeout_s: u64,
+    },
     Bmine {
         target_count: i32,
         count_items: Vec<String>,
@@ -135,6 +141,9 @@ fn default_timeout() -> u64 {
 }
 fn default_surface_y() -> i32 {
     63
+}
+fn default_descend_y() -> i32 {
+    58
 }
 fn default_one() -> usize {
     1
