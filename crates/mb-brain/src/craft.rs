@@ -121,11 +121,16 @@ pub fn ensure_station(
     station: &str,
 ) -> CtlResult<(BlockPos, bool)> {
     let cur = bb.snap.state.block_pos;
-    let max_dist: f64 = if bb.count(station) > 0 { 6.0 } else { 22.0 };
+    let has_in_inv = bb.count(station) > 0;
+    let max_dist: f64 = if has_in_inv { 6.0 } else { 22.0 };
     let mut found = ctl
         .find_block(station, max_dist.ceil() as i32)
         .unwrap_or_default();
-    found.retain(|p| p.dist(cur) <= max_dist && is_station_dry(bb, *p));
+    found.retain(|p| {
+        p.dist(cur) <= max_dist
+            && (!has_in_inv || (p.y - cur.y).abs() <= 2)
+            && is_station_dry(bb, *p)
+    });
     found.sort_by_key(|p| (p.dist2(cur) * 10.0) as i64);
     if let Some(&pos) = found.first() {
         if navigate_step_blocking(ctl, bb, pos, 2, 14)? && bb.snap.state.block_pos.dist(pos) <= 4.5
@@ -183,6 +188,23 @@ pub(crate) fn place_station_spot(
                     return Ok(p);
                 }
             }
+        }
+    }
+    // Tight 1x1 mineshaft fallback: carve 1 safe cardinal wall alcove beside feet and place there!
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let p = cur.offset(dx, 0, dz);
+        let below = bb.world.name_at(p.offset(0, -1, 0));
+        let above = bb.world.name_at(p.offset(0, 1, 0));
+        if !is_air_like(below)
+            && !is_liquid(below)
+            && !is_liquid(above)
+            && bb.world.is_safe_break(p)
+            && crate::action::break_block_cached(ctl, bb, p, 5)
+            && select_or_swap(ctl, bb, station).unwrap_or(false)
+            && ctl.place(p, Some(station), false).is_ok()
+        {
+            bb.world.set_block(p, format!("minecraft:{station}"));
+            return Ok(p);
         }
     }
     trace::action(bb, "place_fail", station);

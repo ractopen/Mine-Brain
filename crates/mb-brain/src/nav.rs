@@ -139,9 +139,18 @@ pub fn navigate_step_blocking(
                     if let Some(blk) = bb.throwaway_block() {
                         let _ = break_block_cached(ctl, bb, prev.offset(0, 2, 0), 5);
                         let _ = select_or_swap(ctl, bb, &blk);
-                        let _ = ctl.run_raw(&["jump"]);
-                        if ctl.place(prev, Some(&blk), false).is_ok() {
+                        let _ = ctl.look(bb.snap.state.yaw, 90.0);
+                        let _ = ctl.run_raw(&["key", "space", "down"]);
+                        let _ = ctl.run_raw(&["wait", "4"]);
+                        let placed = ctl
+                            .place(prev, Some(&blk), false)
+                            .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
+                        let _ = ctl.run_raw(&["key", "space", "up"]);
+                        if placed {
                             bb.world.set_block(prev, format!("minecraft:{blk}"));
+                        } else {
+                            let _ = bb.world.sync_box(ctl, cur, 4, 4);
+                            break;
                         }
                     }
                     prev = step.pos;
