@@ -1,9 +1,11 @@
 //! Inventory Mind & Clutter Pruning: keeps >= 6 free slots and throws excess junk cleanly
 //! (into nearby lava if available, or arc-thrown away without triggering re-pickup).
 
+use super::horizon_native::{ToolCache, is_air_like, is_safe_voxel_break};
+use super::horizon_path::hotbar_throwaway;
 use super::horizon_planner::record_trash_drop;
 use crate::ctl::{CtlClient, CtlResult};
-use crate::types::InventorySlot;
+use crate::types::{BlockPos, InventorySlot};
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -89,9 +91,67 @@ fn choose_trash_slots(
     trash
 }
 
-/// Aim toward nearby lava (permanent incinerator) or slightly upward horizontally (`pitch = -18`)
-/// so thrown stacks arc 3.5+ blocks away outside the player's pickup hitbox.
-fn aim_for_clean_throw(ctl: &dyn CtlClient) -> bool {
+/// Dig a safe 2-block-deep 1x1 burial pit adjacent to the player so dropped trash can be sealed
+/// beneath a cobblestone/dirt cap block and NEVER walked over or re-picked up later.
+fn try_dig_trash_pit(ctl: &dyn CtlClient) -> Option<(BlockPos, BlockPos, String)> {
+    let cap_item = hotbar_throwaway(ctl)?;
+    let cur = ctl.state().ok()?.block_pos;
+    let bp = |x, y, z| BlockPos { x, y, z };
+    let mut world = ctl
+        .blocks_box(
+            bp(cur.x - 2, (cur.y - 3).max(-63), cur.z - 2),
+            bp(cur.x + 2, cur.y + 1, cur.z + 2),
+        )
+        .ok()?;
+    let mut tools = ToolCache::sync(ctl);
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let top = bp(cur.x + dx, cur.y - 1, cur.z + dz);
+        let bot = bp(cur.x + dx, cur.y - 2, cur.z + dz);
+        let floor = bp(cur.x + dx, cur.y - 3, cur.z + dz);
+        let Some(t_blk) = world.get(&top).cloned() else {
+            continue;
+        };
+        let Some(b_blk) = world.get(&bot).cloned() else {
+            continue;
+        };
+        if is_air_like(&t_blk)
+            || is_air_like(&b_blk)
+            || matches!(
+                t_blk.as_str(),
+                "obsidian" | "bedrock" | "chest" | "furnace" | "crafting_table"
+            )
+            || matches!(
+                b_blk.as_str(),
+                "obsidian" | "bedrock" | "chest" | "furnace" | "crafting_table"
+            )
+            || world
+                .get(&floor)
+                .is_none_or(|f| is_air_like(f) || f.contains("lava") || f.contains("water"))
+            || !is_safe_voxel_break(&world, top)
+            || !is_safe_voxel_break(&world, bot)
+        {
+            continue;
+        }
+        if tools.break_block_fast(ctl, top, &t_blk) {
+            world.remove(&top);
+            if tools.break_block_fast(ctl, bot, &b_blk) {
+                world.remove(&bot);
+                return Some((top, bot, cap_item));
+            }
+        }
+    }
+    None
+}
+
+enum ThrowMode {
+    Lava,
+    SealedPit(BlockPos, String),
+    OpenAir,
+}
+
+/// Aim into nearby lava (instant incinerator), else dig a 2-deep burial pit to seal under a cap
+/// block (zero future re-pickup even when walking back!), else fall back to arc-throw away.
+fn prepare_disposal(ctl: &dyn CtlClient) -> ThrowMode {
     if let Ok(cur) = ctl.state().map(|s| s.block_pos)
         && let Ok(lavas) = ctl.find_block("lava", 6)
         && let Some(lpos) = lavas
@@ -104,13 +164,17 @@ fn aim_for_clean_throw(ctl: &dyn CtlClient) -> bool {
             lpos.y as f64 + 0.5,
             lpos.z as f64 + 0.5,
         );
-        return true;
+        return ThrowMode::Lava;
+    }
+    if let Some((top, bot, cap)) = try_dig_trash_pit(ctl) {
+        let _ = ctl.look_at(bot.x as f64 + 0.5, bot.y as f64 + 0.3, bot.z as f64 + 0.5);
+        return ThrowMode::SealedPit(top, cap);
     }
     if let Ok(st) = ctl.state() {
         let yaw = ((st.yaw + 180.0) % 360.0).to_string();
         let _ = ctl.run_raw(&["look", &yaw, "-18"]);
     }
-    false
+    ThrowMode::OpenAir
 }
 
 /// Fast check returning `(free_slots, has_droppable_trash)` for wait-window planning.
@@ -164,7 +228,12 @@ pub fn prune_inventory_clutter(ctl: &dyn CtlClient, min_free: usize) -> CtlResul
     {
         let _ = ctl.close_screen();
     }
-    let into_lava = aim_for_clean_throw(ctl);
+    let mode = prepare_disposal(ctl);
+    let label = match &mode {
+        ThrowMode::Lava => "lava",
+        ThrowMode::SealedPit(_, _) => "sealed_pit",
+        ThrowMode::OpenAir => "open_air",
+    };
     let mut dropped = 0usize;
     let mut dropped_names: Vec<(String, i32)> = Vec::new();
     for (slot, name) in trash.into_iter().take(12) {
@@ -187,28 +256,39 @@ pub fn prune_inventory_clutter(ctl: &dyn CtlClient, min_free: usize) -> CtlResul
         if ctl.run_raw(&["drop", "all"]).is_ok() {
             dropped += 1;
             dropped_names.push((name.clone(), before));
-            println!("[Inventory] Pruned {name} (slot {slot}, lava={into_lava})");
+            println!("[Inventory] Pruned {name} (slot {slot}, mode={label})");
         }
     }
-    if dropped > 0 && !into_lava {
-        // Step back out of pickup radius + record 90s trash zone so `safe_collect` never vacuums it back!
-        if let Ok(st) = ctl.state() {
-            record_trash_drop(st.block_pos);
-            let _ = ctl.run_raw(&["move", "back", "0.45"]);
-            std::thread::sleep(Duration::from_millis(260));
-            // Anti-repickup verification: if a dropped item bounced off a wall back into inventory, turn 90 deg and re-throw.
-            for (name, before) in dropped_names {
-                if count_item_total(ctl, &name) >= before {
-                    let alt_yaw = ((st.yaw + 90.0) % 360.0).to_string();
-                    let _ = ctl.run_raw(&["look", &alt_yaw, "-22"]);
-                    if ctl.select(&name).is_ok() {
-                        let _ = ctl.run_raw(&["drop", "all"]);
-                        let _ = ctl.run_raw(&["move", "back", "0.4"]);
-                        println!("[Inventory] Anti-repickup re-throw for bounced {name}");
+    match mode {
+        ThrowMode::Lava => {}
+        ThrowMode::SealedPit(top, cap) => {
+            // Seal the 2-deep burial pit with a solid cap block so items can NEVER be walked over or picked up!
+            std::thread::sleep(Duration::from_millis(240));
+            let _ = ctl.place(top, Some(&cap), false);
+            println!(
+                "[Inventory] Sealed trash pit at ({},{},{}) with {cap}",
+                top.x, top.y, top.z
+            );
+        }
+        ThrowMode::OpenAir if dropped > 0 => {
+            if let Ok(st) = ctl.state() {
+                record_trash_drop(st.block_pos);
+                let _ = ctl.run_raw(&["move", "back", "0.45"]);
+                std::thread::sleep(Duration::from_millis(260));
+                for (name, before) in dropped_names {
+                    if count_item_total(ctl, &name) >= before {
+                        let alt_yaw = ((st.yaw + 90.0) % 360.0).to_string();
+                        let _ = ctl.run_raw(&["look", &alt_yaw, "-22"]);
+                        if ctl.select(&name).is_ok() {
+                            let _ = ctl.run_raw(&["drop", "all"]);
+                            let _ = ctl.run_raw(&["move", "back", "0.4"]);
+                            println!("[Inventory] Anti-repickup re-throw for bounced {name}");
+                        }
                     }
                 }
             }
         }
+        ThrowMode::OpenAir => {}
     }
     Ok(dropped)
 }

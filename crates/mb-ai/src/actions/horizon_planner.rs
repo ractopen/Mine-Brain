@@ -36,18 +36,56 @@ pub fn near_recent_trash(pos: BlockPos, radius: f64) -> bool {
     false
 }
 
-/// Pick up drops at `anchor` without re-collecting recently thrown trash:
-/// uses targeted `goto(anchor, 0.45)` when a trash zone is nearby, or fast `collect(radius)` otherwise.
+/// True only when stepping onto `pos` is dry, non-lava, and has solid footing within 1 block below.
+fn is_safe_step_pos(ctl: &dyn CtlClient, pos: BlockPos) -> (bool, bool) {
+    let bp = |x, y, z| BlockPos { x, y, z };
+    let Ok(w) = ctl.blocks_box(bp(pos.x, pos.y - 2, pos.z), bp(pos.x, pos.y + 1, pos.z)) else {
+        return (false, false);
+    };
+    let at = w.get(&pos).map(String::as_str).unwrap_or("air");
+    let head = w
+        .get(&bp(pos.x, pos.y + 1, pos.z))
+        .map(String::as_str)
+        .unwrap_or("air");
+    let below1 = w
+        .get(&bp(pos.x, pos.y - 1, pos.z))
+        .map(String::as_str)
+        .unwrap_or("air");
+    let below2 = w
+        .get(&bp(pos.x, pos.y - 2, pos.z))
+        .map(String::as_str)
+        .unwrap_or("air");
+    let has_lava = [at, head, below1, below2]
+        .iter()
+        .any(|b| b.contains("lava") || *b == "fire" || *b == "magma_block");
+    if has_lava {
+        return (false, false);
+    }
+    let has_water = at.contains("water") || head.contains("water") || below1.contains("water");
+    let has_floor =
+        !super::horizon_native::is_air_like(below1) || !super::horizon_native::is_air_like(below2);
+    (has_floor && !has_water, has_water)
+}
+
+/// Pick up drops at `anchor` without re-collecting recently thrown trash or walking into lava/water.
 pub fn safe_collect(ctl: &dyn CtlClient, anchor: BlockPos, radius: i32) {
+    let (dry_safe, is_water) = is_safe_step_pos(ctl, anchor);
+    if !dry_safe && !is_water {
+        return;
+    }
     if near_recent_trash(anchor, (radius as f64) + 3.0) {
-        let _ = ctl.goto(anchor, 0.45, false, 4);
+        let near = if is_water { 1.4 } else { 0.45 };
+        let _ = ctl.goto(anchor, near, false, 4);
+    } else if is_water {
+        let _ = ctl.goto(anchor, 1.4, false, 4);
     } else {
         let _ = ctl.collect(radius);
     }
 }
 
 /// Verify that mining at `pos` actually increased `count_items` in inventory; if the block broke
-/// but the drop is still sitting on the ground, step directly onto `pos` to collect it safely.
+/// but the drop is still on the ground, step onto `pos` ONLY if it is dry & lava-free (or stay at
+/// the edge if water flowed in, and skip completely if lava/cliff is beneath `pos`).
 pub fn verify_drop_collected(
     ctl: &dyn CtlClient,
     pos: BlockPos,
@@ -58,11 +96,16 @@ pub fn verify_drop_collected(
     if after > before_count {
         return Ok(after);
     }
-    // Block broke but drop wasn't picked up yet: walk onto exact block coordinate without vacuuming trash.
-    let _ = ctl.goto(pos, 0.45, false, 4);
+    let (dry_safe, is_water) = is_safe_step_pos(ctl, pos);
+    if !dry_safe && !is_water {
+        // Lava, fire, or deep pit at `pos` — do NOT walk into it!
+        return Ok(after);
+    }
+    let near = if is_water { 1.4 } else { 0.45 };
+    let _ = ctl.goto(pos, near, false, 4);
     std::thread::sleep(Duration::from_millis(140));
     let retry = count_items_in_inv(ctl, count_items)?;
-    if retry > before_count {
+    if retry > before_count || is_water {
         return Ok(retry);
     }
     safe_collect(ctl, pos, 4);
