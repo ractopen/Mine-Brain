@@ -94,14 +94,26 @@ impl BaritoneClient {
 
         if near_anchor && !inv_changed {
             ws.stall_polls += 1;
-            // Fail fast after 4s if Baritone immediately rejected the command in chat.
+            // Fail fast after 4s only on hard fatal Baritone rejections (e.g. allowBreak=false).
+            // "No path to the goal" during MineProcess only blacklists ONE unreachable vein before
+            // Baritone automatically re-paths to the next closest vein, so wait until after Unstick (16s).
             if ws.stall_polls == 4
                 && let Ok(msgs) = ctl.messages()
-                && let Some(err_line) = msgs.iter().take(4).find(|m| {
-                    m.contains("Unable to mine")
-                        || m.contains("No path to the goal")
-                        || m.contains("Unable to do it")
-                })
+                && let Some(err_line) = msgs
+                    .iter()
+                    .take(2)
+                    .find(|m| m.contains("Unable to mine") || m.contains("Unable to do it"))
+            {
+                let _ = self.stop(ctl);
+                record_event(ctl, "rejected", err_line.clone());
+                return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
+            }
+            if ws.stall_polls == 16
+                && let Ok(msgs) = ctl.messages()
+                && let Some(err_line) = msgs
+                    .iter()
+                    .take(2)
+                    .find(|m| m.contains("No path to the goal"))
             {
                 let _ = self.stop(ctl);
                 record_event(ctl, "rejected", err_line.clone());
