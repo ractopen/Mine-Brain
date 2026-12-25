@@ -2,12 +2,9 @@
 //! Zero-pause execution: caches hotbar tools (`ToolCache`), throttles safety checks (`SafetyClock`),
 //! and reads `break` replies directly to detect tool breakage in 0ms without redundant RPCs.
 
-use crate::baritone::find_nearby_hostile;
-use crate::combat::{has_shield_equipped, try_block_off};
-use crate::ctl::{CtlClient, CtlError, CtlResult};
+use crate::ctl::{CtlClient, CtlResult};
 use crate::inventory::organize_inventory;
-use crate::runlog::record_event;
-use crate::tools::{FOODS, pick_best_tool_in_hotbar, tool_type_for_block};
+use crate::tools::{pick_best_tool_in_hotbar, tool_type_for_block};
 use crate::types::{BlockPos, strip_mc_prefix};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -117,28 +114,8 @@ impl ToolCache {
     }
 }
 
-/// Throttles safety scans so back-to-back block breaks never pause for `entities()` RPCs.
-pub struct SafetyClock {
-    last: Instant,
-    interval: Duration,
-}
-
-impl SafetyClock {
-    pub fn new(ms: u64) -> Self {
-        Self {
-            last: Instant::now() - Duration::from_secs(10),
-            interval: Duration::from_millis(ms),
-        }
-    }
-
-    pub fn tick(&mut self, ctl: &dyn CtlClient, min_hp: f64, force: bool) -> CtlResult<()> {
-        if force || self.last.elapsed() >= self.interval {
-            self.last = Instant::now();
-            check_native_safety(ctl, min_hp)?;
-        }
-        Ok(())
-    }
-}
+pub use super::horizon_native_safety::SafetyClock;
+pub(crate) use super::horizon_native_safety::check_native_safety;
 
 pub(super) fn count_items_in_inv(ctl: &dyn CtlClient, items: &[String]) -> CtlResult<i32> {
     let (slots, _, _) = ctl.inventory()?;
@@ -147,64 +124,6 @@ pub(super) fn count_items_in_inv(ctl: &dyn CtlClient, items: &[String]) -> CtlRe
         .filter(|s| items.iter().any(|it| strip_mc_prefix(it) == s.item))
         .map(|s| s.count)
         .sum())
-}
-
-/// Survival reflex between Horizon-Native hops: death check, oxygen, auto-eat, creeper sprint-away.
-pub(super) fn check_native_safety(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<()> {
-    let st = ctl.state()?;
-    if st.health <= 0.0 || st.screen.contains("dead") || st.screen.contains("death") {
-        record_event(
-            ctl,
-            "player_death",
-            "Player died during Horizon-Native step",
-        );
-        return Err(CtlError("Player died during Horizon-Native step".into()));
-    }
-    if st.air <= 90 {
-        record_event(
-            ctl,
-            "drowning_escape",
-            format!("Native low air={} at {:?}", st.air, st.block_pos),
-        );
-        let _ = ctl.run_raw(&["key", "space", "down"]);
-        for _ in 0..6 {
-            crate::tick::wait(Duration::from_millis(500));
-            if ctl.state().map(|s| s.air >= 240).unwrap_or(false) {
-                break;
-            }
-        }
-        let _ = ctl.run_raw(&["key", "space", "up"]);
-    }
-    if st.food <= 12
-        && let Ok((slots, _, _)) = ctl.inventory()
-        && let Some(food) = slots.iter().find(|s| FOODS.contains(&s.item.as_str()))
-    {
-        let _ = ctl.select(&food.item);
-        let _ = ctl.run_raw(&["mouse", "right", "down"]);
-        crate::tick::wait(Duration::from_millis(1850));
-        let _ = ctl.run_raw(&["mouse", "right", "up"]);
-    }
-    let skip = HashMap::new();
-    if let Some((_, mob, dist, mpos)) = find_nearby_hostile(ctl, st.pos.1, 7.0, &skip) {
-        let shielded = has_shield_equipped(ctl);
-        if mob == "creeper" && !shielded && dist <= 6.5 {
-            if let Ok((slots, _, _)) = ctl.inventory() {
-                let _ = try_block_off(ctl, st.block_pos, mpos, &slots);
-            }
-            let away_x = 2.0 * st.pos.0 - mpos.0;
-            let away_z = 2.0 * st.pos.2 - mpos.2;
-            let _ = ctl.look_at(away_x, st.pos.1 + 1.0, away_z);
-            let _ = ctl.run_raw(&["key", "ctrl", "down"]);
-            let _ = ctl.run_raw(&["move", "forward", "1.6"]);
-            let _ = ctl.run_raw(&["key", "ctrl", "up"]);
-        } else if st.health <= min_hp {
-            return Err(CtlError(format!(
-                "Native safety stop: HP {:.1} <= {:.1} near '{mob}' ({dist:.1}m)",
-                st.health, min_hp
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// Horizon-Native zero-pause tree chopper: walks to trunk base, fetches one `7x9x7` box around the tree,

@@ -155,6 +155,8 @@ pub(super) fn ensure_playing(ctl: &dyn CtlClient) {
         let _ = ctl.close_screen();
         std::thread::sleep(Duration::from_millis(120));
     }
+    // Never open a crafting GUI with a zombie/creeper chewing on our face — flee to safety first!
+    let _ = crate::actions::horizon_native::check_native_safety(ctl, 4.0);
 }
 
 /// Craft a 2x2 inventory recipe (`planks`, `sticks`, `crafting_table`, `torch`, `flint_and_steel`, `blaze_powder`, `ender_eye`).

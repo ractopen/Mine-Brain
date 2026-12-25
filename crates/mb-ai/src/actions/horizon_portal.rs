@@ -101,20 +101,22 @@ fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
             return Ok(false);
         }
         let _ = ctl.look_at(w.x as f64 + 0.5, w.y as f64 + 0.5, w.z as f64 + 0.5);
-        let _ = ctl.use_item();
-        std::thread::sleep(Duration::from_millis(180));
-        if count_one(ctl, "water_bucket") >= 1 {
-            return Ok(true);
-        }
-        let _ = ctl.run_raw(&["mouse", "right", "click"]);
-        std::thread::sleep(Duration::from_millis(180));
-        if count_one(ctl, "water_bucket") >= 1 {
-            return Ok(true);
-        }
-        let _ = ctl.interact(w);
-        std::thread::sleep(Duration::from_millis(180));
-        if count_one(ctl, "water_bucket") >= 1 {
-            return Ok(true);
+        for attempt in 0..3 {
+            match attempt {
+                0 => {
+                    let _ = ctl.use_item();
+                }
+                1 => {
+                    let _ = ctl.run_raw(&["mouse", "right", "click"]);
+                }
+                _ => {
+                    let _ = ctl.interact(w);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(180));
+            if count_one(ctl, "water_bucket") >= 1 {
+                return Ok(true);
+            }
         }
     }
     Ok(count_one(ctl, "water_bucket") >= 1)
@@ -141,16 +143,29 @@ fn mine_nearby_obsidian(
         z: st.block_pos.z + 5,
     };
     let world = ctl.blocks_box(min_b, max_b)?;
-    // Check underneath (y-1) for lava and prefer floor-level obsidian (never re-mine our own vertical portal frame).
+    // Check ALL 6 neighbors for lava so breaking edge obsidian never floods lava onto the player.
     let mut obs: Vec<(f64, BlockPos)> = world
         .iter()
         .filter(|(p, b)| {
             b.as_str() == "obsidian"
                 && p.y <= st.block_pos.y
-                && !world
-                    .get(&BlockPos { y: p.y - 1, ..**p })
-                    .map(|u| u.contains("lava"))
-                    .unwrap_or(false)
+                && ![
+                    (1, 0, 0),
+                    (-1, 0, 0),
+                    (0, 1, 0),
+                    (0, -1, 0),
+                    (0, 0, 1),
+                    (0, 0, -1),
+                ]
+                .iter()
+                .any(|&(dx, dy, dz)| {
+                    let nb = BlockPos {
+                        x: p.x + dx,
+                        y: p.y + dy,
+                        z: p.z + dz,
+                    };
+                    world.get(&nb).map(|u| u.contains("lava")).unwrap_or(false)
+                })
         })
         .map(|(p, _)| (st.block_pos.dist2(*p), *p))
         .collect();
@@ -190,20 +205,14 @@ fn find_lava_pour_spot(
     ctl: &dyn CtlClient,
     bad: &HashSet<BlockPos>,
 ) -> CtlResult<Option<(BlockPos, BlockPos)>> {
+    let bp = |x, y, z| BlockPos { x, y, z };
     let cur = ctl.state()?.block_pos;
     let mut lavas = find_fluid_sources(ctl, cur, "lava");
     lavas.retain(|p| !bad.contains(p));
-    let min_b = BlockPos {
-        x: cur.x - 16,
-        y: (cur.y - 13).max(-63),
-        z: cur.z - 16,
-    };
-    let max_b = BlockPos {
-        x: cur.x + 16,
-        y: (cur.y + 13).min(319),
-        z: cur.z + 16,
-    };
-    let box_w = ctl.blocks_box(min_b, max_b)?;
+    let box_w = ctl.blocks_box(
+        bp(cur.x - 16, (cur.y - 13).max(-63), cur.z - 16),
+        bp(cur.x + 16, (cur.y + 13).min(319), cur.z + 16),
+    )?;
     let is_fluid = |p: BlockPos| {
         box_w
             .get(&p)
@@ -212,10 +221,7 @@ fn find_lava_pour_spot(
     };
     for require_air_above in [true, false] {
         for &lpos in lavas.iter().take(200) {
-            let above = BlockPos {
-                y: lpos.y + 1,
-                ..lpos
-            };
+            let above = bp(lpos.x, lpos.y + 1, lpos.z);
             let above_ok = if require_air_above {
                 box_w.get(&above).map(|b| is_air_like(b)).unwrap_or(true)
             } else {
@@ -225,19 +231,9 @@ fn find_lava_pour_spot(
                 continue;
             }
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let edge = BlockPos {
-                    x: lpos.x + dx,
-                    y: lpos.y,
-                    z: lpos.z + dz,
-                };
-                let stand = BlockPos {
-                    y: lpos.y + 1,
-                    ..edge
-                };
-                let head = BlockPos {
-                    y: lpos.y + 2,
-                    ..edge
-                };
+                let edge = bp(lpos.x + dx, lpos.y, lpos.z + dz);
+                let stand = bp(edge.x, edge.y + 1, edge.z);
+                let head = bp(edge.x, edge.y + 2, edge.z);
                 let edge_solid = box_w
                     .get(&edge)
                     .map(|b| !is_air_like(b) && !b.contains("lava") && !b.contains("water"))
