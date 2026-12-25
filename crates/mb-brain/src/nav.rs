@@ -383,12 +383,14 @@ pub fn mine_targets_until(
         }
         if bb.target_queue.is_stale() {
             let mut cands = Vec::new();
+            let no_pillar = bb.throwaway_block().is_none();
             for &b in blocks {
                 if let Ok(hits) = ctl.find_block(b, 48) {
-                    cands.extend(
-                        hits.into_iter()
-                            .filter(|p| !bb.bad_targets.contains(p) && p.y >= -58),
-                    );
+                    cands.extend(hits.into_iter().filter(|p| {
+                        !bb.bad_targets.contains(p)
+                            && p.y >= -58
+                            && (!no_pillar || p.y <= cur.y + 3)
+                    }));
                 }
             }
             bb.target_queue.refill(cur, cands, 16);

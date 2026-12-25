@@ -247,11 +247,17 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         close_gui(ctl, bb);
         let _ = ctl.stop();
         let (ax, az) = pick_safe_escape_bearing(bb, mpos);
-        if ctl
-            .goto(BlockPos::from_f64(ax, st.pos.1, az), 1.8, true, 2)
-            .is_err()
-        {
-            let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
+        let p0 = st.pos;
+        let goto_ok = ctl
+            .goto(BlockPos::from_f64(ax, p0.1, az), 1.8, true, 2)
+            .is_ok();
+        let moved = goto_ok
+            && ctl
+                .state()
+                .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 1.5)
+                .unwrap_or(false);
+        if !moved {
+            let _ = ctl.look_at(ax, p0.1 + 1.0, az);
             let _ = ctl.run_raw(&["move", "forward", "1.2", "--sprint", "--jump"]);
         }
         return Ok(ReflexOutcome::Handled("hostile_flee"));
