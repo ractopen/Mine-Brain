@@ -94,7 +94,7 @@ impl TaskEngine {
                     }
                     if after.y >= cur.y - 1 {
                         dir_idx += 1;
-                        if dir_idx.is_multiple_of(4) {
+                        if dir_idx % 4 == 0 {
                             let (ex, ez) = DIRS[(dir_idx / 4) % 4];
                             let esc = BlockPos {
                                 x: after.x + ex * 10,
