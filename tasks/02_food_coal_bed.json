@@ -5,18 +5,14 @@
   "next": "03_iron_age",
   "skip_if": {
     "any": [
-      { "item_sum_gte": { "items": ["coal", "charcoal"], "count": 10 } },
       {
         "all": [
-          { "item_sum_gte": { "items": ["coal", "charcoal"], "count": 4 } },
-          {
-            "any": [
-              { "item_sum_gte": { "items": ["iron_ingot"], "count": 4 } },
-              { "item_sum_gte": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } }
-            ]
-          }
+          { "item_sum_gte": { "items": ["coal", "charcoal"], "count": 10 } },
+          { "item_sum_gte": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "beef", "porkchop", "mutton", "chicken"], "count": 6 } }
         ]
-      }
+      },
+      { "item_sum_gte": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+      { "item_sum_gte": { "items": ["bucket", "water_bucket", "flint_and_steel", "diamond"], "count": 1 } }
     ]
   },
   "steps": [
@@ -34,15 +30,15 @@
       ]
     },
     {
-      "if": { "item_sum_lt": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "beef", "porkchop", "mutton"], "count": 12 } },
+      "if": { "item_sum_lt": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "beef", "porkchop", "mutton", "chicken"], "count": 6 } },
       "then": [
         { "action": "surface", "min_y": 63, "timeout_s": 180 },
         {
           "action": "hunt_until",
           "mobs": ["cow", "pig", "sheep", "chicken"],
-          "count_items": ["beef", "porkchop", "mutton", "chicken", "cooked_beef", "cooked_porkchop", "cooked_mutton"],
-          "target_count": 12,
-          "max_attempts": 12
+          "count_items": ["beef", "porkchop", "mutton", "chicken", "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken"],
+          "target_count": 6,
+          "max_attempts": 8
         }
       ]
     },

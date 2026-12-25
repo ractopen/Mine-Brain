@@ -123,8 +123,7 @@ fn place_verified(ctl: &dyn CtlClient, pos: BlockPos, item: &str) -> bool {
     false
 }
 
-/// Detect an already-built 4x5 obsidian frame within 10 blocks so restarts ignite & enter it
-/// instead of re-mining the finished frame when inventory `obsidian` dropped < 10.
+/// Detect an already-built 4x5 obsidian frame within 10 blocks so restarts ignite & enter it.
 pub(super) fn find_existing_unlit_frame(ctl: &dyn CtlClient) -> Option<(BlockPos, BlockPos)> {
     let cur = ctl.state().ok()?.block_pos;
     let world = box_around(ctl, cur, 10, 6).ok()?;

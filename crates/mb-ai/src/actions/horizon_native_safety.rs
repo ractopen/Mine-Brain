@@ -2,7 +2,7 @@
 //! drowning escape, auto-eat, and hostile sprint-away (creepers + unshielded zombies/mobs).
 
 use crate::baritone::find_nearby_hostile;
-use crate::combat::{has_shield_equipped, try_block_off};
+use crate::combat::{best_hotbar_weapon, has_shield_equipped, try_block_off};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::runlog::record_event;
 use crate::tools::FOODS;
@@ -83,7 +83,7 @@ pub(crate) fn check_native_safety(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult
         }
         let _ = ctl.run_raw(&["key", "space", "up"]);
     }
-    if st.food <= 12
+    if (st.food <= 14 || (st.health < 18.0 && st.food < 18))
         && let Ok((slots, _, _)) = ctl.inventory()
         && let Some(food) = slots.iter().find(|s| FOODS.contains(&s.item.as_str()))
     {
@@ -95,9 +95,21 @@ pub(crate) fn check_native_safety(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult
     let skip = HashMap::new();
     if let Some((_, mob, dist, mpos)) = find_nearby_hostile(ctl, st.pos.1, 7.5, &skip) {
         let shielded = has_shield_equipped(ctl);
-        if (mob == "creeper" && !shielded && dist <= 6.5)
+        if mob != "creeper"
+            && dist <= 4.5
+            && st.health >= 10.0
+            && shielded
+            && let Ok((slots, _, _)) = ctl.inventory()
+            && let Some(weapon) = best_hotbar_weapon(&slots)
+        {
+            if st.screen != "playing" && !st.screen.contains("dead") {
+                let _ = ctl.close_screen();
+            }
+            let _ = ctl.select(&weapon);
+            let _ = ctl.hunt(&mob, 8);
+        } else if (mob == "creeper" && !shielded && dist <= 6.5)
             || (!shielded && dist <= 7.0)
-            || st.health < 14.0
+            || st.health < 12.0
         {
             if st.screen != "playing" && !st.screen.contains("dead") {
                 let _ = ctl.close_screen();

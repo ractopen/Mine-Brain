@@ -113,7 +113,7 @@ fn try_scoop_water_sources(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> 
     Ok(count_one(ctl, "water_bucket") >= 1)
 }
 
-fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
+pub(crate) fn ensure_water_bucket(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<bool> {
     if count_one(ctl, "water_bucket") >= 1 {
         return Ok(true);
     }

@@ -66,6 +66,11 @@ impl TaskEngine {
                 if st0.block_pos.y <= *max_y {
                     return Ok(());
                 }
+                // Fill an empty bucket with water BEFORE descending deep underground so we have
+                // lava safety on the way down and can cast obsidian at Y=-54 without climbing back up!
+                if st0.block_pos.y > 10 {
+                    let _ = crate::actions::horizon_portal::ensure_water_bucket(ctl, self.min_hp);
+                }
                 record_event(ctl, "descend_start", format!("max_y={max_y}"));
                 let start = std::time::Instant::now();
                 let deadline = std::time::Duration::from_secs((*timeout_s).max(30));
