@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Launch two independent Horizon + Mine-Brain datasets in Hyprland workspaces 2 and 3
-# as detached user systemd services (`minebrain-ws2` and `minebrain-ws3`).
-# Logs only actionable incidents (deaths, stalls, known failure loops) to save AI tokens.
+# Launch low-RAM Horizon + Mine-Brain test instance(s) in Hyprland as user systemd services.
+# Default: 1 single ultra-low-RAM instance on Workspace 2 (safe for 8 GB hosts).
+# Pass --dual to also launch a second instance on Workspace 3.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,52 +9,92 @@ MINEBRAIN="${REPO_DIR}/target/release/minebrain"
 HCTL="${HORIZON_CTL:-/home/ryme/Apps/mors-baritone/versions/native-2caa528-17a7035c98a2/horizon-ctl}"
 STATE_DIR="${HOME}/.local/state/horizon-mine/datasets"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+DUAL=0
+if [[ "${1:-}" == "--dual" ]]; then
+  DUAL=1
+fi
 
 if [[ ! -x "$MINEBRAIN" ]]; then
-  echo "Building release minebrain..."
-  (cd "$REPO_DIR" && cargo build --release -p mb-cli)
+  echo "Building release minebrain (CARGO_BUILD_JOBS=2)..."
+  (cd "$REPO_DIR" && CARGO_BUILD_JOBS=2 cargo build --release -p mb-cli)
 fi
 
 mkdir -p "$STATE_DIR"
 
-prepare_player_dir() {
+set_kv() {
+  local file="$1" key="$2" val="$3"
+  if grep -q "^${key}:" "$file" 2>/dev/null; then
+    grep -v "^${key}:" "$file" > "${file}.tmp" || true
+    printf '%s:%s\n' "$key" "$val" >> "${file}.tmp"
+    mv "${file}.tmp" "$file"
+  else
+    printf '%s:%s\n' "$key" "$val" >> "$file"
+  fi
+}
+
+prepare_low_ram_player_dir() {
   local pdir="$1"
   mkdir -p "$pdir"
-  if [[ -f "${HOME}/.local/share/horizon/options.txt" && ! -f "${pdir}/options.txt" ]]; then
-    cp "${HOME}/.local/share/horizon/options.txt" "${pdir}/options.txt"
+  local opt="${pdir}/options.txt"
+  local gfx="${pdir}/horizon-graphics.txt"
+  local ext="${pdir}/horizon-extras.txt"
+
+  if [[ -f "${HOME}/.local/share/horizon/options.txt" && ! -f "$opt" ]]; then
+    cp "${HOME}/.local/share/horizon/options.txt" "$opt"
   fi
-  if [[ -f "${pdir}/options.txt" ]]; then
-    sed -i 's/^pauseOnLostFocus:true$/pauseOnLostFocus:false/' "${pdir}/options.txt"
-    grep -q '^pauseOnLostFocus:' "${pdir}/options.txt" || echo 'pauseOnLostFocus:false' >> "${pdir}/options.txt"
-  else
-    echo 'pauseOnLostFocus:false' > "${pdir}/options.txt"
+  touch "$opt"
+  # Minimal RAM/VRAM Minecraft options for headless/background AI testing
+  set_kv "$opt" "pauseOnLostFocus" "false"
+  set_kv "$opt" "renderDistance" "3"
+  set_kv "$opt" "simulationDistance" "4"
+  set_kv "$opt" "maxFps" "20"
+  set_kv "$opt" "mipmapLevels" "0"
+  set_kv "$opt" "particles" "2"
+  set_kv "$opt" "renderClouds" '"false"'
+  set_kv "$opt" "entityShadows" "false"
+  set_kv "$opt" "entityDistanceScaling" "0.5"
+  set_kv "$opt" "soundCategory_master" "0.0"
+
+  if [[ -f "${HOME}/.local/share/horizon/horizon-graphics.txt" && ! -f "$gfx" ]]; then
+    cp "${HOME}/.local/share/horizon/horizon-graphics.txt" "$gfx"
   fi
-  if [[ -f "${HOME}/.local/share/horizon/horizon-extras.txt" && ! -f "${pdir}/horizon-extras.txt" ]]; then
-    cp "${HOME}/.local/share/horizon/horizon-extras.txt" "${pdir}/horizon-extras.txt"
+  touch "$gfx"
+  set_kv "$gfx" "lodDistance" "0"
+  set_kv "$gfx" "resolutionScale" "50"
+  set_kv "$gfx" "targetFps" "20"
+  set_kv "$gfx" "batteryMode" "true"
+  set_kv "$gfx" "animatedTextures" "false"
+  set_kv "$gfx" "sky" "false"
+  set_kv "$gfx" "fog" "false"
+  set_kv "$gfx" "weather" "false"
+  set_kv "$gfx" "chunkUpdates" "2"
+  set_kv "$gfx" "uploadBudgetKiB" "512"
+  set_kv "$gfx" "workers" "1"
+  set_kv "$gfx" "hdr" "false"
+
+  if [[ -f "${HOME}/.local/share/horizon/horizon-extras.txt" && ! -f "$ext" ]]; then
+    cp "${HOME}/.local/share/horizon/horizon-extras.txt" "$ext"
   fi
-  if [[ -f "${pdir}/horizon-extras.txt" ]]; then
-    sed -i 's/^noAi:true$/noAi:false/' "${pdir}/horizon-extras.txt"
-    sed -i 's/^agentControl:false$/agentControl:true/' "${pdir}/horizon-extras.txt"
+  if [[ -f "$ext" ]]; then
+    set_kv "$ext" "noAi" "false"
+    set_kv "$ext" "agentControl" "true"
   fi
 }
 
 move_pid_to_ws() {
-  local pid="$1"
-  local ws="$2"
+  local pid="$1" ws="$2"
   command -v hyprctl >/dev/null 2>&1 || return 0
-  # Try Hyprland Lua API (hl.dsp.window.move) then fall back to classic hyprctl dispatch.
-  hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == ${pid} then hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}', silent = true })) return end end" >/dev/null 2>&1 \
-    || hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == ${pid} then hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}' })) return end end" >/dev/null 2>&1 \
-    || hyprctl dispatch movetoworkspacesilent "${ws},pid:${pid}" >/dev/null 2>&1 \
-    || true
+  for _ in $(seq 1 20); do
+    if hyprctl clients -j | grep -q "\"pid\": ${pid}"; then
+      hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == ${pid} then hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}', silent = true })) return end end" >/dev/null 2>&1 || true
+      return 0
+    fi
+    sleep 0.5
+  done
 }
 
 start_instance() {
-  local tag="$1"
-  local ws="$2"
-  local world="$3"
-  local seed="$4"
-
+  local tag="$1" ws="$2" world="$3" seed="$4"
   local unit="minebrain-${tag}"
   local sock="${RUNTIME_DIR}/horizon-${tag}.sock"
   local pdir="${STATE_DIR}/player_${tag}"
@@ -66,7 +106,7 @@ start_instance() {
   systemctl --user stop "${unit}.service" >/dev/null 2>&1 || true
   systemctl --user reset-failed "${unit}.service" >/dev/null 2>&1 || true
   rm -f "$sock" "$mem_file"
-  prepare_player_dir "$pdir"
+  prepare_low_ram_player_dir "$pdir"
 
   cat > "$job_sh" <<EOF
 #!/usr/bin/env bash
@@ -78,16 +118,13 @@ export MINEBRAIN_LOG_PATH="${inc_log}"
 export MINEBRAIN_MEMORY_PATH="${mem_file}"
 exec >"${out_log}" 2>&1
 
-echo "[\$(date +%H:%M:%S)] [${tag}] Launching Horizon (world=${world}, seed=${seed})..."
-OUT="\$("${HCTL}" --socket "${sock}" launch --world "${world}" --seed "${seed}" --wait --render-distance 6 --width 960 --height 540 --player-dir "${pdir}")"
-GPID="\$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("launch",{}).get("pid",""))' "\$OUT" 2>/dev/null || true)"
-echo "[\$(date +%H:%M:%S)] [${tag}] Game PID=\${GPID} ready on ${sock}."
-if [[ -n "\$GPID" ]] && command -v hyprctl >/dev/null 2>&1; then
-  sleep 1
-  hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == \${GPID} then hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}', silent = true })) return end end" >/dev/null 2>&1 \
-    || hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == \${GPID} then hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}' })) return end end" >/dev/null 2>&1 \
-    || true
+echo "[\$(date +%H:%M:%S)] [${tag}] Launching low-RAM Horizon (world=${world}, seed=${seed}, rd=3, 480x270)..."
+"${HCTL}" --socket "${sock}" launch --world "${world}" --seed "${seed}" --wait --render-distance 3 --width 480 --height 270 --player-dir "${pdir}" >/dev/null
+if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then
+  echo "[\$(date +%H:%M:%S)] [${tag}] ERROR: Horizon did not start."
+  exit 1
 fi
+echo "[\$(date +%H:%M:%S)] [${tag}] Game ready on ${sock}. Starting incident-only dragon-run loop."
 for cycle in \$(seq 1 25); do
   if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then
     echo "[\$(date +%H:%M:%S)] [${tag}] Game socket closed; stopping."
@@ -101,8 +138,10 @@ done
 EOF
   chmod +x "$job_sh"
 
-  echo "[${tag}] Starting systemd user unit ${unit}.service (workspace ${ws}, world=${world}, seed=${seed})..."
+  echo "[${tag}] Starting low-RAM unit ${unit}.service (workspace ${ws}, MemoryHigh=384M, MemoryMax=640M)..."
   systemd-run --user --unit="${unit}" \
+    --property="MemoryHigh=384M" \
+    --property="MemoryMax=640M" \
     --setenv="WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}" \
     --setenv="DISPLAY=${DISPLAY:-:0}" \
     --setenv="XDG_RUNTIME_DIR=${RUNTIME_DIR}" \
@@ -111,36 +150,31 @@ EOF
     --setenv="HOME=${HOME}" \
     --setenv="PATH=${PATH}" \
     "$job_sh"
-}
 
-start_instance "ws2" 2 "DragonTest_WS2" 1024
-start_instance "ws3" 3 "DragonTest_WS3" 2048
-
-echo "Waiting for both Horizon sockets to come up..."
-for _ in $(seq 1 45); do
-  if [[ -S "${RUNTIME_DIR}/horizon-ws2.sock" && -S "${RUNTIME_DIR}/horizon-ws3.sock" ]]; then
-    break
-  fi
-  sleep 1
-done
-sleep 2
-
-for pair in "2:horizon-ws2.sock" "3:horizon-ws3.sock"; do
-  ws="${pair%%:*}"
-  sock="${pair#*:}"
+  for _ in $(seq 1 45); do
+    if [[ -S "$sock" ]]; then
+      break
+    fi
+    sleep 1
+  done
+  local pid
   pid="$(pgrep -f "horizon-client.*${sock}" | head -n 1 || true)"
   if [[ -n "$pid" ]]; then
     move_pid_to_ws "$pid" "$ws"
   fi
-done
+}
 
-if command -v hyprctl >/dev/null 2>&1; then
-  hyprctl clients -j | python3 -c 'import json,sys
-for c in json.load(sys.stdin):
-    if c.get("class") == "horizon":
-        print("Horizon window pid=", c.get("pid"), "title=", c.get("title"), "workspace=", c.get("workspace",{}).get("id"))'
+# Stop ws3 if running in single-instance mode
+if [[ "$DUAL" -eq 0 ]]; then
+  systemctl --user stop minebrain-ws3.service >/dev/null 2>&1 || true
+  start_instance "ws2" 2 "DragonTest_WS2" 1024
+  echo "Single low-RAM instance running on Workspace 2."
+  echo "Incident log: ${STATE_DIR}/ws2_incidents.jsonl"
+  echo "Stop anytime: systemctl --user stop minebrain-ws2"
+else
+  start_instance "ws2" 2 "DragonTest_WS2" 1024
+  start_instance "ws3" 3 "DragonTest_WS3" 2048
+  echo "Dual low-RAM instances running on Workspaces 2 and 3."
+  echo "Incident logs: ${STATE_DIR}/ws2_incidents.jsonl , ${STATE_DIR}/ws3_incidents.jsonl"
+  echo "Stop anytime: systemctl --user stop minebrain-ws2 minebrain-ws3"
 fi
-echo "Incident logs:"
-echo "  WS2: ${STATE_DIR}/ws2_incidents.jsonl"
-echo "  WS3: ${STATE_DIR}/ws3_incidents.jsonl"
-echo "Stop anytime: systemctl --user stop minebrain-ws2 minebrain-ws3"

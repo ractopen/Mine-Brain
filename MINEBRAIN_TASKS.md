@@ -11,7 +11,7 @@ One Task Per Prompt: Complete only one TASK-XXX per turn unless the user asks fo
 PROGRESS.md Starter Template (Create on First Run)
 ```markdown
 # Mine-Brain Rewrite Progress
-- Current Next Task: TASK-017
+- Current Next Task: TASK-018
 - Completed Tasks: (none yet)
 - Blockers / Notes: (none)
 ```
@@ -103,7 +103,7 @@ Phase 5 — Pure-Rust Native GUI, Docs & First Release
 Goal: Replace the deleted Python GTK4/Tkinter GUIs with a fast, cross-platform native Rust GUI (minebrain-gui) supporting live telemetry, phase viewer (G0..G11), backend selector, and JSON themes (themes/).
 Files: crates/mb-gui/src/{main.rs, app.rs, theme.rs, panels.rs} (each <= 350 lines).
 Verify: cargo build --release -p mb-gui compiles cleanly on Linux/macOS/Windows.
-[ ] TASK-017: Fix setup.sh, setup.ps1, README.md & docs/ARCHITECTURE.md
+[x] TASK-017: Fix setup.sh, setup.ps1, README.md & docs/ARCHITECTURE.md
 Goal: Eliminate all broken doc paths and missing install scripts.
 Actions:
 Ship real cross-platform setup.sh (POSIX-safe, no GNU-only sed -i) and setup.ps1 that build cargo build --release --workspace and install minebrain + minebrain-gui.

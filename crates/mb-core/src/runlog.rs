@@ -32,7 +32,6 @@ pub fn is_incident_event(event: &str) -> bool {
             | "safety_stop"
             | "portal_failed"
             | "task_error"
-            | "auto_unstick"
     )
 }
 

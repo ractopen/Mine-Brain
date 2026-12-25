@@ -59,11 +59,14 @@ impl DragonRunTask {
                         )
                     })?;
                     let _ = ctl.collect(8);
-                    b.configure_survival(ctl, false)?;
                 }
+                if !crate::baritone::has_any_pickaxe(ctl) {
+                    let _ = crate::craft::craft_3x3(ctl, "wooden_pickaxe");
+                }
+                b.configure_survival(ctl, false)?;
                 let (slots, _, _) = ctl.inventory()?;
                 let cobble = count_any(&count_items(&slots), &["cobblestone", "cobbled_deepslate"]);
-                if cobble < 20 {
+                if cobble < 20 && crate::baritone::has_any_pickaxe(ctl) {
                     b.mine(ctl, Some(20 - cobble), &["stone", "cobblestone"])?;
                     b.wait_while(ctl, 180, 1000, self.config.min_hp, |c| {
                         let (s, _, _) = c.inventory()?;
