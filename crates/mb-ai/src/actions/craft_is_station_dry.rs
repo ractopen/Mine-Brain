@@ -47,22 +47,63 @@ pub fn max_station_reuse_distance(
     match station {
         "crafting_table" => {
             if wood_planks >= 16 {
-                10.0 // Abundant wood: crafting right here (~1.5s) beats a >10m detour.
+                18.0
             } else if wood_planks >= 4 {
-                16.0 // Moderate wood: worth a short walk to avoid burning 4 planks.
+                24.0
             } else {
-                28.0 // Low/zero wood: saves chopping a tree.
+                32.0
             }
         }
         "furnace" => {
             if stone_count >= 24 {
-                12.0 // Abundant cobble: craft locally if farther than 12m.
+                22.0
             } else {
-                28.0 // Conserve cobble.
+                32.0
             }
         }
-        _ => 12.0,
+        _ => 18.0,
     }
+}
+
+/// Before crafting a brand-new `crafting_table` or `furnace`, scan within `max_dist` for an
+/// already-placed dry one (e.g. from an earlier life or village) and pick it up for free!
+pub fn reclaim_nearby_station_if_missing(
+    ctl: &dyn CtlClient,
+    station: &str,
+    max_dist: f64,
+) -> CtlResult<bool> {
+    if total_matching(ctl, &[station])? >= 1 {
+        return Ok(true);
+    }
+    let cur = ctl.state()?.block_pos;
+    let Ok(mut found) = ctl.find_block(station, max_dist.ceil() as i32) else {
+        return Ok(false);
+    };
+    found.retain(|p| cur.dist2(*p).sqrt() <= max_dist && is_station_dry(ctl, *p));
+    found.sort_by_key(|p| (cur.dist2(*p) * 10.0) as i64);
+    let Some(&pos) = found.first() else {
+        return Ok(false);
+    };
+    println!(
+        "[Craft] Found pre-placed {station} at ({},{},{}); reclaiming instead of crafting new.",
+        pos.x, pos.y, pos.z
+    );
+    let _ = crate::actions::horizon_path::native_navigate_to(ctl, pos, 2, 18, 6.0);
+    if ctl
+        .state()
+        .map(|s| s.block_pos.dist2(pos).sqrt() <= 4.5)
+        .unwrap_or(false)
+    {
+        if station == "furnace" && ctl.interact(pos).is_ok() && wait_for_screen_open(ctl).is_ok() {
+            let _ = ctl.click_slot(302, false, true);
+            let _ = ctl.click_slot(301, false, true);
+            let _ = ctl.click_slot(300, false, true);
+            let _ = ctl.close_screen();
+        }
+        pickup_station(ctl, pos, station);
+        return Ok(total_matching(ctl, &[station])? >= 1);
+    }
+    Ok(false)
 }
 
 /// Ensure a `crafting_table` or `furnace` is within reach using cost-benefit distance budgeting:

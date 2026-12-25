@@ -6,6 +6,11 @@ use std::time::Duration;
 
 /// Craft a 3x3 `crafting_table` recipe.
 pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
+    if matches!(recipe_name, "furnace" | "crafting_table")
+        && reclaim_nearby_station_if_missing(ctl, recipe_name, 22.0)?
+    {
+        return Ok(format!("Reclaimed pre-placed {recipe_name} nearby"));
+    }
     let recipe: Vec<(i32, &[&str])> = match recipe_name {
         "wooden_pickaxe" => vec![
             (100, PLANKS),
@@ -200,8 +205,8 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
     wait_for_screen_open(ctl)?;
     let res = fill_grid(ctl, &recipe, true);
     let _ = ctl.close_screen();
-    // Always reclaim a portable crafting_table we placed (unless a hostile mob is within 10m).
-    if placed_new {
+    // Reclaim our portable crafting_table OR pack a pre-placed one if we carry 0 (when safe).
+    if placed_new || total_matching(ctl, &["crafting_table"]).unwrap_or(0) == 0 {
         let hostile_near = ctl
             .state()
             .ok()
@@ -276,7 +281,7 @@ pub fn smelt_items(ctl: &dyn CtlClient, input_item: &str, wait_s: u64) -> CtlRes
         let _ = ctl.click_slot(300, false, true);
         std::thread::sleep(Duration::from_millis(120));
         let _ = ctl.close_screen();
-        if placed_new {
+        if placed_new || total_matching(ctl, &["furnace"]).unwrap_or(0) == 0 {
             let hostile_near = ctl
                 .state()
                 .ok()
