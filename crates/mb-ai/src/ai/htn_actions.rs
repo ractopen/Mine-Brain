@@ -174,10 +174,36 @@ impl TaskEngine {
                 } else {
                     Some("shovel")
                 };
+                let rules = crate::brain::GameRules::load_default().ok();
                 let res = self
                     .baritone
                     .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
-                        let (slots, _, _) = c.inventory()?;
+                        let (mut slots, _, _) = c.inventory()?;
+                        if !soft_only
+                            && crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe").is_none()
+                        {
+                            // Pull any backup pickaxe from main inventory (9..35) into hotbar slot 1.
+                            let _ = organize_inventory(c);
+                            slots = c.inventory()?.0;
+                            if crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe").is_none() {
+                                let _ = self.baritone.stop(c);
+                                return Err(CtlError(format!(
+                                    "Pickaxe broke mid-mine on {blocks:?}; aborting to craft replacement"
+                                )));
+                            }
+                        }
+                        if !soft_only
+                            && let Some(r) = &rules
+                        {
+                            for blk in blocks {
+                                if let Err(reason) = r.check_can_harvest(blk, &slots) {
+                                    let _ = self.baritone.stop(c);
+                                    return Err(CtlError(format!(
+                                        "Pickaxe tier dropped mid-mine: {reason}"
+                                    )));
+                                }
+                            }
+                        }
                         select_tool_for_looking(c, &slots, fallback_tool);
                         let sum: i32 = slots
                             .iter()

@@ -59,6 +59,12 @@ In `incidents` mode:
 8. **Mine-Brain native auto-tool & shovel crafting (`autoTool false` in `baritone-rs v0.1.0`):**
    - `baritone-rs v0.1.0`'s `autoTool true` can leave an empty hotbar slot selected while breaking stone.
    - Rule: Keep `autoTool false` in `configure_survival`, craft `stone_shovel` in `01_stone_bootstrap` (5x faster dirt/gravel clearing, saves pickaxe durability), and let `htn_actions.rs::select_tool_for_looking()` swap dynamically between hotbar shovel/axe/pickaxe based on `ctl.looking_at()`.
+9. **Mid-mine pickaxe breakage recovery & harvest-tier guard:**
+   - When a pickaxe breaks mid-`bmine`, hotbar slot 1 becomes empty even if a backup pickaxe sits in main inventory (`9..35`).
+   - Rule: Inside `bmine`'s `wait_while`, if hotbar has no pickaxe, call `organize_inventory` immediately to promote any backup pickaxe; if none remains or `GameRules::check_can_harvest` fails for the target ore (e.g. `wooden_pickaxe` on `iron_ore`), stop Baritone immediately and abort to craft a replacement instead of punching stone bare-handed.
+10. **Monotonic Iron Age progression (never regress when smelting burns coal):**
+    - Smelting `4 raw_iron -> 4 iron_ingot` in `03_iron_age` consumes coal (`12 -> 8`), which must not bounce the bot back into `02_food_coal_bed`.
+    - Rule: `02_food_coal_bed` skips once `iron_ingot >= 4` or `iron_pickaxe+` exists (with `coal >= 4`), and `03_iron_age` decouples smelting `4 iron_ingot` from crafting `iron_pickaxe + shield` so having `4 iron_ingot` already in inventory immediately triggers wood/plank/stick gathering and `iron_pickaxe + shield` crafting.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 

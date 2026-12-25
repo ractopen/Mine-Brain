@@ -8,8 +8,13 @@
       { "item_sum_gte": { "items": ["coal", "charcoal"], "count": 10 } },
       {
         "all": [
-          { "item_sum_gte": { "items": ["coal", "charcoal"], "count": 10 } },
-          { "item_sum_gte": { "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "baked_potato"], "count": 10 } }
+          { "item_sum_gte": { "items": ["coal", "charcoal"], "count": 4 } },
+          {
+            "any": [
+              { "item_sum_gte": { "items": ["iron_ingot"], "count": 4 } },
+              { "item_sum_gte": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } }
+            ]
+          }
         ]
       }
     ]

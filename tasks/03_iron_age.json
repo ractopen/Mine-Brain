@@ -17,8 +17,7 @@
     {
       "if": {
         "all": [
-          { "not": { "has_offhand": "shield" } },
-          { "item_sum_lt": { "items": ["shield"], "count": 1 } },
+          { "item_sum_lt": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
           { "item_sum_lt": { "items": ["iron_ingot"], "count": 4 } }
         ]
       },
@@ -35,7 +34,27 @@
             }
           ]
         },
-        { "action": "smelt", "item": "raw_iron", "wait_s": 42 },
+        { "action": "smelt", "item": "raw_iron", "wait_s": 42 }
+      ]
+    },
+    {
+      "if": {
+        "all": [
+          { "item_sum_gte": { "items": ["iron_ingot"], "count": 4 } },
+          {
+            "any": [
+              { "item_sum_lt": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+              {
+                "all": [
+                  { "not": { "has_offhand": "shield" } },
+                  { "item_sum_lt": { "items": ["shield"], "count": 1 } }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "then": [
         {
           "if": {
             "all": [
@@ -62,8 +81,19 @@
           "if": { "item_sum_lt": { "items": ["stick"], "count": 4 } },
           "then": [{ "action": "craft", "recipe": "sticks", "repeat": 1 }]
         },
-        { "action": "craft", "recipe": "iron_pickaxe", "repeat": 1 },
-        { "action": "craft", "recipe": "shield", "repeat": 1 },
+        {
+          "if": { "item_sum_lt": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+          "then": [{ "action": "craft", "recipe": "iron_pickaxe", "repeat": 1 }]
+        },
+        {
+          "if": {
+            "all": [
+              { "not": { "has_offhand": "shield" } },
+              { "item_sum_lt": { "items": ["shield"], "count": 1 } }
+            ]
+          },
+          "then": [{ "action": "craft", "recipe": "shield", "repeat": 1 }]
+        },
         { "action": "organize" }
       ]
     },
