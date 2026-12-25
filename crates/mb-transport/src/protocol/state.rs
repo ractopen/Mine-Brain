@@ -122,16 +122,22 @@ pub fn inventory<C: CtlClient + ?Sized>(c: &C) -> CtlResult<InventoryView> {
     Ok((slots, armor, offhand))
 }
 
+fn clean_block_name(raw: &str) -> String {
+    let base = raw.split('[').next().unwrap_or(raw);
+    strip_mc_prefix(base).to_string()
+}
+
 pub fn block<C: CtlClient + ?Sized>(c: &C, pos: BlockPos) -> CtlResult<String> {
     let xs = pos.x.to_string();
     let ys = pos.y.to_string();
     let zs = pos.z.to_string();
     let v = c.run_raw(&["block", &xs, &ys, &zs])?;
     let raw = v.get("block").and_then(|x| x.as_str()).unwrap_or("air");
-    Ok(strip_mc_prefix(raw).to_string())
+    Ok(clean_block_name(raw))
 }
 
 /// Bulk-read all non-air blocks in `[min..=max]` via Horizon's `blocks` command (up to 32,768 blocks/call).
+/// Strips both `minecraft:` prefixes and `[prop=val]` blockstate suffixes (e.g. `oak_log[axis=y]` -> `oak_log`).
 pub fn blocks_box<C: CtlClient + ?Sized>(
     c: &C,
     min: BlockPos,
@@ -155,7 +161,7 @@ pub fn blocks_box<C: CtlClient + ?Sized>(
                         y: y as i32,
                         z: z as i32,
                     },
-                    strip_mc_prefix(raw).to_string(),
+                    clean_block_name(raw),
                 );
             }
         }

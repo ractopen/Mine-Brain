@@ -97,6 +97,7 @@ In `incidents` mode:
     - `configure_survival()` enables `allowDiagonalDescend true`, `allowDownward true`, `breakFromAbove true`, `goalBreakFromAbove true`, and disables `allowParkour false` to prevent early-game fall damage and hunger waste.
 21. **100% Horizon-Native Zero-Pause Engine (Zero Baritone / Mors Mod Required):**
     - `horizon_cli.rs` keeps a persistent `horizon-ctl script --keep-going` stdin/stdout pipe (`< 1ms` per RPC, zero per-call fork/exec overhead) pointing at the clean vanilla Horizon client (`~/.local/share/horizon-launcher/versions/*/horizon-ctl`).
+    - `protocol::state::blocks_box` strips both `minecraft:` prefixes AND `[prop=val]` blockstate suffixes (Horizon's `blocks` returns e.g. `minecraft:oak_log[axis=y]` and `minecraft:leaf_litter[facing=north,segment_amount=1]`), ensuring exact matching for logs, ores, `leaf_litter`, and `grass_block`.
     - `Bmine`, `Surface`, `Descend`, `Bgoto`, `HuntUntil`, and `LocateAndGoto` execute 100% natively using `ToolCache` (0 RPCs when holding the right tool, instant breakage detection from `break`'s `held` reply), `VoxelCache` (`24x24x24` cached `blocks_box`), `SafetyClock` (`1.5s` throttled hazard checks), and `crates/mb-pathfinder` 3D A* (MC 26.3 `leaf_litter`/`wildflowers`/`bush` passable; water/lava hazards).
     - Baritone fallback is opt-in only (`MINEBRAIN_USE_BARITONE=1`).
 
