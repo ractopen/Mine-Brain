@@ -1,6 +1,6 @@
 //! Horizon-Native micro-controllers (`horizon-ctl blocks`, `light`, `goto`, `select`, `break`, `collect`).
-//! Replaces clunky `baritone-rs v0.1.0` loops for tree chopping, safe 2x1 staircase stone digging,
-//! local ore vein-mining, and true sky-light surface checks with 0ms exact tool selection.
+//! Zero-pause execution: caches hotbar tools (`ToolCache`), throttles safety checks (`SafetyClock`),
+//! and reads `break` replies directly to detect tool breakage in 0ms without redundant RPCs.
 
 use crate::baritone::find_nearby_hostile;
 use crate::combat::{has_shield_equipped, try_block_off};
@@ -20,7 +20,7 @@ pub(super) fn is_air_like(blk: &str) -> bool {
     blk.is_empty() || matches!(blk, "air" | "cave_air" | "void_air")
 }
 
-/// True when the cell above `pos` has sky light `>= 12` (genuinely outside under the sky, not in a hillside cave).
+/// True when the cell above `pos` has sky light `>= 12` (genuinely outside under the sky).
 pub fn is_open_sky(ctl: &dyn CtlClient, pos: BlockPos) -> bool {
     let head = BlockPos {
         y: pos.y + 1,
@@ -58,27 +58,94 @@ pub fn is_safe_voxel_break(world: &HashMap<BlockPos, String>, pos: BlockPos) -> 
     true
 }
 
-/// 0ms exact tool selection before breaking `blk` (`shovel`/`axe`/`pickaxe`/`sword`).
-/// Promotes a matching tool from main inventory (`9..35`) if missing from hotbar.
-pub fn select_exact_tool_for_block(ctl: &dyn CtlClient, blk: &str) {
-    let kind = tool_type_for_block(blk, "hand");
-    if kind == "hand" {
-        return;
+/// Zero-pause hotbar tool cache: eliminates redundant `inventory()` + `state()` RPCs before every block break.
+#[derive(Debug, Default)]
+pub struct ToolCache {
+    pub held: Option<String>,
+    best: HashMap<&'static str, String>,
+}
+
+impl ToolCache {
+    pub fn sync(ctl: &dyn CtlClient) -> Self {
+        let mut tc = Self::default();
+        tc.refresh(ctl, false);
+        tc
     }
-    if let Ok((mut slots, _, _)) = ctl.inventory() {
-        let mut pick = pick_best_tool_in_hotbar(&slots, kind).map(str::to_string);
-        if pick.is_none() {
+
+    pub fn refresh(&mut self, ctl: &dyn CtlClient, promote_missing: bool) {
+        if promote_missing {
             let _ = organize_inventory(ctl);
-            if let Ok((s2, _, _)) = ctl.inventory() {
-                slots = s2;
-                pick = pick_best_tool_in_hotbar(&slots, kind).map(str::to_string);
+        }
+        self.best.clear();
+        if let Ok((slots, _, _)) = ctl.inventory() {
+            for kind in ["pickaxe", "shovel", "axe", "sword"] {
+                if let Some(t) = pick_best_tool_in_hotbar(&slots, kind) {
+                    self.best.insert(kind, t.to_string());
+                }
             }
         }
-        if let Some(tool) = pick
-            && ctl.state().ok().and_then(|s| s.held).as_deref() != Some(tool.as_str())
-        {
-            let _ = ctl.select(&tool);
+        self.held = ctl.state().ok().and_then(|s| s.held);
+    }
+
+    /// Ensure the exact tool for `blk` is selected (0 RPCs if already held, 1 `select` RPC on switch).
+    pub fn ensure_for_block(&mut self, ctl: &dyn CtlClient, blk: &str) {
+        let kind = tool_type_for_block(blk, "hand");
+        if kind == "hand" {
+            return;
         }
+        if !self.best.contains_key(kind) {
+            self.refresh(ctl, true);
+        }
+        if let Some(tool) = self.best.get(kind).cloned()
+            && self.held.as_deref() != Some(tool.as_str())
+            && ctl.select(&tool).is_ok()
+        {
+            self.held = Some(tool);
+        }
+    }
+
+    /// Select exact tool, break `pos`, and update `held` directly from `horizon-ctl break`'s JSON reply.
+    pub fn break_block_fast(&mut self, ctl: &dyn CtlClient, pos: BlockPos, blk: &str) -> bool {
+        let want_tool = tool_type_for_block(blk, "hand") != "hand";
+        self.ensure_for_block(ctl, blk);
+        let Ok(reply) = ctl.break_block(pos) else {
+            return false;
+        };
+        let after_held = reply
+            .get("held")
+            .and_then(|h| h.get("item"))
+            .and_then(|v| v.as_str())
+            .map(|s| strip_mc_prefix(s).to_string());
+        if want_tool && self.held.is_some() && after_held.is_none() {
+            // Tool broke on this block -> promote any backup from main inventory immediately.
+            self.refresh(ctl, true);
+        } else if after_held.is_some() {
+            self.held = after_held;
+        }
+        true
+    }
+}
+
+/// Throttles safety scans so back-to-back block breaks never pause for `entities()` RPCs.
+pub struct SafetyClock {
+    last: Instant,
+    interval: Duration,
+}
+
+impl SafetyClock {
+    pub fn new(ms: u64) -> Self {
+        Self {
+            last: Instant::now() - Duration::from_secs(10),
+            interval: Duration::from_millis(ms),
+        }
+    }
+
+    pub fn tick(&mut self, ctl: &dyn CtlClient, min_hp: f64, force: bool) -> CtlResult<()> {
+        if force || self.last.elapsed() >= self.interval {
+            self.last = Instant::now();
+            check_native_safety(ctl, min_hp)?;
+        }
+        Ok(())
     }
 }
 
@@ -91,7 +158,7 @@ pub(super) fn count_items_in_inv(ctl: &dyn CtlClient, items: &[String]) -> CtlRe
         .sum())
 }
 
-/// Survival reflex between Horizon-Native micro-steps: death check, low oxygen, auto-eat, creeper/hostile evade.
+/// Survival reflex between Horizon-Native hops: death check, oxygen, auto-eat, creeper sprint-away.
 pub(super) fn check_native_safety(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult<()> {
     let st = ctl.state()?;
     if st.health <= 0.0 || st.screen.contains("dead") || st.screen.contains("death") {
@@ -149,9 +216,8 @@ pub(super) fn check_native_safety(ctl: &dyn CtlClient, min_hp: f64) -> CtlResult
     Ok(())
 }
 
-/// Horizon-Native tree chopper: uses `find_block` + native `goto` (zero `leaf_litter` stalls) +
-/// exact 0ms axe select + full vertical trunk sweep (`y..y+4`) + `collect`.
-/// Returns `Ok(true)` if `target_count` reached, `Ok(false)` to let caller fall back.
+/// Horizon-Native zero-pause tree chopper: walks to trunk base, fetches one `7x9x7` box around the tree,
+/// chops all reachable trunk logs back-to-back using `ToolCache` (0ms between logs), then `collect(8)` once.
 pub fn native_chop_trees(
     ctl: &dyn CtlClient,
     target_count: i32,
@@ -163,11 +229,14 @@ pub fn native_chop_trees(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.min(90));
     let mut bad_bases: HashSet<(i32, i32)> = HashSet::new();
+    let mut tools = ToolCache::sync(ctl);
+    let mut safety = SafetyClock::new(1500);
     println!("[Native] Horizon-Native tree chop (target >= {target_count})");
 
     while start.elapsed() < deadline {
-        check_native_safety(ctl, min_hp)?;
-        if count_items_in_inv(ctl, count_items)? >= target_count {
+        safety.tick(ctl, min_hp, false)?;
+        let cur_count = count_items_in_inv(ctl, count_items)?;
+        if cur_count >= target_count {
             let _ = ctl.collect(8);
             return Ok(true);
         }
@@ -189,34 +258,45 @@ pub fn native_chop_trees(
         let Some((_, base)) = best else {
             return Ok(false);
         };
-        let sprint = st.food > 12;
-        if ctl.goto(base, 2.5, sprint, 10).is_err() {
+        if ctl.goto(base, 2.5, st.food > 12, 10).is_err() {
             bad_bases.insert((base.x, base.z));
             if bad_bases.len() >= 4 {
                 return Ok(false);
             }
             continue;
         }
-        let mut broke_any = false;
-        for dy in -1..=4 {
-            let p = BlockPos {
-                x: base.x,
-                y: base.y + dy,
-                z: base.z,
-            };
-            let b = ctl.block(p).unwrap_or_default();
-            if b.ends_with("_log") {
-                select_exact_tool_for_block(ctl, &b);
-                if ctl.break_block(p).is_ok() {
-                    broke_any = true;
-                }
-                if count_items_in_inv(ctl, count_items)? >= target_count {
-                    break;
-                }
+        // Snapshot the whole trunk column in ONE RPC and chop all reachable logs continuously.
+        let tree_box = ctl
+            .blocks_box(
+                BlockPos {
+                    x: base.x - 1,
+                    y: base.y - 1,
+                    z: base.z - 1,
+                },
+                BlockPos {
+                    x: base.x + 1,
+                    y: base.y + 5,
+                    z: base.z + 1,
+                },
+            )
+            .unwrap_or_default();
+        let mut logs: Vec<(BlockPos, String)> = tree_box
+            .into_iter()
+            .filter(|(_, b)| b.ends_with("_log"))
+            .collect();
+        logs.sort_by_key(|(p, _)| (p.x != base.x || p.z != base.z, p.y));
+        let mut broke = 0i32;
+        let need = target_count - cur_count;
+        for (p, b) in logs {
+            if broke >= need {
+                break;
+            }
+            if tools.break_block_fast(ctl, p, &b) {
+                broke += 1;
             }
         }
         let _ = ctl.collect(8);
-        if !broke_any {
+        if broke == 0 {
             bad_bases.insert((base.x, base.z));
         }
     }

@@ -175,7 +175,7 @@ while true; do
     echo "[\$(date +%H:%M:%S)] [${tag}] [ANALYSIS_DUE] Reached \${deaths} deaths — stash snapshot for full review."
     tail -n 10 "${inc_log}" > "${STATE_DIR}/${tag}_death_checkpoint_\${deaths}.jsonl" 2>/dev/null || true
   fi
-  sleep 5
+  sleep 1
 done
 EOF
   chmod +x "$job_sh"

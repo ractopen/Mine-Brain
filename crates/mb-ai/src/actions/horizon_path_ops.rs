@@ -1,19 +1,133 @@
-//! Horizon-Native surfacing (2x1 upward staircase to open sky), ore vein routing via `mb-pathfinder`,
-//! and surface chunk exploration — zero `baritone-rs` or Mors dependency.
+//! Horizon-Native zero-pause surfacing (2x1 upward staircase with cached `VoxelCache` + `ToolCache`),
+//! ore vein routing via `mb-pathfinder`, and surface chunk exploration — zero Baritone/Mors dependency.
 
 use super::horizon_native::{
-    check_native_safety, count_items_in_inv, is_air_like, is_open_sky, native_mine_nearby_vein,
+    SafetyClock, ToolCache, count_items_in_inv, is_air_like, is_open_sky, is_safe_voxel_break,
+    native_mine_nearby_vein,
 };
-use super::horizon_path::{
-    clear_if_solid, hotbar_throwaway, is_passable_non_solid, native_navigate_to,
-};
+use super::horizon_path::{is_passable_non_solid, native_navigate_to};
+use crate::combat::BLOCK_OFF_ITEMS;
 use crate::ctl::{CtlClient, CtlResult};
 use crate::types::{BlockPos, strip_mc_prefix};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-/// Horizon-Native surfacing: carves a safe dry 2x1 upward staircase (0ms shovel/pickaxe swap)
-/// until `y >= min_y` AND `sky_light >= 12` (genuinely outside under open sky).
+/// Cached local `blocks_box` so tunneling/surfacing doesn't re-query Horizon every single block.
+pub struct VoxelCache {
+    pub center: BlockPos,
+    pub half_xz: i32,
+    pub half_y: i32,
+    pub world: HashMap<BlockPos, String>,
+}
+
+impl VoxelCache {
+    pub fn load(
+        ctl: &dyn CtlClient,
+        center: BlockPos,
+        half_xz: i32,
+        half_y: i32,
+    ) -> CtlResult<Self> {
+        let min_b = BlockPos {
+            x: center.x - half_xz,
+            y: center.y - half_y,
+            z: center.z - half_xz,
+        };
+        let max_b = BlockPos {
+            x: center.x + half_xz,
+            y: center.y + half_y,
+            z: center.z + half_xz,
+        };
+        let world = ctl.blocks_box(min_b, max_b)?;
+        Ok(Self {
+            center,
+            half_xz,
+            half_y,
+            world,
+        })
+    }
+
+    pub fn ensure_near(&mut self, ctl: &dyn CtlClient, pos: BlockPos) -> CtlResult<()> {
+        let margin_xz = (self.half_xz - 4).max(3);
+        let margin_y = (self.half_y - 4).max(3);
+        if (pos.x - self.center.x).abs() >= margin_xz
+            || (pos.z - self.center.z).abs() >= margin_xz
+            || (pos.y - self.center.y).abs() >= margin_y
+        {
+            *self = Self::load(ctl, pos, self.half_xz, self.half_y)?;
+        }
+        Ok(())
+    }
+}
+
+pub fn hotbar_throwaway(ctl: &dyn CtlClient) -> Option<String> {
+    let (slots, _, _) = ctl.inventory().ok()?;
+    for &cand in BLOCK_OFF_ITEMS {
+        if slots
+            .iter()
+            .any(|s| (0..=8).contains(&s.slot) && s.item == cand && s.count >= 1)
+        {
+            return Some(cand.to_string());
+        }
+    }
+    None
+}
+
+pub fn clear_if_solid_fast(
+    ctl: &dyn CtlClient,
+    world: &mut HashMap<BlockPos, String>,
+    tools: &mut ToolCache,
+    pos: BlockPos,
+) -> bool {
+    let Some(blk) = world.get(&pos).cloned() else {
+        return true;
+    };
+    if is_air_like(&blk) || is_passable_non_solid(&blk) {
+        return true;
+    }
+    if !is_safe_voxel_break(world, pos) {
+        return false;
+    }
+    if tools.break_block_fast(ctl, pos, &blk) {
+        world.remove(&pos);
+        true
+    } else {
+        false
+    }
+}
+
+/// Score a cardinal staircase direction: prefer zero liquids and fewest solid blocks along the next 8 steps.
+fn best_stair_dir_index(vcache: &VoxelCache, cur: BlockPos) -> usize {
+    const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+    let mut best_i = 0usize;
+    let mut best_score = i32::MAX;
+    for (idx, &(dx, dz)) in DIRS.iter().enumerate() {
+        let mut score = 0i32;
+        for step in 1..=8 {
+            let x = cur.x + dx * step;
+            let y = cur.y + step;
+            let z = cur.z + dz * step;
+            for dy in [0, 1] {
+                let p = BlockPos { x, y: y + dy, z };
+                if !is_safe_voxel_break(&vcache.world, p) {
+                    score += 1000;
+                } else if let Some(b) = vcache.world.get(&p)
+                    && !is_air_like(b)
+                    && !is_passable_non_solid(b)
+                {
+                    score += 1;
+                }
+            }
+        }
+        if score < best_score {
+            best_score = score;
+            best_i = idx;
+        }
+    }
+    best_i
+}
+
+/// Horizon-Native surfacing: uses ONE cached `VoxelCache` + `ToolCache` to carve a smooth, continuous
+/// 2x1 upward staircase (zero per-block `blocks_box`/`inventory`/`state` pauses) until `y >= min_y` & `sky_light >= 12`.
 pub fn native_surface_to_sky(
     ctl: &dyn CtlClient,
     min_y: i32,
@@ -26,49 +140,46 @@ pub fn native_surface_to_sky(
     if st0.block_pos.y >= min_y && is_open_sky(ctl, st0.block_pos) {
         return Ok(true);
     }
-    println!("[Native] Surfacing via safe 2x1 staircase (y >= {min_y} & sky_light >= 12)");
-    let dirs = [(1, 0), (0, 1), (-1, 0), (0, -1)];
-    let mut dir_idx = 0usize;
+    println!("[Native] Fast cached 2x1 staircase surfacing (y >= {min_y} & sky_light >= 12)");
+    const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+    let mut tools = ToolCache::sync(ctl);
+    let mut safety = SafetyClock::new(1800);
+    let mut vcache = VoxelCache::load(ctl, st0.block_pos, 12, 12)?;
+    let mut dir_idx = best_stair_dir_index(&vcache, st0.block_pos);
+    let mut throwaway = hotbar_throwaway(ctl);
+    let mut cur = st0.block_pos;
 
     while start.elapsed() < deadline {
-        check_native_safety(ctl, min_hp)?;
-        let cur = ctl.state()?.block_pos;
+        safety.tick(ctl, min_hp, false)?;
         if cur.y >= min_y && is_open_sky(ctl, cur) {
             return Ok(true);
         }
-        let min_b = BlockPos {
-            x: cur.x - 3,
-            y: cur.y - 1,
-            z: cur.z - 3,
-        };
-        let max_b = BlockPos {
-            x: cur.x + 3,
-            y: cur.y + 5,
-            z: cur.z + 3,
-        };
-        let mut world = ctl.blocks_box(min_b, max_b)?;
-        let (dx, dz) = dirs[dir_idx % 4];
+        vcache.ensure_near(ctl, cur)?;
+        let (dx, dz) = DIRS[dir_idx % 4];
         let nx = cur.x + dx;
         let nz = cur.z + dz;
-        let ok = clear_if_solid(
+        let ok = clear_if_solid_fast(
             ctl,
-            &mut world,
+            &mut vcache.world,
+            &mut tools,
             BlockPos {
                 x: cur.x,
                 y: cur.y + 2,
                 z: cur.z,
             },
-        ) && clear_if_solid(
+        ) && clear_if_solid_fast(
             ctl,
-            &mut world,
+            &mut vcache.world,
+            &mut tools,
             BlockPos {
                 x: nx,
                 y: cur.y + 2,
                 z: nz,
             },
-        ) && clear_if_solid(
+        ) && clear_if_solid_fast(
             ctl,
-            &mut world,
+            &mut vcache.world,
+            &mut tools,
             BlockPos {
                 x: nx,
                 y: cur.y + 1,
@@ -84,32 +195,43 @@ pub fn native_surface_to_sky(
             y: cur.y,
             z: nz,
         };
-        let floor_blk = world
+        let needs_floor = vcache
+            .world
             .get(&step_floor)
-            .cloned()
-            .unwrap_or_else(|| ctl.block(step_floor).unwrap_or_default());
-        if (is_air_like(&floor_blk) || is_passable_non_solid(&floor_blk))
-            && let Some(blk) = hotbar_throwaway(ctl)
-        {
-            let _ = ctl.select(&blk);
-            let _ = ctl.place(step_floor, Some(&blk), false);
+            .map(|b| is_air_like(b) || is_passable_non_solid(b))
+            .unwrap_or(true);
+        if needs_floor {
+            if throwaway.is_none() {
+                throwaway = hotbar_throwaway(ctl);
+            }
+            if let Some(blk) = throwaway.as_deref() {
+                if tools.held.as_deref() != Some(blk) {
+                    let _ = ctl.select(blk);
+                    tools.held = Some(blk.to_string());
+                }
+                if ctl.place(step_floor, Some(blk), false).is_ok() {
+                    vcache.world.insert(step_floor, blk.to_string());
+                }
+            }
         }
         let next_pos = BlockPos {
             x: nx,
             y: cur.y + 1,
             z: nz,
         };
-        if ctl.goto(next_pos, 0.3, false, 5).is_err()
-            || ctl.state().map(|s| s.block_pos.y <= cur.y).unwrap_or(true)
-        {
+        let moved = ctl.goto(next_pos, 0.3, false, 4).is_ok();
+        let after = ctl.state()?.block_pos;
+        if !moved || after.y <= cur.y {
             dir_idx += 1;
+            cur = after;
+        } else {
+            cur = after;
         }
     }
-    let cur = ctl.state()?.block_pos;
     Ok(cur.y >= min_y && is_open_sky(ctl, cur))
 }
 
-/// Horizon-Native ore/block hunter: combines local `11x7x11` vein mining with `find_block(48)` +
+/// Horizon-Native ore/block hunter: combines local `11x7x11` burst vein mining with `find_block(48)` +
 /// 3D `mb-pathfinder` tunneling (`native_navigate_to`) — zero Baritone needed.
 pub fn native_mine_ore_targets(
     ctl: &dyn CtlClient,
@@ -122,9 +244,10 @@ pub fn native_mine_ore_targets(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(30));
     let mut bad: HashSet<BlockPos> = HashSet::new();
+    let mut safety = SafetyClock::new(1500);
 
     while start.elapsed() < deadline {
-        check_native_safety(ctl, min_hp)?;
+        safety.tick(ctl, min_hp, false)?;
         if count_items_in_inv(ctl, count_items)? >= target_count {
             let _ = ctl.collect(8);
             return Ok(true);

@@ -1,10 +1,7 @@
-//! Step 2 — 100% Horizon-Native 3D A* pathfinding & voxel grid execution
+//! Step 2 — 100% Horizon-Native 3D A* pathfinding & cached voxel execution
 //! powered by `horizon-ctl blocks` + `mb-pathfinder` (zero `baritone-rs` or Mors dependency).
 
-use super::horizon_native::{
-    check_native_safety, is_air_like, is_liquid, is_safe_voxel_break, select_exact_tool_for_block,
-};
-use crate::combat::BLOCK_OFF_ITEMS;
+use super::horizon_native::{SafetyClock, ToolCache, is_air_like, is_liquid};
 use crate::ctl::{CtlClient, CtlResult};
 use crate::types::BlockPos;
 use mb_pathfinder::{MiningPolicy, MoveConfig, MoveKind, PathGrid, SearchConfig, find_path};
@@ -12,7 +9,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub use super::horizon_path_ops::{
-    native_explore_step, native_mine_ore_targets, native_surface_to_sky,
+    VoxelCache, clear_if_solid_fast, hotbar_throwaway, native_explore_step,
+    native_mine_ore_targets, native_surface_to_sky,
 };
 
 pub(super) fn is_passable_non_solid(blk: &str) -> bool {
@@ -83,45 +81,8 @@ pub fn build_path_grid(world: &HashMap<BlockPos, String>) -> PathGrid {
     grid
 }
 
-pub(super) fn hotbar_throwaway(ctl: &dyn CtlClient) -> Option<String> {
-    let (slots, _, _) = ctl.inventory().ok()?;
-    for &cand in BLOCK_OFF_ITEMS {
-        if slots
-            .iter()
-            .any(|s| (0..=8).contains(&s.slot) && s.item == cand && s.count >= 1)
-        {
-            return Some(cand.to_string());
-        }
-    }
-    None
-}
-
-pub(super) fn clear_if_solid(
-    ctl: &dyn CtlClient,
-    world: &mut HashMap<BlockPos, String>,
-    pos: BlockPos,
-) -> bool {
-    let blk = world
-        .get(&pos)
-        .cloned()
-        .unwrap_or_else(|| ctl.block(pos).unwrap_or_default());
-    if is_air_like(&blk) || is_passable_non_solid(&blk) {
-        return true;
-    }
-    if !is_safe_voxel_break(world, pos) {
-        return false;
-    }
-    select_exact_tool_for_block(ctl, &blk);
-    if ctl.break_block(pos).is_ok() {
-        world.remove(&pos);
-        true
-    } else {
-        false
-    }
-}
-
 /// Navigate from current position to `goal` using Horizon's native `goto` for open terrain
-/// and `mb-pathfinder` + `blocks_box` for 3D tunneling, pillaring, and bridging.
+/// and `mb-pathfinder` + cached `VoxelCache` + `ToolCache` for smooth 3D tunneling, pillaring, and bridging.
 pub fn native_navigate_to(
     ctl: &dyn CtlClient,
     goal: BlockPos,
@@ -132,9 +93,13 @@ pub fn native_navigate_to(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(8));
     let mut stalled_iters = 0u32;
+    let mut tools = ToolCache::sync(ctl);
+    let mut safety = SafetyClock::new(1500);
+    let st0 = ctl.state()?;
+    let mut vcache = VoxelCache::load(ctl, st0.block_pos, 12, 10)?;
 
     while start.elapsed() < deadline {
-        check_native_safety(ctl, min_hp)?;
+        safety.tick(ctl, min_hp, false)?;
         let st = ctl.state()?;
         let cur = st.block_pos;
         if (cur.x - goal.x).abs() <= goal_radius
@@ -144,36 +109,25 @@ pub fn native_navigate_to(
             return Ok(true);
         }
         let hdist = (cur.x - goal.x).abs().max((cur.z - goal.z).abs());
-        if hdist <= 24 && (cur.y - goal.y).abs() <= 6 {
-            let sprint = st.food > 12;
-            if ctl
-                .goto(goal, (goal_radius.max(2)) as f64, sprint, 6)
+        if hdist <= 24
+            && (cur.y - goal.y).abs() <= 6
+            && ctl
+                .goto(goal, (goal_radius.max(2)) as f64, st.food > 12, 6)
                 .is_ok()
-            {
-                let after = ctl.state()?.block_pos;
-                if after.dist2(goal) + 1.0 < cur.dist2(goal) {
-                    stalled_iters = 0;
-                    continue;
-                }
+        {
+            let after = ctl.state()?.block_pos;
+            if after.dist2(goal) + 1.0 < cur.dist2(goal) {
+                stalled_iters = 0;
+                continue;
             }
         }
+        vcache.ensure_near(ctl, cur)?;
         let sub = BlockPos {
-            x: cur.x + (goal.x - cur.x).clamp(-10, 10),
+            x: cur.x + (goal.x - cur.x).clamp(-9, 9),
             y: cur.y + (goal.y - cur.y).clamp(-6, 6),
-            z: cur.z + (goal.z - cur.z).clamp(-10, 10),
+            z: cur.z + (goal.z - cur.z).clamp(-9, 9),
         };
-        let min_b = BlockPos {
-            x: cur.x.min(sub.x) - 3,
-            y: cur.y.min(sub.y) - 3,
-            z: cur.z.min(sub.z) - 3,
-        };
-        let max_b = BlockPos {
-            x: cur.x.max(sub.x) + 3,
-            y: cur.y.max(sub.y) + 4,
-            z: cur.z.max(sub.z) + 3,
-        };
-        let mut world = ctl.blocks_box(min_b, max_b)?;
-        let grid = build_path_grid(&world);
+        let grid = build_path_grid(&vcache.world);
         let rules = crate::brain::GameRules::load_default().ok();
         let slots = ctl.inventory().map(|(s, _, _)| s).unwrap_or_default();
         let throwaway = hotbar_throwaway(ctl);
@@ -199,7 +153,7 @@ pub fn native_navigate_to(
         };
         let mut prev = cur;
         let mut i = 0;
-        let max_steps = path.steps.len().min(10);
+        let max_steps = path.steps.len().min(12);
         while i < max_steps && start.elapsed() < deadline {
             let step = path.steps[i];
             let dst = BlockPos {
@@ -215,7 +169,7 @@ pub fn native_navigate_to(
                 | MoveKind::Jump => {
                     let mut j = i;
                     while j + 1 < max_steps
-                        && (j - i) < 5
+                        && (j - i) < 6
                         && matches!(
                             path.steps[j + 1].kind,
                             MoveKind::Walk
@@ -238,38 +192,41 @@ pub fn native_navigate_to(
                 }
                 MoveKind::Mine => {
                     if dst.y > prev.y {
-                        clear_if_solid(
+                        clear_if_solid_fast(
                             ctl,
-                            &mut world,
+                            &mut vcache.world,
+                            &mut tools,
                             BlockPos {
                                 y: prev.y + 2,
                                 ..prev
                             },
                         );
                     }
-                    let ok1 = clear_if_solid(
+                    let ok1 = clear_if_solid_fast(
                         ctl,
-                        &mut world,
+                        &mut vcache.world,
+                        &mut tools,
                         BlockPos {
                             y: dst.y + 1,
                             ..dst
                         },
                     );
-                    let ok2 = clear_if_solid(ctl, &mut world, dst);
+                    let ok2 = clear_if_solid_fast(ctl, &mut vcache.world, &mut tools, dst);
                     if !ok1 || !ok2 {
                         return Ok(false);
                     }
-                    let _ = ctl.goto(dst, 0.3, false, 5);
+                    let _ = ctl.goto(dst, 0.3, false, 4);
                     prev = dst;
                     i += 1;
                 }
                 MoveKind::Pillar => {
-                    let Some(blk) = hotbar_throwaway(ctl) else {
+                    let Some(blk) = throwaway.as_deref() else {
                         return Ok(false);
                     };
-                    if !clear_if_solid(
+                    if !clear_if_solid_fast(
                         ctl,
-                        &mut world,
+                        &mut vcache.world,
+                        &mut tools,
                         BlockPos {
                             y: prev.y + 2,
                             ..prev
@@ -277,28 +234,29 @@ pub fn native_navigate_to(
                     ) {
                         return Ok(false);
                     }
-                    let _ = ctl.select(&blk);
+                    let _ = ctl.select(blk);
+                    tools.held = Some(blk.to_string());
                     let _ = ctl.run_raw(&["key", "space", "down"]);
                     crate::tick::wait(Duration::from_millis(200));
-                    let _ = ctl.place(prev, Some(&blk), false);
+                    let _ = ctl.place(prev, Some(blk), false);
                     let _ = ctl.run_raw(&["key", "space", "up"]);
+                    vcache.world.insert(prev, blk.to_string());
                     prev = dst;
                     i += 1;
                 }
                 MoveKind::Bridge => {
-                    let Some(blk) = hotbar_throwaway(ctl) else {
+                    let Some(blk) = throwaway.as_deref() else {
                         return Ok(false);
                     };
-                    let _ = ctl.select(&blk);
-                    let _ = ctl.place(
-                        BlockPos {
-                            y: dst.y - 1,
-                            ..dst
-                        },
-                        Some(&blk),
-                        true,
-                    );
-                    let _ = ctl.goto(dst, 0.3, false, 5);
+                    let floor = BlockPos {
+                        y: dst.y - 1,
+                        ..dst
+                    };
+                    let _ = ctl.select(blk);
+                    tools.held = Some(blk.to_string());
+                    let _ = ctl.place(floor, Some(blk), true);
+                    vcache.world.insert(floor, blk.to_string());
+                    let _ = ctl.goto(dst, 0.3, false, 4);
                     prev = dst;
                     i += 1;
                 }
