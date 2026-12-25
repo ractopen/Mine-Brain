@@ -234,15 +234,10 @@ fn opportunistic_work_near_furnace(ctl: &dyn CtlClient, fpos: crate::types::Bloc
         let rem = total.saturating_sub(start.elapsed()).as_secs();
         let wood_eq = wood_plank_equivalents(ctl);
         if rem >= 12 && wood_eq < 24 && crate::actions::horizon_native::is_open_sky(ctl, fpos) {
-            let logs = vec![
-                "oak_log".into(),
-                "birch_log".into(),
-                "spruce_log".into(),
-                "dark_oak_log".into(),
-            ];
-            println!(
-                "[Smelt] Opportunistic multitasking: chopping nearby wood while furnace cooks..."
-            );
+            let logs = ["oak_log", "birch_log", "spruce_log", "dark_oak_log"]
+                .map(str::to_string)
+                .to_vec();
+            println!("[Smelt] Opportunistic wood chop while furnace cooks...");
             let _ = crate::actions::horizon_native::native_chop_trees(
                 ctl,
                 6,
@@ -252,17 +247,12 @@ fn opportunistic_work_near_furnace(ctl: &dyn CtlClient, fpos: crate::types::Bloc
                 8.0,
             );
         } else if rem >= 10 {
-            let ore_blocks = vec!["coal_ore".into(), "iron_ore".into()];
-            let count_items = vec!["coal".into(), "raw_iron".into()];
+            let ores = ["coal_ore", "iron_ore"].map(str::to_string).to_vec();
+            let items = ["coal", "raw_iron"].map(str::to_string).to_vec();
             let _ = crate::actions::horizon_native::native_mine_nearby_vein(
-                ctl,
-                &ore_blocks,
-                &count_items,
-                99,
-                8.0,
+                ctl, &ores, &items, 99, 8.0,
             );
         }
-        // Walk back to the furnace before smelting finishes.
         if ctl
             .state()
             .map(|s| s.block_pos.dist2(fpos) > 12.0)
@@ -272,9 +262,15 @@ fn opportunistic_work_near_furnace(ctl: &dyn CtlClient, fpos: crate::types::Bloc
             let _ = crate::actions::horizon_path::native_navigate_to(ctl, fpos, 2, 12, 8.0);
         }
     }
-    let left = total.saturating_sub(start.elapsed());
-    if !left.is_zero() {
-        std::thread::sleep(left);
+    // Watchdog sleep: bail immediately if the furnace was broken/displaced or player took damage.
+    while start.elapsed() < total {
+        if ctl.block(fpos).map(|b| b != "furnace").unwrap_or(false) {
+            break;
+        }
+        let step = total
+            .saturating_sub(start.elapsed())
+            .min(Duration::from_secs(2));
+        std::thread::sleep(step);
     }
 }
 

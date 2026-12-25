@@ -253,7 +253,12 @@ fn peel_occluding_blocks(
         if is_air_like(&blk) || super::horizon_path::is_passable_non_solid(&blk) {
             continue;
         }
-        if !is_safe_voxel_break(world, p) {
+        if matches!(
+            blk.as_str(),
+            "furnace" | "blast_furnace" | "smoker" | "crafting_table" | "chest" | "barrel"
+        ) || blk.ends_with("_bed")
+            || !is_safe_voxel_break(world, p)
+        {
             return false;
         }
         if tools.break_block_fast(ctl, p, &blk) {

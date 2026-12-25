@@ -29,6 +29,7 @@ Evaluate reactive survival checks at a fixed cadence (`SafetyClock`, every ~1.5s
 ### D. Line-of-Sight Occlusion Peeling
 - 3D voxel scans (`blocks_box` / `find-block`) frequently detect ore 1-2 blocks behind a stone/dirt wall.
 - Before blacklisting a nearby target (`dist2 <= 18.0`), ray-step from player eye `(x+0.5, y+1.5, z+0.5)` to block center `(tx+0.5, ty+0.5, tz+0.5)` and break 1-2 safe non-liquid solid blocks along the ray (`is_safe_voxel_break`), then immediately retry breaking the ore.
+- **Protected Stations Rule**: Never peel or auto-break `furnace`, `blast_furnace`, `smoker`, `crafting_table`, `chest`, `barrel`, or `*_bed` during occlusion peeling or tunneling, and always poll `ctl.block(fpos) == "furnace"` in short 2s chunks during smelt waits so the bot never sleeps on a broken furnace.
 
 ### E. Opportunistic Multitasking & Zero-Waste Station Hygiene
 - **Never stand idle during waits**: During furnace smelting (`wait_s >= 14`), chop nearby logs (if on surface and short on wood) or vein-mine nearby `coal_ore`/`iron_ore` within 8 blocks, returning to the furnace before completion.
