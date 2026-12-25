@@ -159,6 +159,7 @@ pub fn native_surface_to_sky(
         let (dx, dz) = DIRS[dir_idx % 4];
         let nx = cur.x + dx;
         let nz = cur.z + dz;
+        // Break in line-of-sight order: overhead (cur.y+2) -> forward face (nx,cur.y+1) -> forward ceiling (nx,cur.y+2).
         let ok = clear_if_solid_fast(
             ctl,
             &mut vcache.world,
@@ -174,7 +175,7 @@ pub fn native_surface_to_sky(
             &mut tools,
             BlockPos {
                 x: nx,
-                y: cur.y + 2,
+                y: cur.y + 1,
                 z: nz,
             },
         ) && clear_if_solid_fast(
@@ -183,14 +184,18 @@ pub fn native_surface_to_sky(
             &mut tools,
             BlockPos {
                 x: nx,
-                y: cur.y + 1,
+                y: cur.y + 2,
                 z: nz,
             },
         );
         if !ok {
             dir_idx += 1;
             stuck_turns += 1;
-            if stuck_turns >= 8 {
+            if stuck_turns == 4 || stuck_turns == 7 {
+                native_explore_step(ctl, stuck_turns as usize);
+                cur = ctl.state()?.block_pos;
+            }
+            if stuck_turns >= 10 {
                 return Ok(false);
             }
             continue;

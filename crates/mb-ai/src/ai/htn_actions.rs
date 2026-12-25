@@ -66,18 +66,39 @@ impl TaskEngine {
                 if st0.block_pos.y <= *max_y {
                     return Ok(());
                 }
-                let goal = BlockPos {
-                    y: *max_y,
-                    ..st0.block_pos
-                };
                 record_event(ctl, "descend_start", format!("max_y={max_y}"));
-                if native_navigate_to(ctl, goal, 2, *timeout_s, self.min_hp)? {
-                    Ok(())
-                } else {
-                    Err(CtlError(format!(
-                        "Horizon-Native descend did not reach y <= {max_y}"
-                    )))
+                let start = std::time::Instant::now();
+                let deadline = std::time::Duration::from_secs((*timeout_s).max(30));
+                const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+                let mut dir_idx = 0usize;
+                while start.elapsed() < deadline {
+                    let cur = ctl.state()?.block_pos;
+                    if cur.y <= *max_y {
+                        return Ok(());
+                    }
+                    let dy = (cur.y - *max_y).min(10);
+                    let (dx, dz) = DIRS[dir_idx % 4];
+                    let leg = BlockPos {
+                        x: cur.x + dx * dy,
+                        y: cur.y - dy,
+                        z: cur.z + dz * dy,
+                    };
+                    let rem_s = deadline
+                        .saturating_sub(start.elapsed())
+                        .as_secs()
+                        .clamp(8, 35);
+                    let _ = native_navigate_to(ctl, leg, 2, rem_s, self.min_hp)?;
+                    let after = ctl.state()?.block_pos;
+                    if after.y <= *max_y {
+                        return Ok(());
+                    }
+                    if after.y >= cur.y - 1 {
+                        dir_idx += 1;
+                    }
                 }
+                Err(CtlError(format!(
+                    "Horizon-Native descend did not reach y <= {max_y}"
+                )))
             }
             ActionStep::Bmine {
                 target_count,

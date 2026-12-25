@@ -23,20 +23,17 @@
     },
     {
       "if": {
-        "item_sum_lt": {
-          "items": ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "baked_potato", "golden_carrot"],
-          "count": 8
-        }
+        "all": [
+          { "item_sum_lt": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+          { "item_sum_gte": { "items": ["iron_ingot"], "count": 3 } }
+        ]
       },
       "then": [
-        { "action": "surface", "min_y": 63, "timeout_s": 180 },
         {
-          "action": "hunt_until",
-          "mobs": ["cow", "pig", "sheep", "chicken"],
-          "count_items": ["beef", "porkchop", "mutton", "chicken", "cooked_beef", "cooked_porkchop", "cooked_mutton"],
-          "target_count": 12,
-          "max_attempts": 12
-        }
+          "if": { "item_sum_lt": { "items": ["stick"], "count": 2 } },
+          "then": [{ "action": "craft", "recipe": "sticks", "repeat": 1 }]
+        },
+        { "action": "craft", "recipe": "iron_pickaxe", "repeat": 1 }
       ]
     },
     {
@@ -47,6 +44,7 @@
         ]
       },
       "then": [
+        { "action": "descend", "max_y": -54, "timeout_s": 240 },
         {
           "action": "bmine",
           "target_count": 5,
