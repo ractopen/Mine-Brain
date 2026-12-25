@@ -94,6 +94,9 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
     if !has_dia_plus || !bb.has_item_or_equipped("golden_boots") || bb.count("obsidian") < 10 {
         return Stage::DiamondsAndObsidian;
     }
+    if bb.cooked_food_count() < 6 {
+        return Stage::FoodAndCoal;
+    }
     Stage::NetherPortal
 }
 
@@ -180,7 +183,7 @@ pub fn step_early_stage(
             if safe_surface
                 && (bb.any_food_count() < food_goal || (!bb.has_any_bed() && !has_wool_set(bb)))
             {
-                surface_to_sky(ctl, bb, 63, 120)?;
+                surface_to_sky(ctl, bb, 63, 180)?;
                 for attempt in 0..16 {
                     bb.refresh(ctl)?;
                     if handle_nav_reflex(ctl, bb)? {
