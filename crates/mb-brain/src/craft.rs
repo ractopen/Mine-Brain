@@ -210,6 +210,17 @@ pub fn craft_recipe(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) ->
     let Some((is_3x3, grid)) = recipe_grid(name) else {
         return Err(CtlError(format!("Unknown recipe '{name}'")));
     };
+    if is_3x3
+        && bb.count("crafting_table") == 0
+        && !reclaim_preplaced_station(ctl, bb, "crafting_table", 22.0)?
+    {
+        if bb.wood_plank_equivalents() < 4 {
+            return Err(CtlError(format!(
+                "Need >= 4 planks for crafting_table before {name}"
+            )));
+        }
+        craft_recipe(ctl, bb, "crafting_table")?;
+    }
     // Auto-convert logs -> planks -> sticks if required by this recipe.
     let need_planks = grid.iter().filter(|(_, a)| *a == ALL_PLANKS).count() as i32;
     while bb.count_any(ALL_PLANKS) < need_planks && bb.count_any(ALL_LOGS) > 0 {

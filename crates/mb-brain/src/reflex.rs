@@ -84,12 +84,14 @@ pub fn pick_safe_escape_bearing(bb: &Blackboard, threat: (f64, f64, f64)) -> (f6
 /// Evaluate all survival reflexes in strict priority order on every tick.
 pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<ReflexOutcome> {
     let st = &bb.snap.state;
-    // 1. Death -> persist death coordinates in world-keyed `run_state.json` & respawn.
+    // 1. Death -> persist death coordinates in world-keyed `run_state.json` (only if carrying gear!) & respawn.
     if st.is_dead() {
         let wid = bb.world_id().to_string();
-        bb.run_state
-            .set_last_death(&wid, st.block_pos, &st.dimension);
-        bb.save_run_state();
+        if bb.snap.slots.len() >= 3 || bb.snap.armor.iter().any(|(_, a)| a.is_some()) {
+            bb.run_state
+                .set_last_death(&wid, st.block_pos, &st.dimension);
+            bb.save_run_state();
+        }
         println!(
             "[Reflex] Player died at ({},{},{}) in {}; respawning...",
             st.block_pos.x, st.block_pos.y, st.block_pos.z, st.dimension
@@ -174,25 +176,35 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         }
         let (ax, az) = pick_safe_escape_bearing(bb, pos);
         let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
-        let _ = ctl.run_raw(&["move", "forward", "0.8", "--sprint"]);
+        let _ = ctl.run_raw(&["move", "forward", "0.8", "--sprint", "--jump"]);
         return Ok(ReflexOutcome::Handled("dodge_fireball"));
     }
     if let Some(cloud) = bb.nearest_entity(&["area_effect_cloud"], 4.5) {
         let (ax, az) = pick_safe_escape_bearing(bb, cloud.pos);
         let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
-        let _ = ctl.run_raw(&["move", "forward", "0.9", "--sprint"]);
+        let _ = ctl.run_raw(&["move", "forward", "0.9", "--sprint", "--jump"]);
         return Ok(ReflexOutcome::Handled("dodge_breath"));
     }
 
-    // 6. Shielded Creeper & nearby hostile combat/flee reflex.
+    // 6. Shielded Creeper & nearby hostile combat/flee reflex (ranged mobs detected out to 12m when unshielded).
+    let shielded_now = bb.has_shield_equipped();
     if let Some(mob) = bb
         .snap
         .entities
         .iter()
         .filter(|e| {
+            let max_d = if !shielded_now
+                && matches!(
+                    e.mob_type.as_str(),
+                    "skeleton" | "stray" | "bogged" | "pillager" | "witch"
+                ) {
+                12.0
+            } else {
+                7.5
+            };
             HOSTILES.contains(&e.mob_type.as_str())
-                && e.distance <= 7.5
-                && (e.pos.1 - st.pos.1).abs() <= 3.5
+                && e.distance <= max_d
+                && (e.pos.1 - st.pos.1).abs() <= 4.0
         })
         .min_by(|a, b| a.distance.total_cmp(&b.distance))
     {
@@ -200,7 +212,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let mid = mob.id.clone();
         let mdist = mob.distance;
         let mpos = mob.pos;
-        let shielded = bb.has_shield_equipped();
+        let shielded = shielded_now;
 
         // P0 FIX: Shielded creeper ALWAYS raises shield + backs away (NEVER falls through idle!).
         if mtype == "creeper" && mdist <= bb.params.creeper_dist {
@@ -214,7 +226,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             } else {
                 let (ax, az) = pick_safe_escape_bearing(bb, mpos);
                 let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
-                let _ = ctl.run_raw(&["move", "forward", "1.2", "--sprint"]);
+                let _ = ctl.run_raw(&["move", "forward", "1.2", "--sprint", "--jump"]);
             }
             return Ok(ReflexOutcome::Handled("creeper_reflex"));
         }
@@ -227,12 +239,12 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 return Ok(ReflexOutcome::Handled("melee_defense"));
             }
         }
-        if (!shielded && mdist <= 7.0) || st.health < 12.0 {
+        if (!shielded && mdist <= 12.0) || st.health < 12.0 {
             close_gui(ctl, bb);
             let _ = ctl.stop();
             let (ax, az) = pick_safe_escape_bearing(bb, mpos);
             let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
-            let _ = ctl.run_raw(&["move", "forward", "1.1", "--sprint"]);
+            let _ = ctl.run_raw(&["move", "forward", "1.1", "--sprint", "--jump"]);
             return Ok(ReflexOutcome::Handled("hostile_flee"));
         }
     }
