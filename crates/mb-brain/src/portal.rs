@@ -191,6 +191,56 @@ fn mine_safe_local_obsidian(
     Ok(mined)
 }
 
+/// Fast 8-probe `Y=-56..-53` scan for a real underground lava lake (`>= 10` `lava[level=0]` blocks).
+fn find_deep_lava_lake(
+    ctl: &dyn HorizonClient,
+    cur: BlockPos,
+    bad_lava: &HashSet<BlockPos>,
+) -> Option<BlockPos> {
+    const OFFSETS: [(i32, i32); 9] = [
+        (0, 0),
+        (32, 0),
+        (-32, 0),
+        (0, 32),
+        (0, -32),
+        (64, 0),
+        (-64, 0),
+        (0, 64),
+        (0, -64),
+    ];
+    let mut best: Option<(usize, f64, BlockPos)> = None;
+    for (ox, oz) in OFFSETS {
+        let (cx, cz) = (cur.x + ox, cur.z + oz);
+        let Ok(raw) = ctl.blocks_box_raw(
+            BlockPos::new(cx - 15, -56, cz - 15),
+            BlockPos::new(cx + 15, -53, cz + 15),
+        ) else {
+            continue;
+        };
+        let sources: Vec<BlockPos> = raw
+            .into_iter()
+            .filter(|(p, s)| {
+                s == "minecraft:lava[level=0]" && !bad_lava.iter().any(|b| b.dist(*p) < 16.0)
+            })
+            .map(|(p, _)| p)
+            .collect();
+        if sources.len() >= 10 {
+            if let Some(&nearest) = sources
+                .iter()
+                .min_by(|a, b| a.dist2(cur).total_cmp(&b.dist2(cur)))
+            {
+                let d = nearest.dist(cur);
+                if best.is_none_or(|(bn, bd, _)| {
+                    sources.len() > bn * 2 || (d < bd && sources.len() >= 20)
+                }) {
+                    best = Some((sources.len(), d, nearest));
+                }
+            }
+        }
+    }
+    best.map(|(_, _, p)| p)
+}
+
 /// Gather `target` obsidian: skips if frame/portal exists, harvests lava-free obsidian first,
 /// else casts dry obsidian over 1-deep shoreline lava using `water_bucket` + re-scoop.
 pub fn gather_obsidian(
@@ -282,6 +332,15 @@ pub fn gather_obsidian(
             }
         }
         let Some((lpos, stand)) = pour_spot else {
+            if let Some(lake) = find_deep_lava_lake(ctl, cur, &bad_lava) {
+                if cur.dist(lake) > 10.0 {
+                    let _ = navigate_step_blocking(ctl, bb, lake.offset(0, 2, 0), 5, 60)?;
+                    let _ = bb.world.sync_box(ctl, lake, 14, 6);
+                } else {
+                    bad_lava.insert(lake);
+                }
+                continue;
+            }
             if let Some(far_lava) = ctl.find_block("lava", 96).ok().and_then(|v| {
                 v.into_iter()
                     .find(|p| !bad_lava.iter().any(|b| b.dist(*p) < 16.0))
@@ -298,9 +357,9 @@ pub fn gather_obsidian(
                 let _ = safe_dig_down_to(ctl, bb, (cur.y - 24).max(-52), 60, false)?;
                 continue;
             }
-            let (dx, dz) = [(28, 0), (0, 28), (-28, 0), (0, -28)][explore_dir % 4];
+            let (dx, dz) = [(36, 0), (0, 36), (36, 36)][explore_dir % 3];
             explore_dir += 1;
-            let _ = navigate_step_blocking(ctl, bb, cur.offset(dx, 0, dz), 3, 40)?;
+            let _ = navigate_step_blocking(ctl, bb, cur.offset(dx, 0, dz), 3, 45)?;
             continue;
         };
         if !navigate_step_blocking(ctl, bb, stand, 1, 45)? {
