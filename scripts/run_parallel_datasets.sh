@@ -95,8 +95,8 @@ place_window_ws() {
   command -v hyprctl >/dev/null 2>&1 || return 0
   for _ in $(seq 1 30); do
     if hyprctl clients -j | grep -q "\"pid\": ${pid}"; then
-      # Float window so Hyprland keeps the tiny 480x270 framebuffer instead of stretching to 1080p
-      hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == ${pid} then hl.dispatch(hl.dsp.window.float({ window = w, action = 'on' })) hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}', silent = true })) return end end" >/dev/null 2>&1 \
+      # Float window at 720x405 on target workspace so it stays readable and low-VRAM
+      hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == ${pid} then hl.dispatch(hl.dsp.window.float({ window = w, action = 'on' })) hl.dispatch(hl.dsp.window.resize({ window = w, x = 720, y = 405, exact = true })) hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}', silent = true })) return end end" >/dev/null 2>&1 \
         || hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.pid == ${pid} then hl.dispatch(hl.dsp.window.move({ window = w, workspace = '${ws}', silent = true })) return end end" >/dev/null 2>&1 \
         || true
       return 0
@@ -147,7 +147,9 @@ if [[ "${NO_HACKS}" -eq 1 ]]; then
   sleep 0.5
 fi
 cd "${REPO_DIR}"
-for cycle in \$(seq 1 25); do
+cycle=0
+while true; do
+  cycle=\$((cycle + 1))
   if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then
     echo "[\$(date +%H:%M:%S)] [${tag}] Game socket closed; stopping."
     break

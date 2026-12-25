@@ -7,7 +7,12 @@
     "all": [
       { "item_sum_gte": { "items": ["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
       { "item_sum_gte": { "items": ["stone_axe", "iron_axe", "diamond_axe", "netherite_axe"], "count": 1 } },
-      { "item_sum_gte": { "items": ["furnace"], "count": 1 } }
+      {
+        "any": [
+          { "item_sum_gte": { "items": ["furnace"], "count": 1 } },
+          { "block_nearby": { "block": "furnace", "radius": 24 } }
+        ]
+      }
     ]
   },
   "steps": [

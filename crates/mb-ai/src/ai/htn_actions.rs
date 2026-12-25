@@ -21,7 +21,7 @@ fn select_tool_for_looking(
         .looking_at()
         .ok()
         .flatten()
-        .map(|(_, blk)| crate::tools::tool_type_for_block(&blk))
+        .map(|(_, blk)| crate::tools::tool_type_for_block(&blk, "hand"))
         .filter(|&k| k != "hand")
         .or(fallback_kind);
     let Some(kind) = target_kind else {
