@@ -1,0 +1,11 @@
+{
+  "tick_ms": 50,
+  "cheat_locate": true,
+  "min_hp": 8.0,
+  "creeper_dist": 6.5,
+  "food_target": 16,
+  "cooked_food_min": 12,
+  "diamond_count": 13,
+  "max_fall": 3,
+  "loot_max_dist": 80
+}

@@ -196,7 +196,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let shielded = bb.has_shield_equipped();
 
         // P0 FIX: Shielded creeper ALWAYS raises shield + backs away (NEVER falls through idle!).
-        if mtype == "creeper" && mdist <= 6.5 {
+        if mtype == "creeper" && mdist <= bb.params.creeper_dist {
             close_gui(ctl, bb);
             let _ = ctl.stop();
             let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);

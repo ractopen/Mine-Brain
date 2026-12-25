@@ -70,7 +70,9 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
         if !has_stone_kit {
             return Stage::StoneAndLoot;
         }
-        if bb.count_any(&["coal", "charcoal"]) < 10 || bb.cooked_food_count() < 12 {
+        if bb.count_any(&["coal", "charcoal"]) < 10
+            || bb.cooked_food_count() < bb.params.cooked_food_min
+        {
             return Stage::FoodAndCoal;
         }
     }
@@ -126,16 +128,17 @@ pub fn step_early_stage(
             {
                 let _ = mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 8, 90);
             }
-            let _ = prescan_and_loot(ctl, bb, 80);
+            let _ = prescan_and_loot(ctl, bb, bb.params.loot_max_dist);
             organize_and_pin(ctl, bb)?;
         }
         Stage::FoodAndCoal => {
-            // Hunt 16 meat FIRST while already near surface (avoids an extra cave->surface trip!).
-            if bb.any_food_count() < 16 {
+            // Hunt meat FIRST while already near surface (avoids an extra cave->surface trip!).
+            let food_goal = bb.params.food_target;
+            if bb.any_food_count() < food_goal {
                 surface_to_sky(ctl, bb, 63, 120)?;
                 for attempt in 0..16 {
                     bb.refresh(ctl)?;
-                    if bb.any_food_count() >= 16 {
+                    if bb.any_food_count() >= food_goal {
                         break;
                     }
                     let mut hit = false;
@@ -235,7 +238,8 @@ pub fn step_early_stage(
             if bb.snap.state.block_pos.y > 10 && bb.count("water_bucket") == 0 {
                 let _ = ensure_water_bucket(ctl, bb);
             }
-            if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") < 13 {
+            let dia_goal = bb.params.diamond_count;
+            if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") < dia_goal {
                 // Carve diagonal staircase legs down to Y = -50.
                 let mut dir = 0usize;
                 while bb.snap.state.block_pos.y > -50 {
@@ -259,7 +263,7 @@ pub fn step_early_stage(
                     bb,
                     &["diamond_ore", "deepslate_diamond_ore"],
                     &["diamond"],
-                    13,
+                    dia_goal,
                     360,
                 )?;
             }

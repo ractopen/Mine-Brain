@@ -21,3 +21,11 @@ serde_json = "1"
 mb-protocol = { path = "crates/mb-protocol" }
 mb-world = { path = "crates/mb-world" }
 mb-brain = { path = "crates/mb-brain" }
+
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+opt-level = 2

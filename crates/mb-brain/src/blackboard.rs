@@ -3,6 +3,7 @@
 //! Updated ONCE per tick from the persistent Horizon socket; every reflex, action, and stage
 //! reads it in microseconds with zero redundant RPCs.
 
+use crate::params::Params;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::run_state::RunState;
 use mb_protocol::types::{BlockPos, CtlResult, EntityInfo, TickSnapshot, strip_mc_prefix};
@@ -124,6 +125,7 @@ pub struct Blackboard {
     pub target_queue: TargetQueue,
     pub cheat_locate: bool,
     pub min_hp: f64,
+    pub params: Params,
     pub tick: u64,
     pub last_hp: f64,
     pub last_dim: String,
@@ -145,6 +147,11 @@ impl Blackboard {
             target_queue: TargetQueue::new(25),
             cheat_locate,
             min_hp,
+            params: Params {
+                cheat_locate,
+                min_hp,
+                ..Params::default()
+            },
             tick: 0,
             last_hp: 20.0,
             last_dim: String::new(),

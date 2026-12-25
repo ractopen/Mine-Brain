@@ -3,6 +3,7 @@
 
 use crate::action::{ActionStatus, ActiveAction};
 use crate::blackboard::{Blackboard, Stage};
+use crate::params::ParamWatcher;
 use crate::reflex::{ReflexOutcome, evaluate_reflexes};
 use crate::stages_early::{select_stage, step_early_stage};
 use crate::stages_end::{step_ender_dragon, step_stronghold};
@@ -67,16 +68,22 @@ pub struct BrainEngine {
     pub cfg: BrainConfig,
     pub bb: Blackboard,
     pub active: Option<ActiveAction>,
+    pub params: ParamWatcher,
     last_stage: Option<Stage>,
 }
 
 impl BrainEngine {
     pub fn new(cfg: BrainConfig) -> Self {
-        let bb = Blackboard::new(cfg.cheat_locate, cfg.min_hp);
+        let params = ParamWatcher::load_default();
+        let mut bb = Blackboard::new(cfg.cheat_locate, cfg.min_hp);
+        bb.params = params.current.clone();
+        bb.cheat_locate = cfg.cheat_locate && bb.params.cheat_locate;
+        bb.min_hp = bb.params.min_hp;
         Self {
             cfg,
             bb,
             active: None,
+            params,
             last_stage: None,
         }
     }
@@ -84,6 +91,12 @@ impl BrainEngine {
     /// Execute one non-blocking tick (`Reflex > ActiveAction > Stage FSM`).
     /// Returns `Ok(true)` when Victory is reached.
     pub fn step_once(&mut self, ctl: &dyn HorizonClient) -> CtlResult<bool> {
+        if self.bb.tick % 20 == 0 && self.params.reload_if_changed() {
+            self.bb.params = self.params.current.clone();
+            self.bb.min_hp = self.bb.params.min_hp;
+            self.bb.cheat_locate = self.cfg.cheat_locate && self.bb.params.cheat_locate;
+            self.cfg.tick_ms = self.bb.params.tick_ms;
+        }
         self.bb.refresh(ctl)?;
 
         // Priority Layer 1: Survival Reflexes preempt any active goal/action immediately!
@@ -125,6 +138,9 @@ impl BrainEngine {
         }
 
         // Priority Layer 3: Unified Stage 00-09 Reactive FSM.
+        if self.bb.snap.state.screen != "playing" && !self.bb.snap.state.is_dead() {
+            let _ = ctl.close_screen();
+        }
         let stage = select_stage(&self.bb);
         if self.last_stage != Some(stage) {
             println!("[Brain] Stage -> {}", stage.label());

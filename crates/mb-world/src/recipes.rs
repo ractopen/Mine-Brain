@@ -6,26 +6,26 @@ pub type RecipeSlot = (i32, &'static [&'static str]);
 pub type RecipeGrid = (bool, Vec<RecipeSlot>);
 
 /// Crafting grid definition (`(is_3x3, Vec<(slot_id, accepted_items)>)`):
-/// 2x2 uses slots `200..=203`, 3x3 uses slots `100..=108`.
+/// Verified Horizon slots: 2x2 uses `100..=103`, 3x3 uses `100..=108`, result slot is ALWAYS `200`.
 pub fn recipe_grid(name: &str) -> Option<RecipeGrid> {
     let (is_3x3, grid): RecipeGrid = match name {
-        "planks" => (false, vec![(200, ALL_LOGS)]),
-        "sticks" => (false, vec![(200, ALL_PLANKS), (202, ALL_PLANKS)]),
+        "planks" => (false, vec![(100, ALL_LOGS)]),
+        "sticks" => (false, vec![(100, ALL_PLANKS), (102, ALL_PLANKS)]),
         "crafting_table" => (
             false,
             vec![
-                (200, ALL_PLANKS),
-                (201, ALL_PLANKS),
-                (202, ALL_PLANKS),
-                (203, ALL_PLANKS),
+                (100, ALL_PLANKS),
+                (101, ALL_PLANKS),
+                (102, ALL_PLANKS),
+                (103, ALL_PLANKS),
             ],
         ),
-        "torch" => (false, vec![(200, &["coal", "charcoal"]), (202, &["stick"])]),
-        "flint_and_steel" => (false, vec![(200, &["iron_ingot"]), (201, &["flint"])]),
-        "blaze_powder" => (false, vec![(200, &["blaze_rod"])]),
+        "torch" => (false, vec![(100, &["coal", "charcoal"]), (102, &["stick"])]),
+        "flint_and_steel" => (false, vec![(100, &["iron_ingot"]), (103, &["flint"])]),
+        "blaze_powder" => (false, vec![(100, &["blaze_rod"])]),
         "ender_eye" => (
             false,
-            vec![(200, &["ender_pearl"]), (201, &["blaze_powder"])],
+            vec![(100, &["ender_pearl"]), (101, &["blaze_powder"])],
         ),
         "wooden_pickaxe" => (
             true,

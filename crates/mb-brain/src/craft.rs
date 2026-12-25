@@ -136,9 +136,8 @@ fn fill_grid(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
     grid: &[(i32, &[&str])],
-    is_3x3: bool,
 ) -> CtlResult<()> {
-    let result_slot = if is_3x3 { 150 } else { 250 };
+    // Verified Horizon crafting result slot is `200` for BOTH 2x2 inventory and 3x3 table.
     for &(dst_slot, accepted) in grid {
         let Some(src) = find_slot_any(bb, accepted, 1) else {
             return Err(CtlError(format!(
@@ -151,7 +150,7 @@ fn fill_grid(
         ctl.click_slot(src, false, false)?;
         let _ = bb.refresh(ctl);
     }
-    ctl.click_slot(result_slot, false, true)?;
+    ctl.click_slot(200, false, true)?;
     Ok(())
 }
 
@@ -182,7 +181,7 @@ pub fn craft_recipe(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) ->
     }
     let (table, placed_new) = ensure_station(ctl, bb, "crafting_table")?;
     ctl.interact(table, None)?;
-    let res = fill_grid(ctl, bb, &grid, true);
+    let res = fill_grid(ctl, bb, &grid);
     let _ = ctl.close_screen();
     let _ = bb.refresh(ctl);
     if (placed_new || bb.count("crafting_table") == 0)
@@ -200,7 +199,7 @@ fn craft_2x2_raw(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) -> Ct
         return Err(CtlError(format!("Unknown 2x2 recipe '{name}'")));
     };
     ctl.open_inventory()?;
-    let res = fill_grid(ctl, bb, &grid, false);
+    let res = fill_grid(ctl, bb, &grid);
     let _ = ctl.close_screen();
     let _ = bb.refresh(ctl);
     res

@@ -9,6 +9,7 @@ pub mod engine;
 pub mod inventory;
 pub mod loot;
 pub mod nav;
+pub mod params;
 pub mod portal;
 pub mod portal_build;
 pub mod reflex;
