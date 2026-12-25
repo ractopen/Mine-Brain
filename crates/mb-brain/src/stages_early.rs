@@ -258,6 +258,11 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::FastIronKit => {
+            if bb.count_any(&["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe"]) == 0
+                && bb.count_any(STONE_MATS) >= 3
+            {
+                let _ = craft_recipe(ctl, bb, "stone_pickaxe");
+            }
             let need_iron = 3 * i32::from(bb.count_any(&["iron_pickaxe", "diamond_pickaxe"]) == 0)
                 + 3 * i32::from(bb.count_any(&["bucket", "water_bucket"]) == 0)
                 + i32::from(!bb.has_shield_equipped() && bb.count("shield") == 0)
