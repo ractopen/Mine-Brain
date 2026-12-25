@@ -7,6 +7,19 @@ use crate::types::BlockPos;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+pub(super) fn box_around(
+    ctl: &dyn CtlClient,
+    c: BlockPos,
+    rx: i32,
+    ry: i32,
+) -> CtlResult<HashMap<BlockPos, String>> {
+    let bp = |x, y, z| BlockPos { x, y, z };
+    ctl.blocks_box(
+        bp(c.x - rx, (c.y - ry).max(-63), c.z - rx),
+        bp(c.x + rx, (c.y + ry).min(319), c.z + rx),
+    )
+}
+
 pub(super) fn is_safe_obsidian(world: &HashMap<BlockPos, String>, p: BlockPos) -> bool {
     const N6: [(i32, i32, i32); 6] = [
         (1, 0, 0),
@@ -114,14 +127,12 @@ fn place_verified(ctl: &dyn CtlClient, pos: BlockPos, item: &str) -> bool {
 /// instead of re-mining the finished frame when inventory `obsidian` dropped < 10.
 pub(super) fn find_existing_unlit_frame(ctl: &dyn CtlClient) -> Option<(BlockPos, BlockPos)> {
     let cur = ctl.state().ok()?.block_pos;
-    let bp = |x, y, z| BlockPos { x, y, z };
-    let world = ctl
-        .blocks_box(
-            bp(cur.x - 10, (cur.y - 4).max(-63), cur.z - 10),
-            bp(cur.x + 10, (cur.y + 6).min(319), cur.z + 10),
-        )
-        .ok()?;
-    let is_obs = |x, y, z| world.get(&bp(x, y, z)).is_some_and(|b| b == "obsidian");
+    let world = box_around(ctl, cur, 10, 6).ok()?;
+    let is_obs = |x, y, z| {
+        world
+            .get(&BlockPos { x, y, z })
+            .is_some_and(|b| b == "obsidian")
+    };
     for (&p, blk) in &world {
         if blk != "obsidian" {
             continue;

@@ -4,24 +4,13 @@ use super::horizon_native::{SafetyClock, ToolCache, is_air_like};
 use super::horizon_path::native_navigate_to;
 use super::horizon_path_ops::{native_explore_step, native_surface_to_sky};
 pub use super::horizon_portal_build::native_build_and_enter_nether_portal;
-use super::horizon_portal_build::{count_one, is_safe_obsidian, reclaim_nearby_water, select_item};
+use super::horizon_portal_build::{
+    box_around, count_one, is_safe_obsidian, reclaim_nearby_water, select_item,
+};
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::types::BlockPos;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
-
-fn box_around(
-    ctl: &dyn CtlClient,
-    c: BlockPos,
-    rx: i32,
-    ry: i32,
-) -> CtlResult<HashMap<BlockPos, String>> {
-    let bp = |x, y, z| BlockPos { x, y, z };
-    ctl.blocks_box(
-        bp(c.x - rx, (c.y - ry).max(-63), c.z - rx),
-        bp(c.x + rx, (c.y + ry).min(319), c.z + rx),
-    )
-}
 
 /// Scan a single `31x25x31` raw `blocks` box (<= 24,025 blocks in 1 RPC) for exact `[level=0]`
 /// fluid source blocks so `find-block`'s top-16 truncation never hides upstream sources behind
