@@ -22,21 +22,41 @@ impl TaskEngine {
                 Ok(st.dimension.contains(dim.as_str()))
             }
             Condition::ItemSumGte { items, count } => {
-                let (slots, _, _) = ctl.inventory()?;
-                let sum: i32 = slots
+                let (slots, armor, offhand) = ctl.inventory()?;
+                let mut sum: i32 = slots
                     .iter()
                     .filter(|s| items.iter().any(|it| strip_mc_prefix(it) == s.item))
                     .map(|s| s.count)
                     .sum();
+                sum += armor
+                    .iter()
+                    .filter_map(|(_, it)| it.as_deref())
+                    .filter(|w| items.iter().any(|it| strip_mc_prefix(it) == *w))
+                    .count() as i32;
+                if let Some(ref oh) = offhand
+                    && items.iter().any(|it| strip_mc_prefix(it) == oh.as_str())
+                {
+                    sum += 1;
+                }
                 Ok(sum >= *count)
             }
             Condition::ItemSumLt { items, count } => {
-                let (slots, _, _) = ctl.inventory()?;
-                let sum: i32 = slots
+                let (slots, armor, offhand) = ctl.inventory()?;
+                let mut sum: i32 = slots
                     .iter()
                     .filter(|s| items.iter().any(|it| strip_mc_prefix(it) == s.item))
                     .map(|s| s.count)
                     .sum();
+                sum += armor
+                    .iter()
+                    .filter_map(|(_, it)| it.as_deref())
+                    .filter(|w| items.iter().any(|it| strip_mc_prefix(it) == *w))
+                    .count() as i32;
+                if let Some(ref oh) = offhand
+                    && items.iter().any(|it| strip_mc_prefix(it) == oh.as_str())
+                {
+                    sum += 1;
+                }
                 Ok(sum < *count)
             }
             Condition::HasOffhand(item) => {

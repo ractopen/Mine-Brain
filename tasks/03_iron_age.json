@@ -126,7 +126,30 @@
       ]
     },
     {
-      "if": { "item_sum_lt": { "items": ["raw_iron", "iron_ingot"], "count": 26 } },
+      "if": {
+        "all": [
+          { "not": { "has_full_armor_tier": "iron" } },
+          { "item_sum_gte": { "items": ["iron_ingot"], "count": 16 } },
+          { "item_sum_gte": { "items": ["bucket", "water_bucket"], "count": 1 } },
+          { "item_sum_gte": { "items": ["iron_sword", "diamond_sword"], "count": 1 } },
+          { "item_sum_gte": { "items": ["flint_and_steel"], "count": 1 } }
+        ]
+      },
+      "then": [
+        { "if": { "all": [{ "item_sum_lt": { "items": ["iron_leggings", "diamond_leggings"], "count": 1 } }, { "item_sum_gte": { "items": ["iron_ingot"], "count": 7 } }] }, "then": [{ "action": "craft", "recipe": "iron_leggings", "repeat": 1 }] },
+        { "if": { "all": [{ "item_sum_lt": { "items": ["iron_helmet", "diamond_helmet"], "count": 1 } }, { "item_sum_gte": { "items": ["iron_ingot"], "count": 5 } }] }, "then": [{ "action": "craft", "recipe": "iron_helmet", "repeat": 1 }] },
+        { "if": { "all": [{ "item_sum_lt": { "items": ["iron_boots", "diamond_boots"], "count": 1 } }, { "item_sum_gte": { "items": ["iron_ingot"], "count": 4 } }] }, "then": [{ "action": "craft", "recipe": "iron_boots", "repeat": 1 }] },
+        { "if": { "all": [{ "item_sum_lt": { "items": ["iron_chestplate", "diamond_chestplate"], "count": 1 } }, { "item_sum_gte": { "items": ["iron_ingot"], "count": 8 } }] }, "then": [{ "action": "craft", "recipe": "iron_chestplate", "repeat": 1 }] },
+        { "action": "organize" }
+      ]
+    },
+    {
+      "if": {
+        "all": [
+          { "not": { "has_full_armor_tier": "iron" } },
+          { "item_sum_lt": { "items": ["raw_iron", "iron_ingot"], "count": 26 } }
+        ]
+      },
       "then": [
         {
           "action": "bmine",
@@ -155,7 +178,12 @@
       ]
     },
     {
-      "if": { "item_sum_gte": { "items": ["raw_iron"], "count": 1 } },
+      "if": {
+        "all": [
+          { "not": { "has_full_armor_tier": "iron" } },
+          { "item_sum_gte": { "items": ["raw_iron"], "count": 1 } }
+        ]
+      },
       "then": [{ "action": "smelt", "item": "raw_iron", "wait_s": 160 }]
     },
     {
@@ -184,10 +212,10 @@
       "then": [{ "action": "craft", "recipe": "flint_and_steel", "repeat": 1 }]
     },
     { "if": { "not": { "has_full_armor_tier": "iron" } }, "then": [
-      { "action": "craft", "recipe": "iron_chestplate", "repeat": 1 },
-      { "action": "craft", "recipe": "iron_leggings", "repeat": 1 },
-      { "action": "craft", "recipe": "iron_helmet", "repeat": 1 },
-      { "action": "craft", "recipe": "iron_boots", "repeat": 1 }
+      { "if": { "all": [{ "item_sum_lt": { "items": ["iron_chestplate", "diamond_chestplate"], "count": 1 } }, { "item_sum_gte": { "items": ["iron_ingot"], "count": 8 } }] }, "then": [{ "action": "craft", "recipe": "iron_chestplate", "repeat": 1 }] },
+      { "if": { "all": [{ "item_sum_lt": { "items": ["iron_leggings", "diamond_leggings"], "count": 1 } }, { "item_sum_gte": { "items": ["iron_ingot"], "count": 7 } }] }, "then": [{ "action": "craft", "recipe": "iron_leggings", "repeat": 1 }] },
+      { "if": { "all": [{ "item_sum_lt": { "items": ["iron_helmet", "diamond_helmet"], "count": 1 } }, { "item_sum_gte": { "items": ["iron_ingot"], "count": 5 } }] }, "then": [{ "action": "craft", "recipe": "iron_helmet", "repeat": 1 }] },
+      { "if": { "all": [{ "item_sum_lt": { "items": ["iron_boots", "diamond_boots"], "count": 1 } }, { "item_sum_gte": { "items": ["iron_ingot"], "count": 4 } }] }, "then": [{ "action": "craft", "recipe": "iron_boots", "repeat": 1 }] }
     ]},
     { "action": "organize" }
   ]
