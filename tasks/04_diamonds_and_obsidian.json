@@ -25,6 +25,16 @@
       "if": {
         "all": [
           { "item_sum_lt": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
+          { "item_sum_lt": { "items": ["iron_ingot"], "count": 3 } },
+          { "item_sum_gte": { "items": ["raw_iron"], "count": 3 } }
+        ]
+      },
+      "then": [{ "action": "smelt", "item": "raw_iron", "wait_s": 40 }]
+    },
+    {
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
           { "item_sum_gte": { "items": ["iron_ingot"], "count": 3 } }
         ]
       },
@@ -44,7 +54,7 @@
         ]
       },
       "then": [
-        { "action": "descend", "max_y": -50, "timeout_s": 240 },
+        { "action": "descend", "max_y": -50, "timeout_s": 480 },
         {
           "action": "bmine",
           "target_count": 5,

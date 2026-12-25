@@ -5,7 +5,18 @@
   "next": "04_diamonds_and_obsidian",
   "skip_if": {
     "all": [
-      { "has_full_armor_tier": "iron" },
+      {
+        "any": [
+          { "has_full_armor_tier": "iron" },
+          {
+            "all": [
+              { "item_sum_gte": { "items": ["iron_helmet", "diamond_helmet", "netherite_helmet"], "count": 1 } },
+              { "item_sum_gte": { "items": ["iron_chestplate", "diamond_chestplate", "netherite_chestplate"], "count": 1 } },
+              { "item_sum_gte": { "items": ["iron_leggings", "diamond_leggings", "netherite_leggings"], "count": 1 } }
+            ]
+          }
+        ]
+      },
       { "has_offhand": "shield" },
       { "item_sum_gte": { "items": ["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"], "count": 1 } },
       { "item_sum_gte": { "items": ["water_bucket", "bucket"], "count": 1 } },
