@@ -233,6 +233,12 @@ pub fn break_block_cached(
         let failed = v.get("ok").and_then(|x| x.as_bool()) == Some(false)
             || v.get("broken").and_then(|x| x.as_bool()) == Some(false);
         if failed {
+            if let Ok(live) = ctl.block(pos) {
+                if is_air_like(&live) || is_passable(&live) {
+                    bb.world.clear_block(pos);
+                    return true;
+                }
+            }
             trace::break_event(bb, false, pos, &blk);
             return false;
         }
@@ -249,6 +255,12 @@ pub fn break_block_cached(
         }
         true
     } else {
+        if let Ok(live) = ctl.block(pos) {
+            if is_air_like(&live) || is_passable(&live) {
+                bb.world.clear_block(pos);
+                return true;
+            }
+        }
         trace::break_event(bb, false, pos, &blk);
         false
     }

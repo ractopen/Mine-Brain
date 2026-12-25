@@ -7,7 +7,7 @@ use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
 use mb_world::astar::{MoveConfig, MoveKind, coarse_next_waypoint, find_path};
-use mb_world::blocks::{is_air_like, is_hazard, is_utility_station};
+use mb_world::blocks::{is_air_like, is_hazard, is_liquid, is_utility_station};
 use mb_world::rules::can_harvest;
 use std::time::{Duration, Instant};
 
@@ -213,8 +213,7 @@ pub fn surface_to_sky(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(30));
     const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
-    let mut dir_i = 0usize;
-    let mut stuck = 0u8;
+    let (mut dir_i, mut stuck, mut step_n) = (0usize, 0u8, 0u32);
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
         if handle_nav_reflex(ctl, bb)? {
@@ -224,14 +223,35 @@ pub fn surface_to_sky(
         if cur.y >= min_y && ctl.sky_light(cur.offset(0, 1, 0)).unwrap_or(0) >= 8 {
             return Ok(true);
         }
+        if step_n % 2 == 0 {
+            let _ = bb.world.sync_box(ctl, cur, 3, 4);
+        }
         let (dx, dz) = DIRS[dir_i % 4];
-        let ok = break_block_cached(ctl, bb, cur.offset(0, 2, 0), 5)
-            && break_block_cached(ctl, bb, cur.offset(dx, 1, dz), 5)
-            && break_block_cached(ctl, bb, cur.offset(dx, 2, dz), 5);
-        if !ok {
+        let cols = [
+            cur.offset(0, 2, 0),
+            cur.offset(dx, 1, dz),
+            cur.offset(dx, 2, dz),
+            cur.offset(dx, 3, dz),
+        ];
+        if cols.iter().any(|&p| {
+            let b = bb.world.name_at(p);
+            is_liquid(b) || is_hazard(b)
+        }) {
             dir_i += 1;
             stuck += 1;
-            if stuck >= 10 {
+            if stuck >= 12 {
+                return Ok(false);
+            }
+            continue;
+        }
+        let ok = break_block_cached(ctl, bb, cols[0], 5)
+            && break_block_cached(ctl, bb, cols[1], 5)
+            && break_block_cached(ctl, bb, cols[2], 5);
+        if !ok {
+            let _ = bb.world.sync_box(ctl, cur, 3, 4);
+            dir_i += 1;
+            stuck += 1;
+            if stuck >= 12 {
                 return Ok(false);
             }
             continue;
@@ -249,10 +269,11 @@ pub fn surface_to_sky(
         }
         let _ = ctl.goto(cur.offset(dx, 1, dz), 0.3, false, 4);
         bb.refresh(ctl)?;
+        step_n += 1;
         if bb.snap.state.block_pos.y <= cur.y {
             dir_i += 1;
             stuck += 1;
-            if stuck >= 10 {
+            if stuck >= 12 {
                 return Ok(false);
             }
         } else {

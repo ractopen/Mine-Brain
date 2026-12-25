@@ -30,8 +30,8 @@ pub fn find_fluid_sources(
         hits = bb.world.find_raw_state(&want, cur, 22.0);
     }
     if hits.is_empty() {
-        if let Ok(far) = ctl.find_block(fluid, 48) {
-            let pick = if fluid == "water" && cur.y >= 50 {
+        if let Ok(far) = ctl.find_block(fluid, 64) {
+            let first = if fluid == "water" && cur.y >= 50 {
                 far.iter()
                     .copied()
                     .find(|p| p.y >= 55)
@@ -39,16 +39,17 @@ pub fn find_fluid_sources(
             } else {
                 far.first().copied()
             };
-            if let Some(first) = pick {
-                let _ = bb.world.sync_box(ctl, first, 12, 10);
-                hits = bb.world.find_raw_state(&want, cur, 64.0);
+            let highest = far.iter().copied().max_by_key(|p| p.y);
+            for p in [first, highest].into_iter().flatten() {
+                let _ = bb.world.sync_box(ctl, p, 12, 10);
             }
+            hits = bb.world.find_raw_state(&want, cur, 72.0);
         }
     }
     hits
 }
 
-/// Fill an empty `bucket` into `water_bucket` from nearest open `[level=0]` water (surface-first).
+/// Fill an empty `bucket` into `water_bucket` from nearest open `[level=0]` water.
 pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
     if bb.count("water_bucket") >= 1 {
         return Ok(true);
@@ -71,11 +72,11 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
         });
         for w in sources
             .into_iter()
-            .filter(|w| (w.y - cur.y).abs() <= 12)
-            .take(3)
+            .filter(|w| (w.y - cur.y).abs() <= 24)
+            .take(4)
         {
             let nav_s = ((bb.snap.state.block_pos.dist(w) * 1.8) as u64).clamp(15, 35);
-            if !navigate_step_blocking(ctl, bb, w.offset(0, 1, 0), 1, nav_s)? {
+            if !navigate_step_blocking(ctl, bb, w, 2, nav_s)? {
                 continue;
             }
             if !select_or_swap(ctl, bb, "bucket")? {
@@ -93,7 +94,7 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
                 return Ok(true);
             }
         }
-        if bb.snap.state.block_pos.y < 58 && !surface_to_sky(ctl, bb, 62, 90)? {
+        if bb.snap.state.block_pos.y < 58 && !surface_to_sky(ctl, bb, 62, 160)? {
             break;
         }
     }
@@ -109,11 +110,17 @@ fn reclaim_nearby_water(ctl: &dyn HorizonClient, bb: &mut Blackboard) {
         .iter()
         .find(|&&p| p.dist(cur) <= 6.0)
     {
-        let _ = ctl.goto(w, 2.2, false, 5);
+        if w != cur {
+            let _ = ctl.goto(w, 2.2, false, 5);
+        }
         if select_or_swap(ctl, bb, "bucket").unwrap_or(false) {
             let _ = ctl.look_at(w.x as f64 + 0.5, w.y as f64 + 0.5, w.z as f64 + 0.5);
             let _ = ctl.use_item();
             let _ = bb.refresh(ctl);
+            if bb.count("water_bucket") < 1 {
+                let _ = ctl.interact(w, Some("up"));
+                let _ = bb.refresh(ctl);
+            }
         }
     }
 }
@@ -139,6 +146,10 @@ fn mine_safe_local_obsidian(
     let mut mined = 0;
     for pos in obs {
         if bb.count("obsidian") >= target {
+            break;
+        }
+        bb.refresh(ctl)?;
+        if handle_nav_reflex(ctl, bb)? {
             break;
         }
         if bb.snap.state.block_pos.dist(pos) > 3.8 {
@@ -234,8 +245,8 @@ pub fn gather_obsidian(
             }
         }
         let Some((lpos, stand)) = pour_spot else {
-            if cur.y > -48 {
-                let _ = navigate_step_blocking(ctl, bb, cur.offset(8, -8, 0), 2, 30);
+            if cur.y > -46 {
+                let _ = safe_dig_down_to(ctl, bb, (cur.y - 24).max(-52), 60)?;
                 continue;
             }
             return Err(CtlError("No accessible lava source for obsidian".into()));
@@ -252,6 +263,7 @@ pub fn gather_obsidian(
                 pour_at.z as f64 + 0.5,
             );
             let _ = ctl.use_item();
+            let _ = ctl.run_raw(&["wait", "5"]);
             let _ = bb.world.sync_box(ctl, stand, 8, 5);
         }
         let mined = mine_safe_local_obsidian(ctl, bb, target)?;
