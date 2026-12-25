@@ -125,6 +125,8 @@ fn mine_nearby_obsidian(
     target_count: i32,
     min_hp: f64,
 ) -> CtlResult<(bool, i32)> {
+    // Keep >= 6 free inventory slots (throws excess cobble/junk cleanly) before mining obsidian!
+    let _ = super::inventory_prune::prune_inventory_clutter(ctl, 6);
     // Re-scoop our poured water source first so water stops pushing/slowing us while mining.
     reclaim_nearby_water(ctl);
     let st = ctl.state()?;
@@ -176,7 +178,8 @@ fn mine_nearby_obsidian(
             .is_ok()
         {
             mined += 1;
-            let _ = ctl.collect(6);
+            // Walk directly over the broken obsidian block instead of `collect(6)` so we never re-pick thrown junk!
+            let _ = ctl.goto(pos, 0.5, false, 4);
         }
     }
     Ok((count_one(ctl, "obsidian") >= target_count, mined))

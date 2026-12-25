@@ -153,6 +153,7 @@ const HOTBAR_CLUTTER: &[&str] = &[
 /// evict clutter out of hotbar into main inventory, and merge partial stacks.
 pub fn organize_inventory(ctl: &dyn CtlClient) -> CtlResult<usize> {
     let _ = auto_equip_gear(ctl);
+    let _ = super::inventory_prune::prune_inventory_clutter(ctl, 6);
     let (slots, _, _) = ctl.inventory()?;
     let mut slot_map: HashMap<i32, (&str, i32)> = HashMap::new();
     for s in &slots {

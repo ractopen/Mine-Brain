@@ -34,6 +34,7 @@ Evaluate reactive survival checks at a fixed cadence (`SafetyClock`, every ~1.5s
 ### E. Opportunistic Multitasking & Zero-Waste Station Hygiene
 - **Never stand idle during waits**: During furnace smelting (`wait_s >= 14`), chop nearby logs (if on surface and short on wood) or vein-mine nearby `coal_ore`/`iron_ore` within 8 blocks, returning to the furnace before completion.
 - **Portable Stations**: Always reclaim newly placed `crafting_table` and `furnace` once work finishes (provided no hostile mob is within 10m). For furnaces, shift-click output (`302`), unused fuel (`301`), and remaining input (`300`) before breaking the furnace.
+- **Inventory Mind & Anti-Repickup Pruning**: Never let mining clutter (`cobblestone`/`cobbled_deepslate` > 2 stacks, `diorite`/`granite`/`andesite`/`tuff`/`gravel`/`leaf_litter`, obsolete lower-tier tools, duplicate worn armor) hit 0 free slots. Whenever `free_slots < 6`, throw excess stacks into nearby `lava` (incinerator) or 180-degrees away at `pitch = -18` so drops arc 3.5+ blocks away, and walk directly over broken ore/obsidian instead of calling `collect(6)` over the thrown trash pile.
 - **Tunnel Pickup**: Grab exposed high-value ores (`coal_ore`, `iron_ore`, `diamond_ore`) along tunnel walls instead of walking past them.
 
 ## 2. Horizon-Native Protocol Invariants (Vanilla MC 26.3)

@@ -21,6 +21,7 @@ mod horizon_path_ops;
 pub mod horizon_portal;
 mod horizon_portal_build;
 pub mod inventory;
+pub mod inventory_prune;
 pub mod native_motor;
 pub mod storage;
 mod storage_stash_valuables_for_risk;
