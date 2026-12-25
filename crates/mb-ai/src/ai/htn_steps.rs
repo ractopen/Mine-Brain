@@ -132,6 +132,14 @@ pub enum ActionStep {
         #[serde(default = "default_one_i32")]
         count: i32,
     },
+    LootNearbyStructures {
+        #[serde(default = "default_low_risk")]
+        max_risk: String,
+        #[serde(default = "default_loot_dist")]
+        max_distance: i32,
+        #[serde(default = "default_loot_timeout")]
+        timeout_s: u64,
+    },
     LogNote {
         message: String,
     },
@@ -154,6 +162,15 @@ fn default_one_i32() -> i32 {
 }
 fn default_risk() -> String {
     "high".into()
+}
+fn default_low_risk() -> String {
+    "low".into()
+}
+fn default_loot_dist() -> i32 {
+    120
+}
+fn default_loot_timeout() -> u64 {
+    90
 }
 fn default_chest_label() -> String {
     "base".into()

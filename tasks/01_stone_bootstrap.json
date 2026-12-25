@@ -136,6 +136,12 @@
         }
       ]
     },
+    {
+      "action": "loot_nearby_structures",
+      "max_risk": "low",
+      "max_distance": 120,
+      "timeout_s": 90
+    },
     { "action": "organize" }
   ]
 }

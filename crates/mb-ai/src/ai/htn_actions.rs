@@ -241,6 +241,25 @@ impl TaskEngine {
                 println!("[TaskEngine] Withdrew {got}x {item} from tracked chest");
                 Ok(())
             }
+            ActionStep::LootNearbyStructures {
+                max_risk,
+                max_distance,
+                timeout_s,
+            } => {
+                let risk = crate::storage::RiskLevel::parse(max_risk);
+                let got = crate::actions::horizon_loot::prescan_and_loot_structures(
+                    ctl,
+                    risk,
+                    *max_distance,
+                    self.allow_cheat_locate,
+                    *timeout_s,
+                    self.min_hp,
+                )?;
+                if got > 0 {
+                    println!("[TaskEngine] Looted {got} useful item(s) from nearby structure(s)");
+                }
+                Ok(())
+            }
             ActionStep::LogNote { message } => {
                 println!("[TaskEngine] {message}");
                 record_event(ctl, "note", message.clone());

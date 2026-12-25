@@ -14,6 +14,7 @@ pub mod dragon_run;
 mod dragon_run_dragonruntask;
 mod dragon_run_execute_phase;
 mod dragon_run_late_phases;
+pub mod horizon_loot;
 pub mod horizon_native;
 mod horizon_native_mine;
 mod horizon_native_safety;
