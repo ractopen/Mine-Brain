@@ -131,15 +131,21 @@ if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then
   echo "[\$(date +%H:%M:%S)] [${tag}] ERROR: Horizon did not start."
   exit 1
 fi
-echo "[\$(date +%H:%M:%S)] [${tag}] Game ready on ${sock}. Starting incident-only dragon-run loop."
+echo "[\$(date +%H:%M:%S)] [${tag}] Game ready on ${sock}. Starting incident-only HTN run-chain loop."
+cd "${REPO_DIR}"
 for cycle in \$(seq 1 25); do
   if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then
     echo "[\$(date +%H:%M:%S)] [${tag}] Game socket closed; stopping."
     break
   fi
-  echo "[\$(date +%H:%M:%S)] [${tag}] cycle \${cycle}: minebrain dragon-run"
-  "${MINEBRAIN}" dragon-run || true
+  echo "[\$(date +%H:%M:%S)] [${tag}] cycle \${cycle}: minebrain run-chain 00_get_wood"
+  "${MINEBRAIN}" run-chain 00_get_wood || true
   "${HCTL}" --socket "${sock}" respawn >/dev/null 2>&1 || true
+  deaths="\$(grep -c '"player_death"' "${inc_log}" 2>/dev/null || echo 0)"
+  if [[ "\$deaths" -gt 0 && \$(( deaths % 2 )) -eq 0 ]]; then
+    echo "[\$(date +%H:%M:%S)] [${tag}] [ANALYSIS_DUE] Reached \${deaths} deaths — stash snapshot for full review."
+    tail -n 10 "${inc_log}" > "${STATE_DIR}/${tag}_death_checkpoint_\${deaths}.jsonl" 2>/dev/null || true
+  fi
   sleep 5
 done
 EOF

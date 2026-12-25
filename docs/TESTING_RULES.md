@@ -53,9 +53,18 @@ In `incidents` mode:
    - If the same `DragonPhase` runs 3 consecutive times with unchanged `(total_item_count, occupied_slots)`, emit `known_failure_loop` and stop cleanly instead of spinning forever.
 6. **Stall / unstick discipline:**
    - Fail fast at 4 stall polls if Baritone chat reports `"Unable to mine"`, `"No path to the goal"`, or `"Unable to do it"`.
-   - Attempt one corner-clear + step-back at 8 stall polls (buffered, not logged as a standalone incident) and abort with `stalled` at 18 polls.
+   - Wait 12 stall polls before attempting one corner-clear + step-back (avoids interrupting legitimate 3-5s bare-hand wood/ore breaks), and abort with `stalled` at 24 polls.
+7. **Use `run-chain 00_get_wood` for full crafting progression:**
+   - `tasks/00_get_wood.json` .. `09_end_crystals_and_dragon.json` execute full crafting, smelting, and gear upgrades (unlike raw `dragon-run` resource-gathering stubs). Run `minebrain run-chain 00_get_wood` from the repo root so `./tasks` resolves.
 
-## 5. Low-RAM Workspace 2 Runner Protocol
+## 5. Every-2-Deaths Analysis & Continuous Improvement Loop
+
+- Every time `player_death` count in `ws2_incidents.jsonl` increases by **2 deaths**, perform a full root-cause analysis:
+  1. Read the incident lines (position, HP/food, nearby mobs, inventory, and 5-step breadcrumbs).
+  2. Identify the exact failure layer (Layer 0 rule, Layer 1 reflex, Layer 2 combat/tool utility, Layer 3 HTN task card, or Layer 4 Baritone/motor).
+  3. Ship a permanent code/JSON fix + unit test, push to `main` (verified by GitHub Actions CI), and update this rules file so the bot never repeats that death class.
+
+## 6. Low-RAM Workspace 2 Runner Protocol
 
 Use [`scripts/run_parallel_datasets.sh`](../scripts/run_parallel_datasets.sh) (1 instance on Hyprland Workspace 2 by default; pass `--dual` only if plenty of RAM is free):
 

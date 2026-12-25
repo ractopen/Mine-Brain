@@ -42,8 +42,8 @@ impl BaritoneClient {
                 record_event(ctl, "rejected", err_line.clone());
                 return Err(CtlError(format!("Baritone rejected goal: {err_line}")));
             }
-            // Auto-unstick at 8 polls (catches water-bobbing / dirt-corner jump loops where Y oscillates!).
-            if ws.stall_polls == 8 && !ws.unstuck_tried {
+            // Auto-unstick at 12 polls (avoids interrupting 3-5s bare-hand wood/ore breaks).
+            if ws.stall_polls == 12 && !ws.unstuck_tried {
                 ws.unstuck_tried = true;
                 println!(
                     "[Unstick] Stuck near ({},{},{}) — clearing blocking dirt/leaves & stepping back...",
@@ -81,13 +81,13 @@ impl BaritoneClient {
                 let _ = ctl.run_raw(&["move", "back", "0.8"]);
                 let _ = self.resume(ctl);
             }
-            if ws.stall_polls >= 18 {
+            if ws.stall_polls >= 24 {
                 let _ = self.stop(ctl);
                 record_event(
                     ctl,
                     "stalled",
                     format!(
-                        "Stalled 18 polls near ({},{},{})",
+                        "Stalled 24 polls near ({},{},{})",
                         st.block_pos.x, st.block_pos.y, st.block_pos.z
                     ),
                 );
