@@ -59,7 +59,35 @@
       "then": [{ "action": "craft", "recipe": "diamond_pickaxe", "repeat": 1 }]
     },
     {
-      "if": { "item_sum_gte": { "items": ["diamond"], "count": 2 } },
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["diamond_sword", "netherite_sword"], "count": 1 } },
+          { "item_sum_gte": { "items": ["diamond"], "count": 2 } },
+          { "item_sum_lt": { "items": ["stick"], "count": 1 } },
+          { "item_sum_gte": { "items": ["oak_log", "birch_log", "spruce_log", "dark_oak_log", "acacia_log", "jungle_log", "poplar_log"], "count": 1 } }
+        ]
+      },
+      "then": [{ "action": "craft", "recipe": "planks", "repeat": 1 }]
+    },
+    {
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["diamond_sword", "netherite_sword"], "count": 1 } },
+          { "item_sum_gte": { "items": ["diamond"], "count": 2 } },
+          { "item_sum_lt": { "items": ["stick"], "count": 1 } },
+          { "item_sum_gte": { "items": ["oak_planks", "birch_planks", "spruce_planks", "dark_oak_planks", "acacia_planks", "jungle_planks", "poplar_planks"], "count": 2 } }
+        ]
+      },
+      "then": [{ "action": "craft", "recipe": "sticks", "repeat": 1 }]
+    },
+    {
+      "if": {
+        "all": [
+          { "item_sum_lt": { "items": ["diamond_sword", "netherite_sword"], "count": 1 } },
+          { "item_sum_gte": { "items": ["diamond"], "count": 2 } },
+          { "item_sum_gte": { "items": ["stick"], "count": 1 } }
+        ]
+      },
       "then": [{ "action": "craft", "recipe": "diamond_sword", "repeat": 1 }]
     },
     {
