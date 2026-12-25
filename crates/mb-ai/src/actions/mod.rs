@@ -16,6 +16,8 @@ mod dragon_run_execute_phase;
 mod dragon_run_late_phases;
 pub mod horizon_native;
 mod horizon_native_mine;
+pub mod horizon_path;
+mod horizon_path_ops;
 pub mod inventory;
 pub mod native_motor;
 pub mod storage;

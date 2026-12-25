@@ -3,14 +3,15 @@
 use super::htn_runner::TaskEngine;
 use super::htn_steps::ActionStep;
 use crate::actions::horizon_native::is_open_sky;
+use crate::actions::horizon_path::{
+    native_explore_step, native_navigate_to, native_surface_to_sky,
+};
 use crate::baritone::locate_structure;
 use crate::craft::{craft_3x3, smelt_items};
-use crate::ctl::{CtlClient, CtlResult};
+use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::inventory::organize_inventory;
 use crate::runlog::record_event;
-use crate::tools::select_tool_for_looking;
 use crate::types::{BlockPos, strip_mc_prefix};
-use std::time::Duration;
 
 impl TaskEngine {
     pub(super) fn run_action(&self, ctl: &dyn CtlClient, act: &ActionStep) -> CtlResult<()> {
@@ -51,54 +52,32 @@ impl TaskEngine {
                 if st0.block_pos.y >= *min_y && is_open_sky(ctl, st0.block_pos) {
                     return Ok(());
                 }
-                let _ = self.baritone.configure_survival(ctl, false);
-                if let Ok((slots, _, _)) = ctl.inventory()
-                    && let Some(pick) = crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
-                {
-                    let _ = ctl.select(pick);
-                }
-                let mut sent = self.baritone.surface(ctl)?;
-                crate::tick::wait(Duration::from_millis(300));
-                if let Ok(msgs) = ctl.messages()
-                    && msgs
-                        .iter()
-                        .take(3)
-                        .any(|m| m.contains("No higher location found"))
-                {
-                    let climb_y = if is_open_sky(ctl, st0.block_pos) {
-                        *min_y
-                    } else {
-                        st0.block_pos.y.max(*min_y) + 12
-                    };
-                    sent = self.baritone.exec(ctl, &format!("goto {climb_y}"))?;
-                }
-                println!("[TaskEngine] Surfacing (y >= {min_y} & open sky): {sent}");
                 record_event(ctl, "surface_start", format!("min_y={min_y}"));
-                self.baritone
-                    .wait_while(ctl, *timeout_s, 250, self.min_hp, |c| {
-                        let st = c.state()?;
-                        if let Ok((slots, _, _)) = c.inventory() {
-                            select_tool_for_looking(c, &slots, Some("pickaxe"));
-                        }
-                        Ok(st.block_pos.y >= *min_y && is_open_sky(c, st.block_pos))
-                    })
+                if native_surface_to_sky(ctl, *min_y, *timeout_s, self.min_hp)? {
+                    Ok(())
+                } else {
+                    Err(CtlError(format!(
+                        "Horizon-Native surface did not reach open sky (y >= {min_y})"
+                    )))
+                }
             }
             ActionStep::Descend { max_y, timeout_s } => {
-                if ctl.state()?.block_pos.y <= *max_y {
+                let st0 = ctl.state()?;
+                if st0.block_pos.y <= *max_y {
                     return Ok(());
                 }
-                let _ = self.baritone.configure_survival(ctl, false);
-                let sent = self.baritone.exec(ctl, &format!("goto {max_y}"))?;
-                println!("[TaskEngine] Descending (y <= {max_y}): {sent}");
+                let goal = BlockPos {
+                    y: *max_y,
+                    ..st0.block_pos
+                };
                 record_event(ctl, "descend_start", format!("max_y={max_y}"));
-                self.baritone
-                    .wait_while(ctl, *timeout_s, 250, self.min_hp, |c| {
-                        let st = c.state()?;
-                        if let Ok((slots, _, _)) = c.inventory() {
-                            select_tool_for_looking(c, &slots, Some("pickaxe"));
-                        }
-                        Ok(st.block_pos.y <= *max_y)
-                    })
+                if native_navigate_to(ctl, goal, 2, *timeout_s, self.min_hp)? {
+                    Ok(())
+                } else {
+                    Err(CtlError(format!(
+                        "Horizon-Native descend did not reach y <= {max_y}"
+                    )))
+                }
             }
             ActionStep::Bmine {
                 target_count,
@@ -112,12 +91,14 @@ impl TaskEngine {
                     y: *y,
                     z: *z,
                 };
-                let sent = self.baritone.goto_xyz(ctl, pos)?;
-                println!("[TaskEngine] {sent}");
-                self.baritone
-                    .wait_while(ctl, *timeout_s, 250, self.min_hp, |c| {
-                        Ok(c.state()?.block_pos.manhattan(pos) <= 4)
-                    })
+                if native_navigate_to(ctl, pos, 3, *timeout_s, self.min_hp)? {
+                    Ok(())
+                } else {
+                    Err(CtlError(format!(
+                        "Horizon-Native goto failed to reach ({},{},{})",
+                        pos.x, pos.y, pos.z
+                    )))
+                }
             }
             ActionStep::Craft { recipe, repeat } => {
                 for _ in 0..(*repeat) {
@@ -139,7 +120,7 @@ impl TaskEngine {
                 target_count,
                 max_attempts,
             } => {
-                for _ in 0..(*max_attempts) {
+                for attempt in 0..(*max_attempts) {
                     let (slots, _, _) = ctl.inventory()?;
                     let sum: i32 = slots
                         .iter()
@@ -162,10 +143,8 @@ impl TaskEngine {
                         }
                     }
                     if !hunted {
-                        // With low render distance (rd=3), walk into fresh chunks to find animals instead of idling.
-                        let _ = self.baritone.explore(ctl);
-                        crate::tick::wait(Duration::from_secs(6));
-                        let _ = self.baritone.stop(ctl);
+                        // Horizon-Native chunk exploration (zero Baritone required).
+                        native_explore_step(ctl, attempt);
                     }
                 }
                 Ok(())
@@ -183,15 +162,17 @@ impl TaskEngine {
                 };
                 if let Some((x, _, z)) = coords {
                     println!(
-                        "[TaskEngine] Located {target} at ({x}, {z}); routing via Baritone..."
+                        "[TaskEngine] Located {target} at ({x}, {z}); routing via Horizon-Native..."
                     );
                     record_event(ctl, "locate_hit", format!("{target} -> ({x}, {z})"));
-                    self.baritone.goto_xz(ctl, x, z)?;
-                    self.baritone
-                        .wait_while(ctl, *timeout_s, 1500, self.min_hp, |c| {
-                            let s = c.state()?;
-                            Ok((s.block_pos.x - x).abs() <= 24 && (s.block_pos.z - z).abs() <= 24)
-                        })?;
+                    let cur_y = ctl.state().map(|s| s.block_pos.y).unwrap_or(64);
+                    let _ = native_navigate_to(
+                        ctl,
+                        BlockPos { x, y: cur_y, z },
+                        24,
+                        *timeout_s,
+                        self.min_hp,
+                    )?;
                 }
                 Ok(())
             }

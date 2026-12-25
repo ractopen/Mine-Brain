@@ -5,7 +5,19 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HCTL="${HORIZON_CTL:-/home/ryme/Apps/mors-baritone/versions/native-2caa528-17a7035c98a2/horizon-ctl}"
+# Prefer clean vanilla Horizon client (zero Baritone / Mors mod needed); fall back to HORIZON_CTL override.
+if [[ -n "${HORIZON_CTL:-}" && -x "${HORIZON_CTL}" ]]; then
+  HCTL="${HORIZON_CTL}"
+else
+  HCTL="$(find "${HOME}/.local/share/horizon-launcher/versions" "${HOME}/.local/share/horizon-offline-launcher/versions" -maxdepth 3 -name horizon-ctl -type f 2>/dev/null | sort | tail -n 1 || true)"
+  if [[ -z "$HCTL" ]]; then
+    HCTL="$(find "${HOME}/Apps/mors-baritone/versions" -maxdepth 3 -name horizon-ctl -type f 2>/dev/null | sort | tail -n 1 || true)"
+  fi
+fi
+if [[ -z "$HCTL" || ! -x "$HCTL" ]]; then
+  echo "Error: horizon-ctl not found in ~/.local/share/horizon-launcher/versions." >&2
+  exit 1
+fi
 STATE_DIR="${HOME}/.local/state/horizon-mine/datasets"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 DUAL=0
@@ -136,8 +148,8 @@ if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then
   echo "[\$(date +%H:%M:%S)] [${tag}] ERROR: Horizon did not start."
   exit 1
 fi
-echo "[\$(date +%H:%M:%S)] [${tag}] Game ready on ${sock}. Starting incident-only HTN run-chain loop."
-if [[ "${NO_HACKS}" -eq 1 ]]; then
+echo "[\$(date +%H:%M:%S)] [${tag}] Game ready on ${sock} (Horizon-Native, zero Baritone/Mors). Starting incident-only HTN run-chain loop."
+if [[ "${NO_HACKS}" -eq 1 && "${HCTL}" == *"mors-baritone"* ]]; then
   echo "[\$(date +%H:%M:%S)] [${tag}] Disabling Mors hack-client modules (profile NoHacks)..."
   MORS_DIR="\${HOME}/.local/share/horizon/horizon-mods/.horizon-mod-data/mors/profiles"
   if [[ -d "\$MORS_DIR" ]]; then

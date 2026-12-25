@@ -2,15 +2,20 @@
 //! stone dig-down, and local ore vein miner) before falling back to Baritone for distant cave routing.
 
 use super::htn_runner::TaskEngine;
-use crate::actions::horizon_native::{
-    native_chop_trees, native_dig_down_for_stone, native_mine_nearby_vein,
-};
+use crate::actions::horizon_native::{native_chop_trees, native_dig_down_for_stone};
+use crate::actions::horizon_path::native_mine_ore_targets;
 use crate::ctl::{CtlClient, CtlError, CtlResult};
 use crate::inventory::organize_inventory;
 use crate::runlog::record_event;
 use crate::tools::select_tool_for_looking;
 use crate::types::strip_mc_prefix;
 use std::time::Duration;
+
+fn use_baritone_fallback() -> bool {
+    std::env::var("MINEBRAIN_USE_BARITONE")
+        .map(|v| matches!(v.trim(), "1" | "true" | "yes"))
+        .unwrap_or(false)
+}
 
 impl TaskEngine {
     pub(super) fn run_bmine(
@@ -46,11 +51,11 @@ impl TaskEngine {
             )));
         }
 
-        // Step 1 (Horizon-Native fast paths — zero Baritone leaf_litter stalls, 0ms exact tool select):
+        // 100% Horizon-Native execution (zero Baritone / Mors mod required):
         let is_logs = blocks.iter().all(|b| b.ends_with("_log"));
         let is_stone = blocks.len() == 1 && blocks[0] == "stone";
-        if is_logs
-            && native_chop_trees(
+        let native_ok = if is_logs {
+            native_chop_trees(
                 ctl,
                 target_count,
                 count_items,
@@ -58,22 +63,28 @@ impl TaskEngine {
                 timeout_s,
                 self.min_hp,
             )?
-        {
+        } else if is_stone {
+            native_dig_down_for_stone(ctl, target_count, count_items, timeout_s, self.min_hp)?
+        } else {
+            native_mine_ore_targets(
+                ctl,
+                target_count,
+                count_items,
+                blocks,
+                timeout_s,
+                self.min_hp,
+            )?
+        };
+        if native_ok {
             let _ = organize_inventory(ctl);
             return Ok(());
         }
-        if is_stone
-            && native_dig_down_for_stone(ctl, target_count, count_items, timeout_s, self.min_hp)?
-        {
+        if !use_baritone_fallback() {
             let _ = organize_inventory(ctl);
-            return Ok(());
-        }
-        if !is_logs
-            && !is_stone
-            && native_mine_nearby_vein(ctl, blocks, count_items, target_count, self.min_hp)?
-        {
-            let _ = organize_inventory(ctl);
-            return Ok(());
+            return Err(CtlError(format!(
+                "Horizon-Native bmine did not reach {:?} >= {target_count} within {timeout_s}s",
+                count_items
+            )));
         }
 
         // Fallback to Baritone for long-range cave/ore routing when no local vein/tree was reachable.

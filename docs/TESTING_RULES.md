@@ -95,12 +95,10 @@ In `incidents` mode:
 20. **Direct dig-down stone bootstrap (`Descend` + Baritone vertical digging settings):**
     - Instead of wandering 50+ blocks across the surface looking for exposed cliff/cave stone, `01_stone_bootstrap.json` calls `{ "action": "descend", "max_y": 58 }` (`/b goto 58`) to dig directly down into stone right where it stands.
     - `configure_survival()` enables `allowDiagonalDescend true`, `allowDownward true`, `breakFromAbove true`, `goalBreakFromAbove true`, and disables `allowParkour false` to prevent early-game fall damage and hunger waste.
-21. **Horizon-Native micro-controllers & sky-light surfacing (`horizon-ctl blocks`/`light`/`goto`):**
-    - `Bmine` prefers Horizon-Native controllers ([horizon_native.rs](../crates/mb-ai/src/actions/horizon_native.rs)) before falling back to Baritone:
-      - **Trees:** `find_block` + Horizon native `goto` (zero `leaf_litter` stalls) + 0ms exact axe select + full vertical trunk sweep (`y-1..y+4`) + `collect`.
-      - **Stone:** Bulk `blocks_box` water/lava scan + dry 2x1 staircase right under feet with 0ms shovel/pickaxe swap per block (zero wandering past creepers).
-      - **Local ore veins:** Bulk `11x7x11` `blocks_box` scan + direct vein sweep before calling Baritone for distant veins.
-    - `ActionStep::Surface` verifies `sky_light >= 12` (`horizon-ctl light`) so it never exits inside a dark `y >= 63` hillside cave.
+21. **100% Horizon-Native Engine (Zero Baritone / Mors Mod Required):**
+    - `horizon_cli.rs` and `scripts/run_parallel_datasets.sh` prefer the clean vanilla Horizon client (`~/.local/share/horizon-launcher/versions/*/horizon-ctl`, zero Baritone/Mors mods).
+    - `Bmine`, `Surface`, `Descend`, `Bgoto`, `HuntUntil`, and `LocateAndGoto` all execute 100% natively via `horizon-ctl` (`blocks`, `light`, `goto`, `find-block`, `select`, `break`, `place`, `collect`) + `crates/mb-pathfinder` 3D A* (`horizon_path.rs`, where MC 26.3 `leaf_litter`/`wildflowers`/`bush` are passable and water/lava are hazards).
+    - Baritone fallback is opt-in only (`MINEBRAIN_USE_BARITONE=1`).
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 

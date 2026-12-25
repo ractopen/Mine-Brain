@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// Discover `horizon-ctl` / `horizon-ctl.exe` on Linux, macOS, and Windows.
-/// Prefers `native-*` (Baritone/Mors) builds when installed, otherwise falls back to the newest version or `PATH`.
+/// Prefers clean vanilla Horizon launcher builds (zero Baritone/Mors needed) over modded installs.
 pub fn find_horizon_ctl() -> CtlResult<PathBuf> {
     if let Ok(path) = std::env::var("HORIZON_CTL") {
         let p = PathBuf::from(path);
@@ -36,10 +36,12 @@ pub fn find_horizon_ctl() -> CtlResult<PathBuf> {
     }
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         version_roots.push(PathBuf::from(&home).join(".local/share/horizon-launcher/versions"));
-        version_roots.push(PathBuf::from(&home).join("Apps/mors-baritone/versions"));
+        version_roots
+            .push(PathBuf::from(&home).join(".local/share/horizon-offline-launcher/versions"));
         version_roots.push(
             PathBuf::from(&home).join("Library/Application Support/horizon-launcher/versions"),
         );
+        version_roots.push(PathBuf::from(&home).join("Apps/mors-baritone/versions"));
     }
 
     let mut candidates: Vec<(bool, String, PathBuf)> = Vec::new();
@@ -49,7 +51,9 @@ pub fn find_horizon_ctl() -> CtlResult<PathBuf> {
                 let name = e.file_name().to_string_lossy().to_string();
                 let p = e.path().join(exe_name);
                 if p.is_file() {
-                    candidates.push((name.starts_with("native-"), name, p));
+                    // Prefer clean vanilla Horizon builds (`!is_mors`) over modded `native-*` builds.
+                    let is_clean = !name.starts_with("native-");
+                    candidates.push((is_clean, name, p));
                 }
             }
         }

@@ -8,8 +8,8 @@
 [![Platform](https://img.shields.io/badge/OS-Linux-3b82f6?style=for-the-badge)](setup.sh)
 [![License](https://img.shields.io/badge/License-MIT-a855f7?style=for-the-badge)](LICENSE)
 
-**A 100% pure-Rust, MIT-licensed 4-layer autonomous Minecraft Game-AI.**
-_From empty-handed survival spawn to killing the Ender Dragon — with Baritone, optional external MCP HTTP, or the clean-room native Rust pathfinder._
+**A 100% pure-Rust, MIT-licensed 4-layer autonomous Minecraft Game-AI for vanilla Horizon.**
+_From empty-handed survival spawn to killing the Ender Dragon — 100% Horizon-Native (`horizon-ctl` + clean-room Rust 3D A* `mb-pathfinder`), with zero Baritone or Mors mod required._
 
 [Goal & Roadmap](docs/GOAL.md) | [Architecture](docs/ARCHITECTURE.md) | [Testing Rules](docs/TESTING_RULES.md) | [Dragon Runbook](docs/DRAGON_RUN_LOG.md) | [Changelog](CHANGELOG.md)
 
@@ -29,7 +29,7 @@ flowchart LR
     L1["Layer 1<br/>Reflex Arbiter<br/>(Evade / Leave / Shield / Eat)"]
     L2["Layer 2<br/>Utility AI + Aim/MLG<br/>(16m Threat / Tools / Recovery)"]
     L3["Layer 3<br/>GOAP + HTN Planner<br/>(goap_actions.json + tasks/*.json)"]
-    L4["Layer 4<br/>Transport + Baritone / Native<br/>(Socket / CLI / MCP / Native A*)"]
+    L4["Layer 4<br/>Horizon-Native + Rust 3D A*<br/>(Socket / CLI / mb-pathfinder / MCP)"]
 
     L0 --> L1
     L0 --> L2
@@ -43,10 +43,10 @@ flowchart LR
 | Layer | Implementation | Key Capabilities |
 | :--- | :--- | :--- |
 | **Layer 0 — Hardline Laws** | [`rules/mc-26.3/rules.json`](rules/mc-26.3/rules.json) & [`crates/mb-rules/`](crates/mb-rules/) | Versioned harvest-tier laws (`26.3`, `1.21.11`), mob sight ranges, threat weights, and Nether/Piglin rules. |
-| **Layer 1 — Reflex Arbiter** | [`crates/mb-ai/src/ai/brain.rs`](crates/mb-ai/src/ai/brain.rs) | Sub-second interruptible tick preemption: Creeper blast-block + backpedal, `/b invert` retreat, corridor `BlockOff`, offhand shield blocking, and auto-eat. |
-| **Layer 2 — Utility, Aim & MLG** | [`crates/mb-ai/src/ai/combat.rs`](crates/mb-ai/src/ai/combat.rs) / [`crates/mb-ai/src/ai/aim_windmouse.rs`](crates/mb-ai/src/ai/aim_windmouse.rs) / [`crates/mb-ai/src/actions/tools.rs`](crates/mb-ai/src/actions/tools.rs) | 16m threat scoring with adaptive win/loss memory, WindMouse smooth aiming, bow/pearl ballistic pitch solver, water/pearl fall clutches, and tool economics. |
+| **Layer 1 — Reflex Arbiter** | [`crates/mb-ai/src/ai/brain.rs`](crates/mb-ai/src/ai/brain.rs) | Sub-second interruptible tick preemption: Creeper blast-block + sprint evade, corridor `BlockOff`, offhand shield blocking, drowning/suffocation/lava escape, and auto-eat. |
+| **Layer 2 — Utility, Aim & MLG** | [`crates/mb-ai/src/ai/combat.rs`](crates/mb-ai/src/ai/combat.rs) / [`crates/mb-ai/src/ai/aim_windmouse.rs`](crates/mb-ai/src/ai/aim_windmouse.rs) / [`crates/mb-ai/src/actions/tools.rs`](crates/mb-ai/src/actions/tools.rs) | 16m threat scoring with unshielded/unarmored safety guards, WindMouse smooth aiming, bow/pearl ballistic pitch solver, water/pearl fall clutches, and 0ms exact per-block tool selection. |
 | **Layer 3 — GOAP + HTN** | [`crates/mb-ai/src/ai/goap.rs`](crates/mb-ai/src/ai/goap.rs) / [`crates/mb-ai/src/ai/task_engine.rs`](crates/mb-ai/src/ai/task_engine.rs) | Backward-chaining GOAP planner (`rules/mc-26.3/goap_actions.json`) and modular HTN JSON task cards (`tasks/00_get_wood.json` .. `tasks/09_end_crystals_and_dragon.json`). |
-| **Layer 4 — Transports & Engine** | [`crates/mb-transport/`](crates/mb-transport/) / [`crates/mb-physics/`](crates/mb-physics/) / [`crates/mb-pathfinder/`](crates/mb-pathfinder/) / [`crates/mb-core/src/runlog.rs`](crates/mb-core/src/runlog.rs) | Persistent loopback NDJSON socket, `horizon-ctl` CLI fallback (`HORIZON_SOCKET`), optional external MCP HTTP adapter, clean-room 3D A* + physics native motor (`--backend native`), and incident-only JSONL telemetry. |
+| **Layer 4 — Horizon-Native Engine** | [`crates/mb-transport/`](crates/mb-transport/) / [`crates/mb-physics/`](crates/mb-physics/) / [`crates/mb-pathfinder/`](crates/mb-pathfinder/) / [`crates/mb-ai/src/actions/horizon_path.rs`](crates/mb-ai/src/actions/horizon_path.rs) | Persistent loopback NDJSON socket to vanilla Horizon (`horizon-ctl`), bulk `blocks` (`32x32x32` voxel box) + `light` sky-light checks, clean-room 3D A* tunneling/pillaring/bridging (MC 26.3 `leaf_litter`-aware), safe 2x1 staircase stone digging, direct tree chopping & vein mining, optional external MCP HTTP, and incident-only JSONL telemetry. Zero Baritone or Mors mod required. |
 
 ---
 
@@ -70,11 +70,11 @@ cd Mine-Brain
 # Launch the pure-Rust egui control panel (Wayland/X11 + JSON themes)
 minebrain-gui
 
-# Run autonomous Survival -> Ender Dragon
-minebrain dragon-run
+# Run full autonomous HTN progression (00_get_wood -> 09_end_crystals_and_dragon) on vanilla Horizon
+minebrain run-chain 00_get_wood
 
-# Select backend (socket | cli | mcp | native) or Minecraft rule pack (26.3 | 1.21.11)
-minebrain --backend native --mc-version 26.3 status
+# Select transport backend (socket | cli | mcp | native) or Minecraft rule pack (26.3 | 1.21.11)
+minebrain --backend socket --mc-version 26.3 status
 minebrain --backend cli dragon-plan
 
 # Dynamic GOAP lowest-cost planning from live inventory
