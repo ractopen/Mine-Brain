@@ -185,12 +185,35 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         }
     }
 
-    // 4. Drowning escape (`air <= 90` -> swim straight up; release `space` as soon as safe!).
-    if st.air <= 90 {
+    // 4. Drowning escape (`air <= 120`): if roofed underground, scoop head water or carve ceiling air pocket!
+    if st.air <= 120 {
         close_gui(ctl, bb);
         let _ = ctl.stop();
-        let _ = ctl.run_raw(&["key", "space", "down"]);
-        bb.drowning_swimming = true;
+        let cur = st.block_pos;
+        let head = cur.offset(0, 1, 0);
+        let ceil = cur.offset(0, 2, 0);
+        let roofed =
+            !is_air_like(bb.world.name_at(ceil)) && !bb.world.name_at(ceil).contains("water");
+        if roofed {
+            let _ = ctl.run_raw(&["key", "space", "up"]);
+            bb.drowning_swimming = false;
+            if bb.count("bucket") > 0 && select_or_swap(ctl, bb, "bucket").unwrap_or(false) {
+                let _ = ctl.look_at(
+                    head.x as f64 + 0.5,
+                    head.y as f64 + 0.5,
+                    head.z as f64 + 0.5,
+                );
+                let _ = ctl.use_item();
+            }
+            if crate::action::break_block_cached(ctl, bb, ceil, 4) {
+                let _ = ctl.run_raw(&["key", "space", "down"]);
+                let _ = ctl.run_raw(&["wait", "8"]);
+                let _ = ctl.run_raw(&["key", "space", "up"]);
+            }
+        } else {
+            let _ = ctl.run_raw(&["key", "space", "down"]);
+            bb.drowning_swimming = true;
+        }
         return Ok(ReflexOutcome::Handled("drowning_escape"));
     } else if bb.drowning_swimming && (st.air >= 240 || !foot.contains("water")) {
         let _ = ctl.run_raw(&["key", "space", "up"]);
