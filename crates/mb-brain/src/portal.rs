@@ -35,7 +35,7 @@ pub fn find_fluid_sources(
     hits
 }
 
-/// Fill an empty `bucket` into `water_bucket` from nearest `[level=0]` water (with surface fallback).
+/// Fill an empty `bucket` into `water_bucket` from nearest open `[level=0]` water (surface-first).
 pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
     if bb.count("water_bucket") >= 1 {
         return Ok(true);
@@ -44,10 +44,18 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
         return Ok(false);
     }
     for _pass in 0..2 {
-        let sources = find_fluid_sources(ctl, bb, "water");
-        for w in sources.into_iter().take(5) {
-            let nav_s = ((bb.snap.state.block_pos.dist(w) * 2.5) as u64).clamp(30, 100);
-            if !navigate_step_blocking(ctl, bb, w, 2, nav_s)? {
+        let mut sources = find_fluid_sources(ctl, bb, "water");
+        let cur = bb.snap.state.block_pos;
+        sources.sort_by(|a, b| {
+            let a_open = is_air_like(bb.world.name_at(a.offset(0, 1, 0)));
+            let b_open = is_air_like(bb.world.name_at(b.offset(0, 1, 0)));
+            b_open
+                .cmp(&a_open)
+                .then_with(|| a.dist2(cur).total_cmp(&b.dist2(cur)))
+        });
+        for w in sources.into_iter().take(3) {
+            let nav_s = ((bb.snap.state.block_pos.dist(w) * 1.8) as u64).clamp(15, 35);
+            if !navigate_step_blocking(ctl, bb, w.offset(0, 1, 0), 1, nav_s)? {
                 continue;
             }
             if !select_or_swap(ctl, bb, "bucket")? {
@@ -59,13 +67,13 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
             if bb.count("water_bucket") >= 1 {
                 return Ok(true);
             }
-            let _ = ctl.interact(w, None);
+            let _ = ctl.interact(w, Some("up"));
             bb.refresh(ctl)?;
             if bb.count("water_bucket") >= 1 {
                 return Ok(true);
             }
         }
-        if bb.snap.state.block_pos.y < 58 && !surface_to_sky(ctl, bb, 62, 180)? {
+        if bb.snap.state.block_pos.y < 58 && !surface_to_sky(ctl, bb, 62, 90)? {
             break;
         }
     }

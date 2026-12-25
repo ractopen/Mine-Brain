@@ -270,15 +270,17 @@ pub fn step_early_stage(
             if bb.count("iron_pickaxe") == 0 && bb.count("diamond_pickaxe") == 0 {
                 craft_recipe(ctl, bb, "iron_pickaxe")?;
             }
-            if bb.count("bucket") + bb.count("water_bucket") == 0 {
-                craft_recipe(ctl, bb, "bucket")?;
-                let _ = ensure_water_bucket(ctl, bb);
-            }
             if !bb.has_shield_equipped() && bb.count("shield") == 0 {
                 craft_recipe(ctl, bb, "shield")?;
             }
             if bb.count("flint_and_steel") == 0 {
                 craft_recipe(ctl, bb, "flint_and_steel")?;
+            }
+            if bb.count("bucket") + bb.count("water_bucket") == 0 {
+                craft_recipe(ctl, bb, "bucket")?;
+            }
+            if bb.count("water_bucket") == 0 && bb.count("bucket") > 0 {
+                let _ = ensure_water_bucket(ctl, bb);
             }
             organize_and_pin(ctl, bb)?;
         }
