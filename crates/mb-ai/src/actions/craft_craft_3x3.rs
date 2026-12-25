@@ -29,6 +29,10 @@ pub fn craft_3x3(ctl: &dyn CtlClient, recipe_name: &str) -> CtlResult<String> {
             (107, &["stick"]),
         ],
         "stone_sword" => vec![(101, STONE_MATS), (104, STONE_MATS), (107, &["stick"])],
+        "wooden_shovel" => vec![(101, PLANKS), (104, &["stick"]), (107, &["stick"])],
+        "stone_shovel" => vec![(101, STONE_MATS), (104, &["stick"]), (107, &["stick"])],
+        "iron_shovel" => vec![(101, &["iron_ingot"]), (104, &["stick"]), (107, &["stick"])],
+        "diamond_shovel" => vec![(101, &["diamond"]), (104, &["stick"]), (107, &["stick"])],
         "furnace" => vec![
             (100, STONE_MATS),
             (101, STONE_MATS),

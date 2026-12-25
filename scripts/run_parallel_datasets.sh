@@ -130,8 +130,8 @@ export MINEBRAIN_LOG_PATH="${inc_log}"
 export MINEBRAIN_MEMORY_PATH="${mem_file}"
 exec >"${out_log}" 2>&1
 
-echo "[\$(date +%H:%M:%S)] [${tag}] Launching low-RAM Horizon (world=${world}, seed=${seed}, rd=3, 480x270)..."
-"${HCTL}" --socket "${sock}" launch --world "${world}" --seed "${seed}" --wait --render-distance 3 --width 480 --height 270 --player-dir "${pdir}" >/dev/null
+echo "[\$(date +%H:%M:%S)] [${tag}] Launching low-RAM Horizon (world=${world}, seed=${seed}, rd=3, 720x405)..."
+"${HCTL}" --socket "${sock}" launch --world "${world}" --seed "${seed}" --wait --render-distance 3 --width 720 --height 405 --player-dir "${pdir}" >/dev/null
 if ! "${HCTL}" --socket "${sock}" state >/dev/null 2>&1; then
   echo "[\$(date +%H:%M:%S)] [${tag}] ERROR: Horizon did not start."
   exit 1

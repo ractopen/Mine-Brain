@@ -10,6 +10,33 @@ use crate::runlog::record_event;
 use crate::types::{BlockPos, strip_mc_prefix};
 use std::time::Duration;
 
+/// Mine-Brain native auto-tool: selects the right hotbar tool for the block currently targeted
+/// (shovel for dirt/gravel/sand, axe for logs, pickaxe for stone/ores), falling back to `fallback_kind`.
+fn select_tool_for_looking(
+    ctl: &dyn CtlClient,
+    slots: &[crate::types::InventorySlot],
+    fallback_kind: Option<&str>,
+) {
+    let target_kind = ctl
+        .looking_at()
+        .ok()
+        .flatten()
+        .map(|(_, blk)| crate::tools::tool_type_for_block(&blk))
+        .filter(|&k| k != "hand")
+        .or(fallback_kind);
+    let Some(kind) = target_kind else {
+        return;
+    };
+    let Some(best) = crate::tools::pick_best_tool_in_hotbar(slots, kind) else {
+        return;
+    };
+    if let Ok(st) = ctl.state()
+        && st.held.as_deref() != Some(best)
+    {
+        let _ = ctl.select(best);
+    }
+}
+
 impl TaskEngine {
     pub(super) fn run_action(&self, ctl: &dyn CtlClient, act: &ActionStep) -> CtlResult<()> {
         match act {
@@ -52,12 +79,8 @@ impl TaskEngine {
                 self.baritone
                     .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
                         let st = c.state()?;
-                        if !st.held.as_deref().is_some_and(|h| h.ends_with("_pickaxe"))
-                            && let Ok((slots, _, _)) = c.inventory()
-                            && let Some(pick) =
-                                crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
-                        {
-                            let _ = c.select(pick);
+                        if let Ok((slots, _, _)) = c.inventory() {
+                            select_tool_for_looking(c, &slots, Some("pickaxe"));
                         }
                         Ok(st.block_pos.y >= *min_y)
                     })
@@ -144,19 +167,18 @@ impl TaskEngine {
                     "bmine_start",
                     format!("{sent} (target {count_items:?} >= {target_count})"),
                 );
-                let need_pickaxe = !soft_only;
+                let fallback_tool = if !soft_only {
+                    Some("pickaxe")
+                } else if blocks.iter().any(|b| b.ends_with("_log")) {
+                    Some("axe")
+                } else {
+                    Some("shovel")
+                };
                 let res = self
                     .baritone
                     .wait_while(ctl, *timeout_s, 1000, self.min_hp, |c| {
                         let (slots, _, _) = c.inventory()?;
-                        if need_pickaxe
-                            && let Ok(st) = c.state()
-                            && !st.held.as_deref().is_some_and(|h| h.ends_with("_pickaxe"))
-                            && let Some(pick) =
-                                crate::tools::pick_best_tool_in_hotbar(&slots, "pickaxe")
-                        {
-                            let _ = c.select(pick);
-                        }
+                        select_tool_for_looking(c, &slots, fallback_tool);
                         let sum: i32 = slots
                             .iter()
                             .filter(|s| count_items.iter().any(|it| strip_mc_prefix(it) == s.item))

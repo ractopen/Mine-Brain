@@ -56,9 +56,9 @@ In `incidents` mode:
    - Wait 12 stall polls before `[Unstick]`: normalize `base_y` if caught mid-jump, clear overhead ceiling (`base_y + 2`, `base_y + 3`) so jump-outs from 1x1 pits cannot bonk head, and clear forward soft/stone/ore blocks with the best pickaxe selected. Abort with `stalled` at 24 polls.
 7. **Use `run-chain 00_get_wood` for full crafting progression:**
    - `tasks/00_get_wood.json` .. `09_end_crystals_and_dragon.json` execute full crafting, smelting, and gear upgrades (unlike raw `dragon-run` resource-gathering stubs). Run `minebrain run-chain 00_get_wood` from the repo root so `./tasks` resolves.
-8. **Explicit pickaxe selection (`autoTool false` in `baritone-rs v0.1.0`):**
-   - `baritone-rs v0.1.0`'s `autoTool true` can leave an empty hotbar slot selected while breaking stone, punching stone bare-handed for 7.5s with zero cobblestone drops.
-   - Rule: Keep `autoTool false` in `configure_survival`, explicitly call `ctl.select(best_hotbar_pickaxe)` before every non-soft `b.mine`, and re-select during `wait_while` if `held` is no longer a pickaxe (e.g., after eating or combat).
+8. **Mine-Brain native auto-tool & shovel crafting (`autoTool false` in `baritone-rs v0.1.0`):**
+   - `baritone-rs v0.1.0`'s `autoTool true` can leave an empty hotbar slot selected while breaking stone.
+   - Rule: Keep `autoTool false` in `configure_survival`, craft `stone_shovel` in `01_stone_bootstrap` (5x faster dirt/gravel clearing, saves pickaxe durability), and let `htn_actions.rs::select_tool_for_looking()` swap dynamically between hotbar shovel/axe/pickaxe based on `ctl.looking_at()`.
 
 ## 5. Continuous Logic-Gap & Edge-Case Improvement Loop
 
