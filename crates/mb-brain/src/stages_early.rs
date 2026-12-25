@@ -254,14 +254,21 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::FastIronKit => {
-            if bb.count("raw_iron") + bb.count("iron_ingot") < 11 {
+            let need_iron = 3 * i32::from(bb.count_any(&["iron_pickaxe", "diamond_pickaxe"]) == 0)
+                + 3 * i32::from(bb.count_any(&["bucket", "water_bucket"]) == 0)
+                + i32::from(!bb.has_shield_equipped() && bb.count("shield") == 0)
+                + i32::from(bb.count("flint_and_steel") == 0);
+            if bb.free_slots() <= 4 {
+                let _ = crate::inventory::prune_clutter(ctl, bb, 8);
+            }
+            if bb.count("raw_iron") + bb.count("iron_ingot") < need_iron {
                 const IO: [&str; 2] = ["iron_ore", "deepslate_iron_ore"];
-                mine_targets_until(ctl, bb, &IO, &["raw_iron", "iron_ingot"], 11, 200)?;
+                mine_targets_until(ctl, bb, &IO, &["raw_iron", "iron_ingot"], need_iron, 200)?;
             }
             if bb.count("flint_and_steel") == 0 && bb.count("flint") == 0 {
                 mine_targets_until(ctl, bb, &["gravel"], &["flint"], 1, 90)?;
             }
-            if bb.count("raw_iron") > 0 {
+            if bb.count("iron_ingot") < need_iron && bb.count("raw_iron") > 0 {
                 return smelt_act(ctl, bb, "raw_iron");
             }
             if bb.wood_plank_equivalents() < 8 && surface_to_sky(ctl, bb, 63, 120)? {
