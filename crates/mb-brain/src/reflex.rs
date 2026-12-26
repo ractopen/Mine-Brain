@@ -592,8 +592,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && bb.best_weapon().is_some()
             && st.health >= 6.0
             && mdist <= 6.5;
+        let close_blaze_finish = bb.current_stage == "06_nether_fortress_and_blazes"
+            && mtype == "blaze"
+            && bb.best_weapon().is_some()
+            && mdist <= 4.0
+            && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 };
         let can_fight = mtype != "creeper"
             && (wither_duel
+                || close_blaze_finish
                 || (bb.best_weapon().is_some()
                     && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged)
                         || (st.health >= 12.0
