@@ -533,7 +533,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                         return Ok(ReflexOutcome::RequestEat(food));
                     }
                 }
-                let _ = ctl.run_raw(&["wait", "20"]);
+                if shielded {
+                    let _ = ctl.look_at(mpos.0, mpos.1 + 1.1, mpos.2);
+                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    let _ = ctl.run_raw(&["wait", "20"]);
+                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                } else {
+                    let _ = ctl.run_raw(&["wait", "20"]);
+                }
                 return Ok(ReflexOutcome::Handled("pillbox_rest"));
             }
         }

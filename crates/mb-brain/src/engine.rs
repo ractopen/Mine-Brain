@@ -98,6 +98,9 @@ fn risk_checkpoint_tag(bb: &Blackboard, stage: Stage) -> Option<&'static str> {
             Some("auto_04_obsidian_lava")
         }
         Stage::NetherPortal if bb.count("obsidian") >= 10 => Some("auto_05_nether_portal"),
+        Stage::NetherFortress if st.is_nether() && bb.count("blaze_rod") >= 3 => {
+            Some("auto_06_blazes_3")
+        }
         Stage::NetherFortress if st.is_nether() && st.block_pos.y <= 86 => {
             Some("auto_06_fortress_bridge")
         }
