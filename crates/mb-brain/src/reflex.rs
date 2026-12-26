@@ -512,7 +512,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                             da.total_cmp(&db)
                         });
                         let mut placed = 0usize;
-                        for p in open {
+                        for p in open.into_iter().take(3) {
                             if ctl.place(p, Some(&blk), false).is_ok() {
                                 bb.world.set_block(p, format!("minecraft:{blk}"));
                                 placed += 1;
