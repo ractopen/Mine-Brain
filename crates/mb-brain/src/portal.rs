@@ -6,6 +6,7 @@ use crate::action::{
 use crate::blackboard::Blackboard;
 use crate::craft::craft_recipe;
 use crate::inventory::{prune_clutter, select_or_swap};
+use crate::loot::parse_locate_coords;
 use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
@@ -114,6 +115,25 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
         }
         if bb.snap.state.block_pos.y < 58 && !surface_to_sky(ctl, bb, 62, 160)? {
             break;
+        }
+        // On surface with no nearby water source: route straight to nearest river biome (or explore +48m).
+        let cur2 = bb.snap.state.block_pos;
+        if cur2.y >= 56 {
+            let mut dest = cur2.offset(48, 0, 0);
+            if bb.cheat_locate {
+                if let Ok(v) = ctl.command("locate biome minecraft:river") {
+                    if let Some(chat) = v.get("chat").and_then(|c| c.as_array()) {
+                        if let Some((rx, rz)) = chat
+                            .iter()
+                            .filter_map(|l| l.as_str())
+                            .find_map(parse_locate_coords)
+                        {
+                            dest = BlockPos::new(rx, 63, rz);
+                        }
+                    }
+                }
+            }
+            let _ = navigate_step_blocking(ctl, bb, dest, 6, 45)?;
         }
     }
     Ok(bb.count("water_bucket") >= 1)
