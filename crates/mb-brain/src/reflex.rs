@@ -579,9 +579,12 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             close_gui(ctl, bb);
             let _ = ctl.stop();
             let _ = ctl.look_at(mpos.0, mpos.1 + 1.2, mpos.2);
+            if mtype == "blaze" {
+                let _ = ctl.run_raw(&["jump"]);
+            }
             let _ = ctl.run_raw(&["key", "shift", "down"]);
             let _ = ctl.run_raw(&["mouse", "right", "down"]);
-            let _ = ctl.run_raw(&["wait", "22"]);
+            let _ = ctl.run_raw(&["wait", "10"]);
             let _ = ctl.run_raw(&["mouse", "right", "up"]);
             let _ = ctl.run_raw(&["key", "shift", "up"]);
             return Ok(ReflexOutcome::Handled("nether_shield_block"));

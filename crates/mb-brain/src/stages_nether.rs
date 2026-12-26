@@ -368,7 +368,8 @@ fn step_blaze_combat(
             } else {
                 let _ = ctl.run_raw(&["wait", "10"]);
             }
-        } else if !has_los && bdist <= 8.0 && (bpos.1 - st.pos.1).abs() <= 2.5 {
+        } else if !has_los && bdist <= 8.0 && (bpos.1 - st.pos.1).abs() <= 2.5 && blazes.len() <= 2
+        {
             // Open a one-block firing window on the same level: break the first solid block on
             // the line toward the Blaze, or route around if no reachable wall block is found.
             let (dx, dy, dz) = (bpos.0 - eye.0, bpos.1 + 1.1 - eye.1, bpos.2 - eye.2);
@@ -398,10 +399,21 @@ fn step_blaze_combat(
                 let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
                 let _ = navigate_step_blocking(ctl, bb, bblock, 4, 6);
             }
-        } else {
-            // Distant Blaze behind walls: route to 6-block standoff distance so we stop in cover!
+        } else if bdist > 9.0 || blazes.len() <= 2 {
+            // Distant Blaze or <=2 Blazes behind walls: route to 6-block standoff so we stop in cover!
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
             let _ = navigate_step_blocking(ctl, bb, bblock, 6, 8);
+        } else {
+            // 3+ Blazes right outside cover (<= 9m): hold peek-hole/cover with shield instead of
+            // breaking out into 360-degree crossfire!
+            let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+            if shielded {
+                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                let _ = ctl.run_raw(&["wait", "10"]);
+                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+            } else {
+                let _ = ctl.run_raw(&["wait", "10"]);
+            }
         }
         return Ok(None);
     }
