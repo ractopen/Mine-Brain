@@ -428,6 +428,37 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             .unwrap_or(false);
         if !moved {
             let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 1.8, true, 2);
+            let still_stuck = ctl
+                .state()
+                .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) < 1.5)
+                .unwrap_or(true);
+            if still_stuck {
+                // Cornered in a tunnel/dead-end: drop a 2-high barricade toward the threat (or raise shield)!
+                if let Some(blk) = bb.throwaway_block() {
+                    let sx = (mpos.0 - p0.0).signum() as i32;
+                    let sz = (mpos.2 - p0.2).signum() as i32;
+                    let (dx, dz) = if (mpos.0 - p0.0).abs() >= (mpos.2 - p0.2).abs() {
+                        (sx, 0)
+                    } else {
+                        (0, sz)
+                    };
+                    if (dx != 0 || dz != 0) && select_or_swap(ctl, bb, &blk).unwrap_or(false) {
+                        for dy in [0, 1] {
+                            let bp = st.block_pos.offset(dx, dy, dz);
+                            if is_air_like(bb.world.name_at(bp))
+                                && ctl.place(bp, Some(&blk), false).is_ok()
+                            {
+                                bb.world.set_block(bp, format!("minecraft:{blk}"));
+                            }
+                        }
+                    }
+                } else if shielded {
+                    let _ = ctl.look_at(mpos.0, mpos.1 + 1.0, mpos.2);
+                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    let _ = ctl.run_raw(&["wait", "10"]);
+                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                }
+            }
         }
         return Ok(ReflexOutcome::Handled("hostile_flee"));
     } else if took_damage && st.health < 18.0 {
