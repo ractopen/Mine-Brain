@@ -603,7 +603,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let close_blaze_finish = bb.current_stage == "06_nether_fortress_and_blazes"
             && mtype == "blaze"
             && bb.best_weapon().is_some()
-            && mdist <= 5.5
+            && mdist <= 3.2
             && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 };
         let can_fight = mtype != "creeper"
             && (wither_duel
