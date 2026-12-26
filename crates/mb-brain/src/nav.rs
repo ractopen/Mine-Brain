@@ -328,11 +328,25 @@ pub fn surface_to_sky(
             continue;
         }
         let cur = bb.snap.state.block_pos;
-        if cur.y >= min_y && ctl.sky_light(cur.offset(0, 1, 0)).unwrap_or(0) >= 8 {
-            return Ok(true);
-        }
         if step_n % 3 == 0 {
             let _ = bb.world.sync_box(ctl, cur, 3, 5);
+        }
+        // Only count as "surfaced" when sky_light >= 8 AND we aren't trapped inside a walled pit
+        // (at least 2 cardinal neighbors must have open 2-high walk space within dy in -1..=1).
+        let open_exits = DIRS
+            .iter()
+            .filter(|&&(dx, dz)| {
+                (-1..=1).any(|dy| {
+                    let f = bb.world.name_at(cur.offset(dx, dy, dz));
+                    let h = bb.world.name_at(cur.offset(dx, dy + 1, dz));
+                    (is_air_like(f) || mb_world::blocks::is_passable(f))
+                        && (is_air_like(h) || mb_world::blocks::is_passable(h))
+                })
+            })
+            .count();
+        if cur.y >= min_y && open_exits >= 2 && ctl.sky_light(cur.offset(0, 1, 0)).unwrap_or(0) >= 8
+        {
+            return Ok(true);
         }
         // Fast path: reach-batched 1x1 pillar-up — break up to 3 ceiling blocks (y+2..y+4) in one
         // upward look, then switch once to blocks and jump-place N blocks underfoot (3x fewer flicks!).
