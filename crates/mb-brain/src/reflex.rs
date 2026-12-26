@@ -69,27 +69,93 @@ pub fn pick_safe_escape_bearing(bb: &Blackboard, threat: (f64, f64, f64)) -> (f6
     safe_escape_bearing(&bb.world, pos, bb.snap.state.block_pos, eff)
 }
 
+fn has_fatal_hazard_nearby(bb: &Blackboard, bp: BlockPos) -> bool {
+    for dy in -3_i32..=2 {
+        for dx in -4_i32..=4 {
+            for dz in -4_i32..=4 {
+                let b = bb.world.name_at(bp.offset(dx, dy, dz));
+                if b.contains("lava")
+                    || b == "fire"
+                    || b == "soul_fire"
+                    || b == "cactus"
+                    || (b == "magma_block" && dx.abs() <= 2 && dz.abs() <= 2)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn is_unrecoverable_death(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> Option<&'static str> {
+    let st = &bb.snap.state;
+    let bp = st.block_pos;
+    if (st.is_end() && bp.y < 10) || bp.y < -64 {
+        return Some("void");
+    }
+    if has_fatal_hazard_nearby(bb, bp) {
+        return Some("near_lava_fire_or_cactus");
+    }
+    let _ = bb.world.sync_box(ctl, bp, 4, 3);
+    if has_fatal_hazard_nearby(bb, bp) {
+        return Some("near_lava_fire_or_cactus");
+    }
+    if let Ok(v) = ctl.run_raw(&["chat-log"]) {
+        if let Some(lines) = v
+            .get("messages")
+            .or(v.get("chat"))
+            .and_then(|x| x.as_array())
+        {
+            for line in lines.iter().rev().take(5) {
+                let msg = line.as_str().unwrap_or("").to_ascii_lowercase();
+                if [
+                    "lava",
+                    "flames",
+                    "burned",
+                    "burnt",
+                    "fell out of the world",
+                    "void",
+                    "cactus",
+                    "blew up",
+                    "blown up",
+                ]
+                .iter()
+                .any(|k| msg.contains(k))
+                {
+                    return Some("fatal_death_cause");
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Evaluate all survival reflexes in strict priority order on every tick.
 pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<ReflexOutcome> {
     let st = &bb.snap.state;
-    // 1. Death -> persist death coordinates in world-keyed `run_state.json` (only if player had gear and didn't burn in lava!) & respawn.
+    // 1. Death -> persist death coordinates ONLY if recoverable (not near lava/fire/void/cactus/explosion).
     if st.is_dead() {
         let wid = bb.world_id().to_string();
-        let in_lava = bb.world.name_at(st.block_pos).contains("lava")
-            || bb
-                .world
-                .name_at(st.block_pos.offset(0, -1, 0))
-                .contains("lava");
-        if bb.had_gear && !in_lava {
-            bb.run_state
-                .set_last_death(&wid, st.block_pos, &st.dimension);
+        let dp = st.block_pos;
+        let dim = st.dimension.clone();
+        let unrec = is_unrecoverable_death(ctl, bb);
+        if bb.had_gear && unrec.is_none() {
+            bb.run_state.set_last_death(&wid, dp, &dim);
             bb.save_run_state();
+        } else if let Some(reason) = unrec {
+            bb.run_state.clear_last_death(&wid);
+            bb.save_run_state();
+            println!(
+                "[Reflex] Skipping loot recovery for ({},{},{}) ({reason})",
+                dp.x, dp.y, dp.z
+            );
         }
         bb.had_gear = false;
         bb.damage_taken = None;
         println!(
             "[Reflex] Player died at ({},{},{}) in {}; respawning...",
-            st.block_pos.x, st.block_pos.y, st.block_pos.z, st.dimension
+            dp.x, dp.y, dp.z, dim
         );
         let _ = ctl.respawn();
         if std::env::var("MINEBRAIN_FULLBRIGHT").as_deref() == Ok("1") {
@@ -459,5 +525,19 @@ mod tests {
         let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
         assert_eq!(out, ReflexOutcome::Handled("lava_escape"));
         assert!(!mock.recorded_commands().iter().any(|c| c == "use-item"));
+    }
+
+    #[test]
+    fn near_lava_death_skips_last_death_save() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.had_gear = true;
+        bb.snap.state.health = 0.0;
+        bb.snap.state.block_pos = BlockPos::new(10, -53, 10);
+        bb.world
+            .set_block(BlockPos::new(13, -54, 10), "minecraft:lava[level=0]");
+        let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
+        assert_eq!(out, ReflexOutcome::Handled("respawn"));
+        assert!(bb.run_state.world(bb.world_id()).last_death.is_none());
     }
 }
