@@ -238,6 +238,11 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             || live_b == "magma_block")
         {
             let _ = bb.world.sync_box(ctl, st.block_pos, 4, 3);
+        } else if live_f.ends_with("fire") && !live_f.contains("lava") && !live_b.contains("lava") {
+            // Punch out ground fire at our feet in 1 tick instead of sprint-jumping out of cover!
+            let _ = ctl.break_block(st.block_pos, 2);
+            bb.world.clear_block(st.block_pos);
+            return Ok(ReflexOutcome::Handled("extinguish_fire"));
         } else {
             close_gui(ctl, bb);
             let _ = ctl.stop();
