@@ -400,15 +400,29 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         bb.drowning_swimming = false;
     }
 
-    // 5. Incoming Blaze `small_fireball` shield-block, Ghast `fireball` deflect, or Dragon's Breath dodge!
-    if let Some(sfb) = bb.nearest_entity(&["small_fireball"], 8.5) {
+    // 5. Incoming Blaze `small_fireball` shield-block (only if LOS!), Ghast `fireball` deflect, or Dragon's Breath dodge!
+    let eye = (st.pos.0, st.pos.1 + 1.5, st.pos.2);
+    if let Some(sfb) = bb
+        .snap
+        .entities
+        .iter()
+        .filter(|e| {
+            e.mob_type == "small_fireball"
+                && e.distance <= 9.0
+                && bb.world.has_line_of_sight(eye, e.pos)
+        })
+        .min_by(|a, b| a.distance.total_cmp(&b.distance))
+        .cloned()
+    {
         let pos = sfb.pos;
         if bb.has_shield_equipped() {
             close_gui(ctl, bb);
-            let _ = ctl.stop();
+            if !bb.shield_held {
+                let _ = ctl.stop();
+            }
             let _ = ctl.look_at(pos.0, pos.1, pos.2);
             bb.set_shield(ctl, true);
-            let _ = ctl.run_raw(&["wait", "3"]);
+            let _ = ctl.run_raw(&["wait", "4"]);
             return Ok(ReflexOutcome::Handled("block_blaze_fireball"));
         }
         let (ax, az) = pick_safe_escape_bearing(bb, pos);
@@ -438,7 +452,6 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
     // 6. Shielded Creeper, ranged shooter (16m / 20m on hit), and close hostile reflex (no 4.5-7.5m dead zone!).
     let shielded = bb.has_shield_equipped();
     let took_damage = bb.damage_taken.take().is_some() || st.health + 0.25 < bb.last_hp;
-    let eye = (st.pos.0, st.pos.1 + 1.5, st.pos.2);
     if let Some(mob) = bb
         .snap
         .entities
@@ -608,6 +621,15 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         } else {
             12.0
         };
+        if mdist <= 5.0 || took_damage {
+            let _ = bb.world.sync_box(ctl, st.block_pos, 3, 3);
+        }
+        let mob_has_los = bb
+            .world
+            .has_line_of_sight(eye, (mpos.0, mpos.1 + 1.4, mpos.2))
+            || bb
+                .world
+                .has_line_of_sight(eye, (mpos.0, mpos.1 + 0.6, mpos.2));
         let point_blank_blaze_duel = hunting_blazes
             && mdist <= 2.8
             && crowd <= 2
@@ -617,12 +639,15 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && shielded
             && st.health >= min_block_hp
             && RANGED_HOSTILES.contains(&mtype.as_str())
+            && (mob_has_los || took_damage)
             && (st.health < 11.0 || mdist > 4.2)
             && mdist <= 16.0
             && !point_blank_blaze_duel
         {
             close_gui(ctl, bb);
-            let _ = ctl.stop();
+            if !bb.shield_held {
+                let _ = ctl.stop();
+            }
             if st.health < 12.0 && st.food < 19 && (ranged_near <= 1 || mdist > 7.0) {
                 if let Some(food) = bb.best_food() {
                     bb.set_shield(ctl, false);
@@ -637,7 +662,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             if ranged_near >= 2 && mdist < 5.0 {
                 let _ = ctl.run_raw(&["move", "back", "0.45"]);
             }
-            let _ = ctl.run_raw(&["wait", "2"]);
+            let _ = ctl.run_raw(&["wait", "6"]);
             return Ok(ReflexOutcome::Handled("nether_shield_block"));
         }
         // Fight decisively when healthy (`HP >= 12`) against 1-2 mobs (including lone zombie/skeleton)
@@ -666,15 +691,6 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 && mdist <= 3.2
                 && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 })
                 || (crowd <= 2 && mdist <= 2.8 && st.health >= 5.5));
-        if mdist <= 5.0 || took_damage {
-            let _ = bb.world.sync_box(ctl, st.block_pos, 3, 3);
-        }
-        let mob_has_los = bb
-            .world
-            .has_line_of_sight(eye, (mpos.0, mpos.1 + 1.4, mpos.2))
-            || bb
-                .world
-                .has_line_of_sight(eye, (mpos.0, mpos.1 + 0.6, mpos.2));
         let can_fight = mob_has_los
             && mtype != "creeper"
             && (wither_duel
