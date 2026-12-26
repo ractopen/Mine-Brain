@@ -116,7 +116,28 @@ fn collect_dropped_station(ctl: &dyn HorizonClient, bb: &mut Blackboard, station
     false
 }
 
-/// Ensure a dry `crafting_table` or `furnace` is within reach; returns `(pos, placed_new)`.
+fn station_face_visible(bb: &Blackboard, pos: BlockPos) -> bool {
+    let st = &bb.snap.state;
+    let eye = (st.pos.0, st.pos.1 + 1.62, st.pos.2);
+    const FACES: [(i32, i32, i32, f64, f64, f64); 6] = [
+        (0, 1, 0, 0.5, 1.05, 0.5),
+        (1, 0, 0, 1.05, 0.5, 0.5),
+        (-1, 0, 0, -0.05, 0.5, 0.5),
+        (0, 0, 1, 0.5, 0.5, 1.05),
+        (0, 0, -1, 0.5, 0.5, -0.05),
+        (0, -1, 0, 0.5, -0.05, 0.5),
+    ];
+    FACES.iter().any(|&(dx, dy, dz, fx, fy, fz)| {
+        let adj = bb.world.name_at(pos.offset(dx, dy, dz));
+        (is_air_like(adj) || is_passable(adj))
+            && bb.world.has_line_of_sight(
+                eye,
+                (pos.x as f64 + fx, pos.y as f64 + fy, pos.z as f64 + fz),
+            )
+    })
+}
+
+/// Ensure a dry, visible `crafting_table` or `furnace` is within reach; returns `(pos, placed_new)`.
 pub fn ensure_station(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -134,10 +155,13 @@ pub fn ensure_station(
             && is_station_dry(bb, *p)
     });
     found.sort_by_key(|p| (p.dist2(cur) * 10.0) as i64);
-    if let Some(&pos) = found.first() {
-        if navigate_step_blocking(ctl, bb, pos, 2, 14)? && bb.snap.state.block_pos.dist(pos) <= 4.5
-        {
-            return Ok((pos, false));
+    for pos in found.into_iter().take(3) {
+        if navigate_step_blocking(ctl, bb, pos, 1, 14)? {
+            let now_cur = bb.snap.state.block_pos;
+            let _ = bb.world.sync_box(ctl, now_cur, 5, 3);
+            if now_cur.dist(pos) <= 4.2 && station_face_visible(bb, pos) {
+                return Ok((pos, false));
+            }
         }
     }
     if bb.count(station) < 1 && !collect_dropped_station(ctl, bb, station) {
@@ -154,7 +178,7 @@ pub fn ensure_station(
     place_station_spot(ctl, bb, station).map(|p| (p, true))
 }
 
-/// Place a `station` block from inventory onto a nearby dry solid-floor spot.
+/// Place a `station` block from inventory onto a nearby dry solid-floor visible spot.
 pub(crate) fn place_station_spot(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -168,7 +192,7 @@ pub(crate) fn place_station_spot(
     for dy in [0_i32, 1, -1] {
         for dx in -2_i32..=2 {
             for dz in -2_i32..=2 {
-                if (dx == 0 && dz == 0 && (dy == 0 || dy == 1)) || dx.abs() + dz.abs() > 3 {
+                if (dx == 0 && dz == 0 && (dy == 0 || dy == 1)) || dx.abs() + dz.abs() > 2 {
                     continue;
                 }
                 let p = cur.offset(dx, dy, dz);
@@ -180,6 +204,7 @@ pub(crate) fn place_station_spot(
                     || is_passable(below)
                     || is_liquid(below)
                     || is_liquid(above)
+                    || !station_face_visible(bb, p)
                 {
                     continue;
                 }
