@@ -1,52 +1,80 @@
-# Mine-Brain Engineering Guide & Agent Rules (`AGENTS.md`)
+# Mine-Brain Engineering & Autonomous Training Guide (`AGENTS.md`)
 
-Operational manual for developing **Mine-Brain** (100% pure-Rust, MIT-licensed Game-AI workspace) on **Linux** for **Horizon (Minecraft: Java Edition 26.3 / 1.21.11)**.
+Authoritative manual for developing and training **Mine-Brain** (100% pure-Rust, MIT-licensed, Horizon-Native Game-AI) on **Linux** for **Horizon (Minecraft: Java Edition 26.3 / 1.21.11)**.
 
 ---
 
-## 1. Layered Workspace Architecture
+## 1. Lean 4-Crate Architecture (Zero Baritone)
 
 ```text
-rules/mc-<ver>/
-  rules.json          # Layer 0: Hardline MC physics (harvest tiers, mob profiles, reflex thresholds)
-  goap_actions.json   # Layer 3A: GOAP action graph (preconditions, consumes, produces, time costs)
-tasks/
-  00_get_wood.json .. 09_end_crystals_and_dragon.json, recover_loot.json
-                      # Layer 3B: Declarative HTN JSON workflows
 crates/
-  mb-core/            # Domain types, world memory, incident-aware JSONL runlog
-  mb-rules/           # Versioned rule-pack loader & schema validation
-  mb-transport/       # CtlClient trait, NDJSON socket, horizon-ctl CLI, optional MCP HTTP
-  mb-physics/         # Clean-room player kinematics & AABB collision
-  mb-pathfinder/      # Clean-room 3D A* (walk, jump, step-up, mine, pillar, bridge)
-  mb-ai/              # Reflex, Utility, Aim/MLG, GOAP, HTN, Baritone & NativePhysicsController
-  mb-cli/             # `minebrain` CLI binary
-  mb-gui/             # `minebrain-gui` native Linux egui desktop panel
-themes/               # JSON themes for `minebrain-gui`
-scripts/              # Low-RAM Workspace 2 test runner (`run_parallel_datasets.sh`)
-docs/                 # GOAL.md, ARCHITECTURE.md, TESTING_RULES.md, DRAGON_RUN_LOG.md
+  mb-protocol/   # Persistent Unix/TCP NDJSON socket, HorizonClient trait, world-keyed run_state.json
+  mb-world/      # Incremental WorldCache, slab/stair 3D A*, ballistics, MLG clutch, rules & recipes
+  mb-brain/      # 20 Hz tick loop, Blackboard, Priority Reflex layer, Reactive FSM (Stages 00..09)
+  mb-cli/        # Thin headless `minebrain` binary (`run`, `run-chain`, `status`, `bench`)
+params.json      # Hot-reloaded tuning knobs (zero-compile parameter iteration)
+scripts/         # WS2 watcher & token-light digest (`scripts/ws2_digest.sh`)
 ```
 
 ### Hard Engineering Rules
-- **Build on GitHub Actions, test locally:** Do NOT run full `cargo build --release --workspace` locally while Minecraft/Horizon is running on this 8 GB host. Let GitHub Actions (`.github/workflows/ci.yml` and `.github/workflows/release.yml`) compile release archives, and pull prebuilt binaries via `gh release download` when testing. Use `CARGO_BUILD_JOBS=2 cargo test -p <crate>` for targeted local checks, and `cargo clean` to avoid multi-GB `target/` bloat.
-- **Clean-room MIT Rust only:** Never copy or translate GPL-3.0 code (such as UnionClef). Implement physics, pathfinding, aim, and ballistics strictly from first principles.
-- **File-size cap:** Keep every `.rs` source file `<= 350` lines.
-- **Zero panics in production:** Never use `.unwrap()` or `.expect()` outside `#[cfg(test)]`.
-- **Keep `CtlClient` mockable:** Route all game I/O through `CtlClient` so every AI layer stays unit-testable offline.
-- **Zero generic emojis:** Never use decorative emojis in code, UI, logs, commits, or docs.
+- **Fast local dev builds:** `[profile.dev.package."*"] opt-level = 2` keeps local `cargo build -p mb-cli` at ~0.15s and `cargo test --workspace` at ~0.5s. Do NOT run `--release` locally while Horizon is running.
+- **Git identity:** Commit and push in this repo strictly as `ractopen <197402134+ractopen@users.noreply.github.com>`.
+- **Zero Baritone / Zero `/kill`:** 100% Horizon-Native socket control. In cheat/training mode (`cheat_locate=true`), `/locate` and passive-animal `/summon` are allowed; never use `/kill`.
+- **Zero panics & zero generic emojis:** Never use `.unwrap()` or `.expect()` outside `#[cfg(test)]`. Never put generic decorative emojis in code, logs, UI, commits, or docs.
+- **Clean-room MIT Rust:** Keep modules concise and mockable via `HorizonClient` (`MockClient`) so every fix is unit-testable offline.
 
 ---
 
-## 2. Verified Horizon-CTL & Native Baritone Invariants
+## 2. Verified Horizon Socket Invariants
 
-- **Slot IDs:** Furnace `300` (input), `301` (fuel), `302` (output). Crafting grid `100..108` (`100..103` in 2x2), result `200`. Armor `500..503`, offhand `504`.
-- **UI & Timing:** Close stray screens (`screen != "playing"`) before inventory/interact calls; poll `screen` after `interact`; wait `>= 120ms` after `click-slot` before `close`.
-- **Baritone Sync & Drops:** Wait `>= 200ms` after changing `/b set allowBreak`; craft `wooden_pickaxe` before `b.mine stone`; keep `mineDropLoiterDurationMSThanksLouca >= 450` and call `ctl.collect(8)` after `b.mine`; fail-fast on `"Unable to mine"` / `"No path to the goal"`.
-- **Entities & Combat:** `horizon-ctl hunt` requires the numeric entity ID. `horizon-ctl mouse right down/up` controls offhand shield blocking.
+- **Transport:** Persistent Unix socket (`/run/user/1000/horizon-ws2.sock`). Always pass float tile centers `(x + 0.5, y, z + 0.5)` to `goto` (integer NW corners fail).
+- **Slot IDs:** Hotbar `0..=8`, main `9..=35`, crafting grid `100..=108` (`100..=103` in 2x2), craft output `200`, furnace `300` (in) / `301` (fuel) / `302` (out), armor `500..=503`, offhand `504`.
+- **Hotbar cluster (`organize_and_pin`):** `0` Sword, `1` Pickaxe, `2` Axe, `3` Shovel, `4` Bow/Flint & Steel/Pearl, `5` Blocks, `6` Torch/Flex swap slot, `7` Water Bucket, `8` Food, Offhand Shield.
+- **Entities & Items:** `kind == "item"` entities carry their stripped item name in `mob_type`. `mouse right down/up` controls shield; `key <k> down/up` supports concurrent movement while breaking.
+- **Permanent Fullbright:** `DragonTest_WS2/datapacks/fullbright` applies particle-free infinite Night Vision every tick across Overworld, Nether, and End.
 
 ---
 
-## 3. Testing, Anti-Loop & Verification
+## 3. Autonomous "Train AI" Loop (Default Whenever Asked to Train)
 
-- Follow [`docs/TESTING_RULES.md`](docs/TESTING_RULES.md) for stateless testing, `MINEBRAIN_LOG_MODE=incidents`, portal/lava/pickup guards, and low-RAM Workspace 2 execution.
-- Let GitHub Actions CI run the full `fmt` / `clippy` / `test --workspace` gate on every push to `main`.
+When asked to **train the AI** in this repo, automatically run the continuous autonomous monitor-and-iterate loop on WS2 until **Stage 09 Victory (Ender Dragon defeated)**:
+
+### Per-Stage Time Budgets (SLAs)
+| Stage | Label | SLA |
+| :--- | :--- | :--- |
+| 00 | `00_get_wood` | `<= 2 min` |
+| 01 | `01_stone_bootstrap` | `<= 3 min` |
+| 02 | `02_food_coal_bed` | `<= 4 min` |
+| 03 | `03_iron_age` | `<= 5 min` |
+| 04 | `04_diamonds_and_obsidian` | `<= 12 min` |
+| 05 | `05_nether_portal` | `<= 3 min` |
+| 06 | `06_nether_fortress_and_blazes` | `<= 10 min` |
+| 07 | `07_ender_pearls_and_eyes` | `<= 8 min` |
+| 08 | `08_stronghold_and_end_portal` | `<= 6 min` |
+| 09 | `09_end_crystals_and_dragon` | `<= 8 min` |
+
+### Strict Loop Rules
+1. **Monitor every 60–90s** (schedule a `75s` one-shot timer; never shell-sleep) using the token-light digest:
+   ```bash
+   HORIZON_SOCKET=/run/user/1000/horizon-ws2.sock ~/.local/bin/minebrain status && ./scripts/ws2_digest.sh
+   ```
+2. **Immediate root-cause trigger** on ANY of:
+   - Stage exceeds its SLA above.
+   - Position stays within a 4-block radius or oscillates for `> 30s` with no inventory/craft/combat progress.
+   - Any unexpected death, HP drop loop, repeated `break_fail`/`craft_fail`/`place_fail`, or stuck screen.
+3. **Root-cause fix & anti-regression gate (never loop old bugs):**
+   - Inspect live socket state/blocks/entities + `~/.local/state/horizon-mine/datasets/ws2_trace.jsonl` + `ws2_runner.log` + the exact Rust code driving the action.
+   - Fix the underlying logic gap cleanly (no band-aid sleeps or blind retries).
+   - Add a `#[cfg(test)]` regression unit test whenever fixing a behavioral bug so future edits cannot re-introduce it.
+   - Verify full gate before deploying:
+     ```bash
+     cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo build -p mb-cli
+     ```
+4. **Commit, push, and atomic live hot-swap onto WS2:**
+   ```bash
+   git -c user.name="ractopen" -c user.email="197402134+ractopen@users.noreply.github.com" commit -m "<msg>"
+   cp target/debug/minebrain ~/.local/bin/minebrain.new && mv ~/.local/bin/minebrain.new ~/.local/bin/minebrain
+   git rev-parse --short HEAD > /tmp/mb-ci/.sha && pkill -x minebrain || true
+   git push origin main
+   ```
+   Confirm on the next tick that the stall/bug actually broke out, keep routine watcher updates to 2–3 lines, and keep iterating until Stage 09 Victory.

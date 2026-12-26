@@ -540,9 +540,14 @@ pub fn mine_targets_until(
             }
             if let Some(lp) = last {
                 bb.refresh(ctl)?;
-                // Verify real inventory drop count matches blocks mined; collect any uncollected drops!
+                // Verify both inventory gain AND live ground item entities (handles multi-drop ores/Fortune!).
                 let gained = bb.count_any(count_items) - before;
-                if gained < mined {
+                let leftover_drop = bb.snap.entities.iter().any(|e| {
+                    e.kind == "item"
+                        && e.distance <= 6.5
+                        && count_items.contains(&e.mob_type.as_str())
+                });
+                if gained < mined || leftover_drop {
                     safe_collect_drop(ctl, bb, lp, 6);
                     bb.refresh(ctl)?;
                 }
