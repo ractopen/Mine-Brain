@@ -287,7 +287,8 @@ fn step_blaze_combat(
             }
         } else if close_blazes >= 3 && has_los {
             // 3+ Blazes in LOS: back up behind cover with shield raised to funnel 1 Blaze at a time
-            // into our tunnel instead of charging into 360-degree crossfire!
+            // into our tunnel; if already backed against a tunnel wall and Blaze <= 6m, rush-hit it!
+            let p0 = st.pos;
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
                 let _ = ctl.run_raw(&["key", "shift", "down"]);
@@ -298,6 +299,14 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["key", "shift", "up"]);
             } else {
                 let _ = ctl.run_raw(&["move", "back", "0.75"]);
+            }
+            if bdist <= 6.0
+                && ctl
+                    .state()
+                    .is_ok_and(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) < 0.25)
+            {
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+                let _ = ctl.run_raw(&["move", "forward", "0.45", "--sprint"]);
             }
         } else if close_blazes == 2 && has_los {
             // 2 Blazes in LOS: walk forward WITH shield raised to block fireballs while
