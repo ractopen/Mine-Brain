@@ -473,10 +473,13 @@ fn step_blaze_combat(
                     bb.set_shield(ctl, true);
                 }
                 let _ = ctl.run_raw(&["wait", "4"]);
-            } else if bdist <= 4.2 && wall.is_none() {
+            } else if bdist <= 6.0 && wall.is_none() {
                 bb.set_shield(ctl, false);
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
-                let _ = ctl.run_raw(&["move", "forward", "0.25"]);
+                if st.on_ground && bpos.1 > st.pos.1 + 0.5 {
+                    let _ = ctl.run_raw(&["jump"]);
+                }
+                let _ = ctl.run_raw(&["move", "forward", "0.3"]);
             } else if close_blazes <= 2 {
                 bb.set_shield(ctl, false);
                 let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
