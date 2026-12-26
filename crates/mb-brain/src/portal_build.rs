@@ -433,25 +433,34 @@ pub fn build_and_enter_portal_to(
         let _ = place_verified(ctl, bb, bp(ox + 3, oy + 1, oz), "obsidian");
         let _ = place_verified(ctl, bb, bp(ox + 3, oy + 2, oz), "obsidian");
 
-        // Elevated 2-block platform at `z = oz - 2` (`ox+1` and `ox+2`, eye height `oy + 3.62`)
-        // so top-pillar blocks (`oy + 3`) AND top lintel (`oy + 4`) have unobstructed face sightlines!
-        let _ = ctl.goto(bp(ox + 2, oy, oz - 1), 0.4, false, 4);
+        // Elevated 2-block platform directly in front of the portal (`z = oz - 1`, `ox+1..=ox+2`)
+        // so upper side pillars (`oy+3`) and top lintel (`oy+4`) are only 1.4m away with full LOS!
+        let _ = ctl.goto(bp(ox + 2, oy, oz - 2), 0.4, false, 4);
         let _ = place_verified(ctl, bb, bp(ox, oy, oz - 2), &scaff);
-        let _ = place_verified(ctl, bb, bp(ox + 1, oy, oz - 2), &scaff);
-        let _ = place_verified(ctl, bb, bp(ox + 1, oy + 1, oz - 2), &scaff);
-        let _ = place_verified(ctl, bb, bp(ox + 2, oy, oz - 2), &scaff);
-        let _ = place_verified(ctl, bb, bp(ox + 2, oy + 1, oz - 2), &scaff);
-        // Climb onto left elevated platform `(ox+1, oy+2, oz-2)` -> finish left top pillar + top lintel.
+        let _ = place_verified(ctl, bb, bp(ox + 1, oy, oz - 1), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 1, oy + 1, oz - 1), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 2, oy, oz - 1), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 2, oy + 1, oz - 1), &scaff);
+        // Climb onto `(ox+1, oy+2, oz-1)` -> place left upper pillar + left top corner + left lintel.
         let _ = ctl.goto(bp(ox, oy + 1, oz - 2), 0.45, false, 4);
-        let _ = ctl.goto(bp(ox + 1, oy + 2, oz - 2), 0.45, false, 4);
+        let _ = ctl.goto(bp(ox + 1, oy + 2, oz - 1), 0.45, false, 4);
         let _ = place_verified(ctl, bb, bp(ox, oy + 3, oz), "obsidian");
         let _ = place_verified(ctl, bb, bp(ox, oy + 4, oz), &scaff);
         let _ = place_verified(ctl, bb, bp(ox + 1, oy + 4, oz), "obsidian");
-        // Walk across to right elevated platform `(ox+2, oy+2, oz-2)` -> finish right top pillar + top lintel.
-        let _ = ctl.goto(bp(ox + 2, oy + 2, oz - 2), 0.45, false, 4);
+        // Walk across to `(ox+2, oy+2, oz-1)` -> place right upper pillar + right top corner + right lintel.
+        let _ = ctl.goto(bp(ox + 2, oy + 2, oz - 1), 0.45, false, 4);
         let _ = place_verified(ctl, bb, bp(ox + 3, oy + 3, oz), "obsidian");
         let _ = place_verified(ctl, bb, bp(ox + 3, oy + 4, oz), &scaff);
         let _ = place_verified(ctl, bb, bp(ox + 2, oy + 4, oz), "obsidian");
+        // Step back to ground and clear the 2-block platform at `(ox+1, oy..=oy+1, oz-1)` to enter.
+        let _ = ctl.goto(bp(ox + 1, oy, oz - 2), 0.45, false, 4);
+        let _ = break_batch_continuous(
+            ctl,
+            bb,
+            &[bp(ox + 1, oy + 1, oz - 1), bp(ox + 1, oy, oz - 1)],
+            false,
+            3000,
+        );
         if frame
             .iter()
             .all(|&p| ctl.block(p).ok().as_deref() == Some("obsidian"))
