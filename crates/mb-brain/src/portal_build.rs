@@ -1,6 +1,6 @@
 //! Horizon-Native 10-obsidian 4x5 Nether Portal builder (X+Z axis scan, 3-step stair, `interact up`).
 
-use crate::action::{break_block_cached, navigate_step_blocking};
+use crate::action::{break_batch_continuous, break_block_cached, navigate_step_blocking};
 use crate::blackboard::Blackboard;
 use crate::inventory::select_or_swap;
 use mb_protocol::client::HorizonClient;
@@ -323,23 +323,63 @@ pub fn build_and_enter_portal_to(
         .unwrap_or_else(|| "cobblestone".to_string());
     let bp = BlockPos::new;
     let st = bb.snap.state.block_pos;
+    // Sync the full portal room box so cache matches live world (especially after obsidian mining).
+    let _ = bb.world.sync_box(ctl, st, 6, 6);
     let (ox, oy, oz) = (st.x - 1, st.y, st.z + 2);
-    for x in ox..=(ox + 3) {
-        for z in (oz - 2)..=oz {
+    // Carve the 4x3x5 portal chamber from nearest row (`oz-2`) outward to `oz`, stepping into each
+    // column so every block from `oy..=oy+4` is directly within reach with zero wall occlusion!
+    let x_order = [ox + 1, ox + 2, ox, ox + 3];
+    for z in (oz - 2)..=oz {
+        for &x in &x_order {
+            let col_base = bp(x, oy, z);
+            // Plug floor hazards/liquids before stepping onto this column.
             let flr = bp(x, oy - 1, z);
             if is_air_like(bb.world.name_at(flr)) || is_liquid(bb.world.name_at(flr)) {
                 let _ = place_verified(ctl, bb, flr, &scaff);
             }
-            for y in oy..=(oy + 4) {
+            // Clear body-height (`oy+1`, `oy`) first so we can walk straight into `(x, oy, z)`.
+            let mut body = Vec::with_capacity(2);
+            for y in [oy + 1, oy] {
                 let p = bp(x, y, z);
                 let b = bb.world.name_at(p);
-                if !is_air_like(b)
-                    && !is_passable(b)
-                    && b != "obsidian"
+                if is_liquid(b) {
+                    let _ = place_verified(ctl, bb, p, &scaff);
+                }
+                let b2 = bb.world.name_at(p);
+                if !is_air_like(b2)
+                    && !is_passable(b2)
+                    && b2 != "obsidian"
                     && bb.world.is_safe_break(p)
                 {
-                    let _ = break_block_cached(ctl, bb, p, 5);
+                    body.push(p);
                 }
+            }
+            if !body.is_empty() {
+                if bb.snap.state.block_pos.dist(col_base) > 3.2 {
+                    let _ = ctl.goto(bp(x, oy, (z - 1).max(oz - 2)), 0.5, false, 4);
+                }
+                let _ = break_batch_continuous(ctl, bb, &body, false, 4500);
+            }
+            // Step into `(x, oy, z)` and clear ceiling (`oy+2..=oy+4`) in one continuous upward sweep.
+            let _ = ctl.goto(col_base, 0.5, false, 4);
+            let mut overhead = Vec::with_capacity(3);
+            for y in (oy + 2)..=(oy + 4) {
+                let p = bp(x, y, z);
+                let b = bb.world.name_at(p);
+                if is_liquid(b) {
+                    let _ = place_verified(ctl, bb, p, &scaff);
+                }
+                let b2 = bb.world.name_at(p);
+                if !is_air_like(b2)
+                    && !is_passable(b2)
+                    && b2 != "obsidian"
+                    && bb.world.is_safe_break(p)
+                {
+                    overhead.push(p);
+                }
+            }
+            if !overhead.is_empty() {
+                let _ = break_batch_continuous(ctl, bb, &overhead, false, 4500);
             }
         }
     }
@@ -356,22 +396,29 @@ pub fn build_and_enter_portal_to(
         bp(ox + 2, oy + 4, oz),
     ];
     for _pass in 0..2 {
+        // Bottom corners + bottom/side pillars (stand right in front at z = oz - 1).
+        let _ = ctl.goto(bp(ox + 1, oy, oz - 1), 0.4, false, 4);
         let _ = place_verified(ctl, bb, bp(ox, oy, oz), &scaff);
+        let _ = ctl.goto(bp(ox + 2, oy, oz - 1), 0.4, false, 4);
         let _ = place_verified(ctl, bb, bp(ox + 3, oy, oz), &scaff);
         for &pos in &frame[..8] {
             let _ = ctl.goto(bp(pos.x.clamp(ox + 1, ox + 2), oy, oz - 1), 0.4, false, 4);
             let _ = place_verified(ctl, bb, pos, "obsidian");
         }
-        for step in 0..3 {
-            for h in 0..=step {
-                let _ = place_verified(ctl, bb, bp(ox + step, oy + h, oz - 2), &scaff);
-            }
-            let _ = ctl.goto(bp(ox + step, oy + step + 1, oz - 2), 0.45, false, 4);
-        }
+        // Build 2-block step at `z = oz - 2` so eye height (`oy + 3.6`) puts top lintel (`oy + 4`)
+        // directly in front at 1.4-2.2m reach!
+        let _ = ctl.goto(bp(ox + 2, oy, oz - 1), 0.4, false, 4);
+        let _ = place_verified(ctl, bb, bp(ox, oy, oz - 2), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 1, oy, oz - 2), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 1, oy + 1, oz - 2), &scaff);
+        let _ = ctl.goto(bp(ox, oy + 1, oz - 2), 0.45, false, 4);
+        let _ = ctl.goto(bp(ox + 1, oy + 2, oz - 2), 0.45, false, 4);
         let _ = place_verified(ctl, bb, bp(ox, oy + 4, oz), &scaff);
-        let _ = place_verified(ctl, bb, bp(ox + 3, oy + 4, oz), &scaff);
-        for &pos in &frame[8..] {
-            let _ = place_verified(ctl, bb, pos, "obsidian");
+        let _ = place_verified(ctl, bb, bp(ox + 1, oy + 4, oz), "obsidian");
+        let _ = place_verified(ctl, bb, bp(ox + 2, oy + 4, oz), "obsidian");
+        if ctl.block(bp(ox + 2, oy + 4, oz)).ok().as_deref() != Some("obsidian") {
+            let _ = place_verified(ctl, bb, bp(ox + 3, oy + 4, oz), &scaff);
+            let _ = place_verified(ctl, bb, bp(ox + 2, oy + 4, oz), "obsidian");
         }
         if frame
             .iter()
