@@ -300,6 +300,29 @@ fn step_blaze_combat(
             } else {
                 let _ = ctl.run_raw(&["wait", "11"]);
             }
+        } else if has_los
+            && bdist > 3.7
+            && bdist <= 6.0
+            && bpos.1 - st.pos.1 > 2.4
+            && st.health >= 13.0
+            && st.on_ground
+            && is_air_like(bb.world.name_at(st.block_pos.offset(0, 2, 0)))
+            && bb.throwaway_block().is_some()
+        {
+            if let Some(blk) = bb.throwaway_block() {
+                bb.last_decision =
+                    format!("blaze:pillar_up(d={bdist:.1},dy={:.1})", bpos.1 - st.pos.1);
+                bb.set_shield(ctl, false);
+                let _ = select_or_swap(ctl, bb, &blk);
+                let _ = ctl.run_raw(&["jump"]);
+                let _ = ctl.run_raw(&["wait", "3"]);
+                if ctl.place(st.block_pos, Some(&blk), false).is_ok() {
+                    bb.world.set_block(st.block_pos, format!("minecraft:{blk}"));
+                }
+                if shielded {
+                    bb.set_shield(ctl, true);
+                }
+            }
         } else if close_blazes >= 3 && has_los {
             bb.last_decision = format!("blaze:3_los_back(d={bdist:.1},n={close_blazes})");
             // 3+ Blazes in LOS: back up + strafe sideways with shield raised so corners never trap us.
