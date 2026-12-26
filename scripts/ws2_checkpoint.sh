@@ -41,9 +41,12 @@ case "$cmd" in
   restore)
     [ -n "$name" ] || { echo "Usage: $0 restore <name>" >&2; exit 1; }
     [ -d "$CKPT_DIR/$name" ] || { echo "Checkpoint not found: $CKPT_DIR/$name" >&2; exit 1; }
-    # Pause bot runner briefly, exit world to title, swap save folder cleanly, reopen world.
-    pkill -STOP -f "minebrain_ws2_runner" 2>/dev/null || true
+    # Pause the WS2 runner loop so it cannot click respawn or restart minebrain mid-restore.
+    pkill -STOP -f "ws2_job.sh" 2>/dev/null || true
     pkill -x minebrain 2>/dev/null || true
+    # Handle both the Death Screen ("title-screen") and live gameplay ("pause" -> "save-and-quit-to-title").
+    sock_send "click title-screen" || true
+    sleep 0.5
     sock_send "pause" || true
     sock_send "click save-and-quit-to-title" || true
     sleep 2.5
@@ -51,7 +54,7 @@ case "$cmd" in
     cp -a "$CKPT_DIR/$name" "$SAVES_DIR/$WORLD"
     sock_send "open $WORLD"
     sleep 3.5
-    pkill -CONT -f "minebrain_ws2_runner" 2>/dev/null || true
+    pkill -CONT -f "ws2_job.sh" 2>/dev/null || true
     echo "Restored checkpoint: $name -> $WORLD"
     ;;
   *)
