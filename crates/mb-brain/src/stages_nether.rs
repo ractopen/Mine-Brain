@@ -495,12 +495,12 @@ pub fn step_nether_stage(
         .slots
         .iter()
         .any(|s| s.count > 0 && s.item == "diamond_pickaxe" && s.damage >= 1150);
-    // Craft a backup diamond_pickaxe if current one is nearly spent (< 110 uses) and we have 3+ diamonds.
+    // Craft a backup diamond_pickaxe if current one is below ~210 uses and we have 3+ diamonds.
     let dia_critical = bb
         .snap
         .slots
         .iter()
-        .all(|s| s.item != "diamond_pickaxe" || s.damage >= 1450);
+        .all(|s| s.item != "diamond_pickaxe" || s.damage >= 1350);
     if dia_critical
         && bb.count("diamond") >= 3
         && bb.wood_plank_equivalents() >= 2
