@@ -310,6 +310,9 @@ fn step_blaze_combat(
                 bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["key", "s", "down"]);
                 let _ = ctl.run_raw(&["key", strafe, "down"]);
+                if (bb.tick & 7) == 0 && st.on_ground {
+                    let _ = ctl.run_raw(&["jump"]);
+                }
                 let _ = ctl.run_raw(&["wait", "6"]);
                 let _ = ctl.run_raw(&["key", strafe, "up"]);
                 let _ = ctl.run_raw(&["key", "s", "up"]);
@@ -317,6 +320,9 @@ fn step_blaze_combat(
             } else {
                 let _ = ctl.run_raw(&["key", "s", "down"]);
                 let _ = ctl.run_raw(&["key", strafe, "down"]);
+                if (bb.tick & 7) == 0 && st.on_ground {
+                    let _ = ctl.run_raw(&["jump"]);
+                }
                 let _ = ctl.run_raw(&["wait", "6"]);
                 let _ = ctl.run_raw(&["key", strafe, "up"]);
                 let _ = ctl.run_raw(&["key", "s", "up"]);
@@ -487,12 +493,18 @@ fn step_blaze_combat(
                 bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["key", "s", "down"]);
                 let _ = ctl.run_raw(&["key", strafe, "down"]);
+                if (bb.tick & 7) == 0 && st.on_ground {
+                    let _ = ctl.run_raw(&["jump"]);
+                }
                 let _ = ctl.run_raw(&["wait", "5"]);
                 let _ = ctl.run_raw(&["key", strafe, "up"]);
                 let _ = ctl.run_raw(&["key", "s", "up"]);
             } else {
                 let _ = ctl.run_raw(&["key", "s", "down"]);
                 let _ = ctl.run_raw(&["key", strafe, "down"]);
+                if (bb.tick & 7) == 0 && st.on_ground {
+                    let _ = ctl.run_raw(&["jump"]);
+                }
                 let _ = ctl.run_raw(&["wait", "5"]);
                 let _ = ctl.run_raw(&["key", strafe, "up"]);
                 let _ = ctl.run_raw(&["key", "s", "up"]);

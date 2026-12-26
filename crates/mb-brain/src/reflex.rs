@@ -612,6 +612,13 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         // when healthy and not actively taking volley hits so we don't passively shield-loop forever!
         let handoff_hp = if armor_pieces >= 3 { 11.0 } else { 14.0 };
         if hunting_blazes && st.health >= handoff_hp {
+            if st.health < 16.0 && st.food < 18 && (ranged_near <= 1 || mdist > 6.5) {
+                if let Some(food) = bb.best_food() {
+                    bb.set_shield(ctl, false);
+                    close_gui(ctl, bb);
+                    return Ok(ReflexOutcome::RequestEat(food));
+                }
+            }
             return Ok(ReflexOutcome::Clear);
         }
         let can_rush_ranged = (!nether_or_end || mdist <= 5.5)
