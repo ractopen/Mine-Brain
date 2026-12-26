@@ -102,6 +102,16 @@ pub fn recipe_grid(name: &str) -> Option<RecipeGrid> {
             true,
             vec![(101, &["diamond"]), (104, &["diamond"]), (107, &["stick"])],
         ),
+        "diamond_helmet" => (
+            true,
+            vec![
+                (100, &["diamond"]),
+                (101, &["diamond"]),
+                (102, &["diamond"]),
+                (103, &["diamond"]),
+                (105, &["diamond"]),
+            ],
+        ),
         "diamond_chestplate" => (
             true,
             vec![
@@ -112,6 +122,18 @@ pub fn recipe_grid(name: &str) -> Option<RecipeGrid> {
                 (105, &["diamond"]),
                 (106, &["diamond"]),
                 (107, &["diamond"]),
+                (108, &["diamond"]),
+            ],
+        ),
+        "diamond_leggings" => (
+            true,
+            vec![
+                (100, &["diamond"]),
+                (101, &["diamond"]),
+                (102, &["diamond"]),
+                (103, &["diamond"]),
+                (105, &["diamond"]),
+                (106, &["diamond"]),
                 (108, &["diamond"]),
             ],
         ),

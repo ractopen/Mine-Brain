@@ -381,6 +381,29 @@ pub fn step_nether_stage(
     {
         let _ = craft_recipe(ctl, bb, "stone_pickaxe");
     }
+    // Craft & equip diamond armor (chestplate/leggings/helmet, keeping golden_boots for Piglins)
+    // whenever safe and carrying spare diamonds.
+    if bb.count("diamond") >= 5
+        && bb
+            .nearest_entity(
+                &["blaze", "wither_skeleton", "skeleton", "ghast", "zombie"],
+                8.0,
+            )
+            .is_none()
+    {
+        for (piece, cost) in [
+            ("diamond_chestplate", 8),
+            ("diamond_leggings", 7),
+            ("diamond_helmet", 5),
+        ] {
+            if !bb.has_item_or_equipped(piece)
+                && bb.count("diamond") >= cost
+                && craft_recipe(ctl, bb, piece).is_ok()
+            {
+                let _ = organize_and_pin(ctl, bb);
+            }
+        }
+    }
     match stage {
         Stage::NetherFortress => {
             // Never tunnel deeper into the Fortress below 17 HP if regeneration is possible.
