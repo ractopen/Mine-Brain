@@ -195,9 +195,24 @@ pub fn navigate_step_blocking(
                         let _ = bb.world.sync_box(ctl, cur, 6, 4);
                         break;
                     }
-                    let _ = ctl.goto(step.pos, 0.35, false, 3);
-                    prev = step.pos;
-                    i += 1;
+                    // Batch consecutive flat horizontal Mine steps within 3.5m reach before walking!
+                    let mut final_dst = step.pos;
+                    let mut adv = 1usize;
+                    if step.pos.y == prev.y && i + 1 < max_steps {
+                        let next = path.steps[i + 1];
+                        if next.kind == MoveKind::Mine
+                            && next.pos.y == step.pos.y
+                            && cur.dist(next.pos) <= 3.5
+                            && break_block_cached(ctl, bb, next.pos.offset(0, 1, 0), 5)
+                            && break_block_cached(ctl, bb, next.pos, 5)
+                        {
+                            final_dst = next.pos;
+                            adv = 2;
+                        }
+                    }
+                    let _ = ctl.goto(final_dst, 0.35, true, 3);
+                    prev = final_dst;
+                    i += adv;
                 }
                 MoveKind::Pillar => {
                     if let Some(blk) = bb.throwaway_block() {
@@ -264,7 +279,8 @@ pub fn navigate_step_blocking(
     Ok(false)
 }
 
-/// Fast 2x1 upward staircase to open sky (`y >= min_y` & `sky_light >= 8`), bridging cavern air.
+/// Ultra-fast human-style 1x1 flick pillar-up (`break ceil -> jump -> place underfoot`)
+/// with automatic diagonal 2x1 staircase sidestep whenever gravel/sand/liquid is overhead.
 pub fn surface_to_sky(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -284,9 +300,45 @@ pub fn surface_to_sky(
         if cur.y >= min_y && ctl.sky_light(cur.offset(0, 1, 0)).unwrap_or(0) >= 8 {
             return Ok(true);
         }
-        if step_n % 2 == 0 {
-            let _ = bb.world.sync_box(ctl, cur, 3, 4);
+        if step_n % 3 == 0 {
+            let _ = bb.world.sync_box(ctl, cur, 3, 5);
         }
+        // Fast path: 1x1 flick pillar-up (1 block break + jump-place = ~3-4x faster than 3-block stairs!).
+        let ceil = cur.offset(0, 2, 0);
+        let above3 = cur.offset(0, 3, 0);
+        let a3_name = bb.world.name_at(above3);
+        let safe_pillar = bb.world.is_safe_break(ceil)
+            && !is_liquid(a3_name)
+            && !is_hazard(a3_name)
+            && !matches!(a3_name, "gravel" | "sand" | "red_sand");
+        if safe_pillar {
+            if let Some(blk) = bb.throwaway_block() {
+                let (px, _, pz) = bb.snap.state.pos;
+                if (px - (cur.x as f64 + 0.5)).abs() > 0.22
+                    || (pz - (cur.z as f64 + 0.5)).abs() > 0.22
+                {
+                    let _ = ctl.goto(cur, 0.2, false, 2);
+                }
+                if break_block_cached(ctl, bb, ceil, 5)
+                    && select_or_swap(ctl, bb, &blk).unwrap_or(false)
+                {
+                    let _ = ctl.look(bb.snap.state.yaw, 90.0);
+                    let _ = ctl.run_raw(&["key", "space", "down"]);
+                    let _ = ctl.run_raw(&["wait", "4"]);
+                    let placed = ctl
+                        .place(cur, Some(&blk), false)
+                        .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
+                    let _ = ctl.run_raw(&["key", "space", "up"]);
+                    if placed {
+                        bb.world.set_block(cur, format!("minecraft:{blk}"));
+                        step_n += 1;
+                        stuck = 0;
+                        continue;
+                    }
+                }
+            }
+        }
+        // Fallback: 2x1 staircase sidestep past overhead liquid/gravel/sand or when out of blocks.
         let (dx, dz) = DIRS[dir_i % 4];
         let cols = [
             cur.offset(0, 2, 0),
