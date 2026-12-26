@@ -248,7 +248,7 @@ pub trait HorizonClient: Send + Sync {
         Ok(())
     }
 
-    /// Native socket hunt: locate nearest reachable `mob`, verify reach + damage/kill (never lies `Ok`!).
+    /// Native socket hunt: locate nearest reachable `mob` with verified line-of-sight & damage.
     fn hunt(&self, mob: &str, radius: i32) -> CtlResult<Value> {
         let my_y = self.state().map(|s| s.pos.1).unwrap_or(0.0);
         let mut cands: Vec<_> = self
@@ -257,69 +257,108 @@ pub trait HorizonClient: Send + Sync {
             .filter(|e| e.mob_type == mob)
             .collect();
         cands.sort_by(|a, b| {
-            let a_far_y = (a.pos.1 - my_y).abs() > 4.0;
-            let b_far_y = (b.pos.1 - my_y).abs() > 4.0;
+            let a_far_y = (a.pos.1 - my_y).abs() > 1.8;
+            let b_far_y = (b.pos.1 - my_y).abs() > 1.8;
             a_far_y
                 .cmp(&b_far_y)
                 .then_with(|| a.distance.total_cmp(&b.distance))
         });
-        let Some(target) = cands.into_iter().next() else {
+        if cands.is_empty() {
             return Err(crate::types::CtlError(format!(
                 "no '{mob}' within {radius}m"
             )));
-        };
-        let hp0 = target.health;
-        let tp = BlockPos::from_f64(target.pos.0, target.pos.1, target.pos.2);
-        let goto_ok = self.goto(tp, 2.6, true, 6).is_ok();
+        }
         let scan_r = radius.max(24);
-        let mut dealt = false;
-        let mut swung = false;
-        for _ in 0..5 {
-            let cur = self
-                .entities(scan_r)
-                .ok()
-                .and_then(|list| list.into_iter().find(|e| e.id == target.id));
-            let Some(m) = cur else {
-                if swung {
+        for target in cands.into_iter().take(3) {
+            let hp0 = target.health;
+            let mut last_hp = hp0;
+            let tp = BlockPos::from_f64(target.pos.0, target.pos.1, target.pos.2);
+            let goto_ok = self.goto(tp, 2.2, true, 6).is_ok();
+            let mut dealt = false;
+            let mut swung = false;
+            let mut blocked = 0u8;
+            for _ in 0..5 {
+                let cur = self
+                    .entities(scan_r)
+                    .ok()
+                    .and_then(|list| list.into_iter().find(|e| e.id == target.id));
+                let Some(m) = cur else {
+                    if swung {
+                        dealt = true;
+                    }
+                    break;
+                };
+                if m.health + 0.1 < last_hp {
                     dealt = true;
+                    last_hp = m.health;
+                    blocked = 0;
                 }
-                break;
-            };
-            if m.health + 0.1 < hp0 {
-                dealt = true;
+                let cur_y = self.state().map(|s| s.pos.1).unwrap_or(my_y);
+                if m.distance > 3.2 || (m.pos.1 - cur_y).abs() > 1.8 {
+                    if !goto_ok && !swung {
+                        break;
+                    }
+                    let mp = BlockPos::from_f64(m.pos.0, m.pos.1, m.pos.2);
+                    if self.goto(mp, 1.8, true, 3).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                let _ = self.look_at(m.pos.0, m.pos.1 + 0.75, m.pos.2);
+                // Verify line-of-sight: never swing blindly into a solid wall/pillar blocking the mob!
+                let occluded = self.run_raw(&["state"]).ok().is_some_and(|v| {
+                    let la = v.get("looking_at");
+                    let is_blk =
+                        la.and_then(|x| x.get("kind")).and_then(Value::as_str) == Some("block");
+                    let bdist = la
+                        .and_then(|x| x.get("block"))
+                        .and_then(|b| b.get("distance"))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(99.0);
+                    is_blk && bdist + 0.25 < m.distance
+                });
+                if occluded {
+                    blocked += 1;
+                    if blocked >= 2 {
+                        break;
+                    }
+                    let mp = BlockPos::from_f64(m.pos.0, m.pos.1, m.pos.2);
+                    let _ = self.goto(mp, 1.3, true, 3);
+                    continue;
+                }
+                if self.attack(&target.id).is_ok() {
+                    swung = true;
+                    let _ = self.run_raw(&["wait", "9"]);
+                    let after = self
+                        .entities(scan_r)
+                        .ok()
+                        .and_then(|list| list.into_iter().find(|e| e.id == target.id));
+                    match after {
+                        None => {
+                            dealt = true;
+                            break;
+                        }
+                        Some(am) if am.health + 0.1 < last_hp => {
+                            dealt = true;
+                            last_hp = am.health;
+                            blocked = 0;
+                        }
+                        _ => {
+                            blocked += 1;
+                            if blocked >= 2 {
+                                break;
+                            }
+                        }
+                    }
+                }
             }
-            if m.distance > 3.2 {
-                if !goto_ok && !swung {
-                    break;
-                }
-                let mp = BlockPos::from_f64(m.pos.0, m.pos.1, m.pos.2);
-                if self.goto(mp, 2.2, true, 3).is_err() {
-                    break;
-                }
-            }
-            let _ = self.look_at(m.pos.0, m.pos.1 + 0.8, m.pos.2);
-            if self.attack(&target.id).is_ok() {
-                swung = true;
-                let _ = self.run_raw(&["wait", "9"]);
+            if dealt {
+                return Ok(serde_json::json!({ "ok": true, "mob": mob }));
             }
         }
-        if !dealt {
-            let still_alive = self
-                .entities(scan_r)
-                .ok()
-                .and_then(|list| list.into_iter().find(|e| e.id == target.id));
-            if still_alive.as_ref().is_none_or(|m| m.health + 0.1 >= hp0) && !swung {
-                return Err(crate::types::CtlError(format!(
-                    "'{mob}' unreachable or took no damage"
-                )));
-            }
-            if let Some(m) = still_alive {
-                if m.health + 0.1 >= hp0 {
-                    return Err(crate::types::CtlError(format!("'{mob}' took no damage")));
-                }
-            }
-        }
-        Ok(serde_json::json!({ "ok": true, "mob": mob }))
+        Err(crate::types::CtlError(format!(
+            "'{mob}' unreachable, occluded, or took no damage"
+        )))
     }
 
     /// Native socket drop collector: walks over nearby item entities within `radius`.

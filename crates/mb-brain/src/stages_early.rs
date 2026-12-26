@@ -232,14 +232,21 @@ pub fn step_early_stage(
                             if summoned >= 3 {
                                 break;
                             }
-                            if let Some(sp) = (0..=4).map(|dy| cur.offset(sx, dy, sz)).find(|&p| {
-                                let b = bb.world.name_at(p);
-                                let flr = bb.world.name_at(p.offset(0, -1, 0));
-                                (is_air_like(b) || is_passable(b))
-                                    && is_air_like(bb.world.name_at(p.offset(0, 1, 0)))
-                                    && !is_air_like(flr)
-                                    && !is_passable(flr)
-                            }) {
+                            if let Some(sp) = [0, -1, 1]
+                                .into_iter()
+                                .map(|dy| cur.offset(sx, dy, sz))
+                                .find(|&p| {
+                                    let b = bb.world.name_at(p);
+                                    let flr = bb.world.name_at(p.offset(0, -1, 0));
+                                    (is_air_like(b) || is_passable(b))
+                                        && is_air_like(bb.world.name_at(p.offset(0, 1, 0)))
+                                        && !is_air_like(flr)
+                                        && !is_passable(flr)
+                                        && !flr.contains("water")
+                                        && !flr.contains("lava")
+                                        && !flr.ends_with("_leaves")
+                                })
+                            {
                                 let _ = ctl.command(&format!(
                                     "summon minecraft:sheep {} {} {}",
                                     sp.x, sp.y, sp.z
