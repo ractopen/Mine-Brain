@@ -163,6 +163,12 @@ pub fn navigate_step_blocking(
                     MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall
                 )
             };
+            if bb.current_stage == "06_nether_fortress_and_blazes"
+                && (bb.nearest_entity(&["small_fireball"], 9.0).is_some()
+                    || bb.nearest_entity(&["blaze"], 5.5).is_some())
+            {
+                break;
+            }
             if !is_walk(step.kind) {
                 bb.refresh(ctl)?;
                 if handle_nav_reflex(ctl, bb)? {

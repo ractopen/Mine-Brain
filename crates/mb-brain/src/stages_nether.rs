@@ -440,7 +440,7 @@ fn step_blaze_combat(
             // Distant Blaze: route to 6-block standoff; <=2 nearby Blazes behind walls: close to 2m.
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
             let near = if bdist > 9.0 { 6 } else { 2 };
-            let _ = navigate_step_blocking(ctl, bb, bblock, near, 8);
+            let _ = navigate_step_blocking(ctl, bb, bblock, near, 2);
         } else {
             // 3+ Blazes right outside cover (<= 9m): back up into cover with shield raised!
             bb.last_decision =
