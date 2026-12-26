@@ -304,21 +304,22 @@ fn step_blaze_combat(
             bb.last_decision = format!("blaze:3_los_back(d={bdist:.1},n={close_blazes})");
             // 3+ Blazes in LOS: back up + strafe sideways with shield raised so corners never trap us.
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
-            let side = if ((bb.tick / 8) & 1) == 0 {
-                "left"
-            } else {
-                "right"
-            };
+            let strafe = if ((bb.tick / 80) & 1) == 0 { "a" } else { "d" };
             if shielded {
                 let _ = ctl.run_raw(&["key", "shift", "down"]);
                 bb.set_shield(ctl, true);
-                let _ = ctl.run_raw(&["move", "back", "0.55"]);
-                let _ = ctl.run_raw(&["move", side, "0.45"]);
+                let _ = ctl.run_raw(&["key", "s", "down"]);
+                let _ = ctl.run_raw(&["key", strafe, "down"]);
                 let _ = ctl.run_raw(&["wait", "6"]);
+                let _ = ctl.run_raw(&["key", strafe, "up"]);
+                let _ = ctl.run_raw(&["key", "s", "up"]);
                 let _ = ctl.run_raw(&["key", "shift", "up"]);
             } else {
-                let _ = ctl.run_raw(&["move", "back", "0.65"]);
-                let _ = ctl.run_raw(&["move", side, "0.45"]);
+                let _ = ctl.run_raw(&["key", "s", "down"]);
+                let _ = ctl.run_raw(&["key", strafe, "down"]);
+                let _ = ctl.run_raw(&["wait", "6"]);
+                let _ = ctl.run_raw(&["key", strafe, "up"]);
+                let _ = ctl.run_raw(&["key", "s", "up"]);
             }
         } else if close_blazes == 2 && has_los && st.health >= 14.5 {
             bb.last_decision = format!("blaze:2_los_push(d={bdist:.1})");
@@ -463,19 +464,20 @@ fn step_blaze_combat(
             bb.last_decision =
                 format!("blaze:3_cover_back(d={bdist:.1},n={close_blazes},los={has_los})");
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
-            let side = if ((bb.tick / 8) & 1) == 0 {
-                "left"
-            } else {
-                "right"
-            };
+            let strafe = if ((bb.tick / 80) & 1) == 0 { "a" } else { "d" };
             if shielded {
                 bb.set_shield(ctl, true);
-                let _ = ctl.run_raw(&["move", "back", "0.5"]);
-                let _ = ctl.run_raw(&["move", side, "0.4"]);
-                let _ = ctl.run_raw(&["wait", "2"]);
+                let _ = ctl.run_raw(&["key", "s", "down"]);
+                let _ = ctl.run_raw(&["key", strafe, "down"]);
+                let _ = ctl.run_raw(&["wait", "5"]);
+                let _ = ctl.run_raw(&["key", strafe, "up"]);
+                let _ = ctl.run_raw(&["key", "s", "up"]);
             } else {
-                let _ = ctl.run_raw(&["move", "back", "0.6"]);
-                let _ = ctl.run_raw(&["move", side, "0.4"]);
+                let _ = ctl.run_raw(&["key", "s", "down"]);
+                let _ = ctl.run_raw(&["key", strafe, "down"]);
+                let _ = ctl.run_raw(&["wait", "5"]);
+                let _ = ctl.run_raw(&["key", strafe, "up"]);
+                let _ = ctl.run_raw(&["key", "s", "up"]);
             }
         }
         return Ok(None);
