@@ -829,7 +829,10 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             }
         }
         return Ok(ReflexOutcome::Handled("hostile_flee"));
-    } else if took_damage && st.health < 18.0 {
+    } else if took_damage
+        && st.health < 18.0
+        && !(bb.current_stage == "06_nether_fortress_and_blazes" && bb.has_shield_equipped())
+    {
         bb.set_shield(ctl, false);
         close_gui(ctl, bb);
         let _ = ctl.stop();
