@@ -113,6 +113,33 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let dp = st.block_pos;
         let dim = st.dimension.clone();
         let unrec = is_unrecoverable_death(ctl, bb);
+        if bb.params.auto_restore_checkpoint
+            && !bb.params.checkpoint_world.trim().is_empty()
+            && (unrec.is_some() || !dim.contains("overworld"))
+        {
+            if let Ok(home) = std::env::var("HOME") {
+                let latest_file = std::path::PathBuf::from(&home)
+                    .join(".local/state/horizon-mine/checkpoints/.latest_auto");
+                let script = std::path::PathBuf::from(&home)
+                    .join("Personal/Mine-Brain/scripts/ws2_checkpoint.sh");
+                if let Ok(tag) = std::fs::read_to_string(&latest_file) {
+                    let tag = tag.trim();
+                    if !tag.is_empty() && script.is_file() {
+                        println!(
+                            "[Checkpoint] Unrecoverable death at ({},{},{}) in {dim}; auto-restoring '{tag}'...",
+                            dp.x, dp.y, dp.z
+                        );
+                        let _ = std::process::Command::new(&script)
+                            .arg("restore")
+                            .arg(tag)
+                            .env("HORIZON_WORLD", bb.params.checkpoint_world.trim())
+                            .spawn();
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        return Ok(ReflexOutcome::Handled("checkpoint_restore"));
+                    }
+                }
+            }
+        }
         if bb.had_gear && unrec.is_none() {
             bb.run_state.set_last_death(&wid, dp, &dim);
             bb.save_run_state();

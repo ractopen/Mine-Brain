@@ -7,5 +7,8 @@
   "cooked_food_min": 8,
   "diamond_count": 5,
   "max_fall": 3,
-  "loot_max_dist": 80
+  "loot_max_dist": 80,
+  "auto_checkpoint": true,
+  "auto_restore_checkpoint": true,
+  "checkpoint_world": "DragonTest_WS2"
 }

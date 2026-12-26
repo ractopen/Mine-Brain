@@ -12,8 +12,11 @@ use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
 use serde_json::json;
+use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::path::PathBuf;
+use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone)]
@@ -65,6 +68,96 @@ fn emit_telemetry(bb: &Blackboard, event: &str, detail: &str) {
     }
 }
 
+/// Select a pre-risk checkpoint tag before entering dangerous tasks so unrecoverable deaths
+/// never force a full restart from scratch.
+fn risk_checkpoint_tag(bb: &Blackboard, stage: Stage) -> Option<&'static str> {
+    let st = &bb.snap.state;
+    if st.health < 15.0 {
+        return None;
+    }
+    if bb
+        .nearest_entity(
+            &[
+                "zombie",
+                "skeleton",
+                "creeper",
+                "spider",
+                "blaze",
+                "wither_skeleton",
+                "ghast",
+                "enderman",
+            ],
+            6.0,
+        )
+        .is_some()
+    {
+        return None;
+    }
+    match stage {
+        Stage::DiamondsAndObsidian if bb.count("diamond_pickaxe") >= 1 => {
+            Some("auto_04_obsidian_lava")
+        }
+        Stage::NetherPortal if bb.count("obsidian") >= 10 => Some("auto_05_nether_portal"),
+        Stage::NetherFortress if st.is_nether() && st.block_pos.y <= 86 => {
+            Some("auto_06_fortress_bridge")
+        }
+        Stage::NetherFortress if st.is_nether() => Some("auto_06_nether_entered"),
+        Stage::PearlsAndEyes if bb.count("blaze_rod") >= 7 => Some("auto_07_blazes_done"),
+        Stage::Stronghold if st.is_overworld() && bb.count("ender_eye") >= 12 => {
+            Some("auto_08_stronghold_ready")
+        }
+        Stage::EnderDragon if st.is_end() => Some("auto_09_end_entered"),
+        _ => None,
+    }
+}
+
+fn maybe_save_risk_checkpoint(
+    ctl: &dyn HorizonClient,
+    bb: &Blackboard,
+    stage: Stage,
+    saved: &mut HashSet<&'static str>,
+) {
+    if !bb.params.auto_checkpoint || bb.params.checkpoint_world.trim().is_empty() {
+        return;
+    }
+    let Some(tag) = risk_checkpoint_tag(bb, stage) else {
+        return;
+    };
+    if saved.contains(tag) {
+        return;
+    }
+    let Ok(home) = std::env::var("HOME") else {
+        return;
+    };
+    let src = PathBuf::from(&home)
+        .join(".local/share/horizon/saves")
+        .join(bb.params.checkpoint_world.trim());
+    if !src.is_dir() {
+        return;
+    }
+    let ckpt_dir = PathBuf::from(&home).join(".local/state/horizon-mine/checkpoints");
+    let _ = std::fs::create_dir_all(&ckpt_dir);
+    let dst = ckpt_dir.join(tag);
+    let tmp = ckpt_dir.join(format!(".tmp_{tag}"));
+    let _ = ctl.run_raw(&["save-all"]);
+    let _ = std::fs::remove_dir_all(&tmp);
+    let ok = Command::new("cp")
+        .arg("-a")
+        .arg(&src)
+        .arg(&tmp)
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok {
+        let _ = std::fs::remove_dir_all(&dst);
+        if std::fs::rename(&tmp, &dst).is_ok() {
+            let _ = std::fs::write(ckpt_dir.join(".latest_auto"), format!("{tag}\n"));
+            saved.insert(tag);
+            println!("[Checkpoint] Auto-saved pre-risk checkpoint: {tag}");
+            trace::action(bb, "checkpoint_save", tag);
+        }
+    }
+}
+
 pub struct BrainEngine {
     pub cfg: BrainConfig,
     pub bb: Blackboard,
@@ -73,6 +166,7 @@ pub struct BrainEngine {
     last_stage: Option<Stage>,
     last_sleep_try: Option<Instant>,
     last_crumb: (Instant, BlockPos),
+    saved_checkpoints: HashSet<&'static str>,
 }
 
 impl BrainEngine {
@@ -90,6 +184,7 @@ impl BrainEngine {
             last_stage: None,
             last_sleep_try: None,
             last_crumb: (Instant::now(), BlockPos::default()),
+            saved_checkpoints: HashSet::new(),
         }
     }
 
@@ -218,6 +313,7 @@ impl BrainEngine {
             emit_telemetry(&self.bb, "stage_change", stage.label());
             self.last_stage = Some(stage);
         }
+        maybe_save_risk_checkpoint(ctl, &self.bb, stage, &mut self.saved_checkpoints);
 
         let next_act = match stage {
             Stage::RecoverLoot => {

@@ -17,6 +17,12 @@ pub struct Params {
     pub diamond_count: i32,
     pub max_fall: i32,
     pub loot_max_dist: i32,
+    /// Save a world checkpoint automatically before dangerous tasks (obsidian lava, Nether, Fortress, End).
+    pub auto_checkpoint: bool,
+    /// Automatically restore the latest pre-risk checkpoint on unrecoverable death instead of restarting from scratch.
+    pub auto_restore_checkpoint: bool,
+    /// Horizon world folder name under `~/.local/share/horizon/saves/` used for checkpoints (e.g. `"DragonTest_WS2"`).
+    pub checkpoint_world: String,
 }
 
 impl Default for Params {
@@ -31,6 +37,9 @@ impl Default for Params {
             diamond_count: 5,
             max_fall: 3,
             loot_max_dist: 80,
+            auto_checkpoint: false,
+            auto_restore_checkpoint: false,
+            checkpoint_world: String::new(),
         }
     }
 }
@@ -91,10 +100,15 @@ mod tests {
 
     #[test]
     fn params_parse_partial_json_with_defaults() {
-        let p: Params = serde_json::from_str(r#"{"diamond_count": 5, "min_hp": 10.0}"#)
-            .expect("partial params parse");
+        let p: Params = serde_json::from_str(
+            r#"{"diamond_count": 5, "min_hp": 10.0, "auto_checkpoint": true, "checkpoint_world": "TestWorld"}"#,
+        )
+        .expect("partial params parse");
         assert_eq!(p.diamond_count, 5);
         assert_eq!(p.min_hp, 10.0);
         assert_eq!(p.food_target, 12);
+        assert!(p.auto_checkpoint);
+        assert!(!p.auto_restore_checkpoint);
+        assert_eq!(p.checkpoint_world, "TestWorld");
     }
 }
