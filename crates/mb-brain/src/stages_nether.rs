@@ -286,16 +286,31 @@ fn step_blaze_combat(
                 || e.mob_type == "coal"
                 || e.mob_type == "bone")
     };
-    let has_drop = bb.snap.entities.iter().any(is_valid_drop);
-    let close_drop = bb
+    let best_drop = bb
         .snap
         .entities
         .iter()
-        .any(|e| e.distance <= 3.0 && is_valid_drop(e));
-    if has_drop && (close_drop || nearest_blaze.as_ref().is_none_or(|b| b.2 > 4.5)) {
-        bb.set_shield(ctl, false);
-        let _ = ctl.collect(if close_drop { 4 } else { 10 });
-        return Ok(None);
+        .filter(|e| is_valid_drop(e))
+        .min_by(|a, b| a.distance.total_cmp(&b.distance))
+        .map(|e| (e.pos, e.distance));
+    if let Some((dpos, ddist)) = best_drop {
+        let eye = (st.pos.0, st.pos.1 + 1.62, st.pos.2);
+        let drop_los = bb
+            .world
+            .has_line_of_sight(eye, (dpos.0, dpos.1 + 0.3, dpos.2));
+        let safe_far = nearest_blaze.as_ref().is_none_or(|b| b.2 > 4.5);
+        if drop_los && (ddist <= 3.0 || safe_far) {
+            bb.last_decision = format!("blaze:collect(d={ddist:.1})");
+            bb.set_shield(ctl, false);
+            let _ = ctl.collect(if ddist <= 3.0 { 4 } else { 8 });
+            return Ok(None);
+        } else if !drop_los && safe_far {
+            bb.last_decision = format!("blaze:nav_drop(d={ddist:.1})");
+            bb.set_shield(ctl, false);
+            let dblock = BlockPos::from_f64(dpos.0, dpos.1, dpos.2);
+            let _ = navigate_step_blocking(ctl, bb, dblock, 1, 3);
+            return Ok(None);
+        }
     }
 
     // 3. Engage nearest Blaze tactically (never mining straight into a multi-Blaze stack!).
