@@ -100,6 +100,11 @@ pub fn navigate_step_blocking(
         let Ok(path) = find_path(&bb.world, cur, sub, &cfg) else {
             stalls += 1;
             trace::nav_event(bb, "nav_stall", "astar_no_path", goal, best_dist2);
+            if bb.world.name_at(cur).contains("water")
+                || bb.world.name_at(cur.offset(0, -1, 0)).contains("water")
+            {
+                let _ = ctl.goto(sub, 2.0, true, 6);
+            }
             let _ = bb.world.sync_box(ctl, cur, 14, 10);
             if stalls >= 3 {
                 return Ok(false);
@@ -189,19 +194,31 @@ pub fn navigate_step_blocking(
                             );
                         }
                     }
+                    // Hold `w` while breaking safe flat horizontal tunnels so we walk straight through as blocks pop!
+                    let flr = step.pos.offset(0, -1, 0);
+                    let hold_w = step.pos.y == prev.y
+                        && bb.world.height_at(flr) >= 0.5
+                        && !bb.world.is_hazard_at(flr)
+                        && !bb.world.is_hazard_at(step.pos);
+                    if hold_w {
+                        let _ = ctl.look_at(
+                            step.pos.x as f64 + 0.5,
+                            step.pos.y as f64 + 1.0,
+                            step.pos.z as f64 + 0.5,
+                        );
+                        let _ = ctl.run_raw(&["key", "w", "down"]);
+                    }
                     ok &= break_block_cached(ctl, bb, step.pos.offset(0, 1, 0), 5);
                     ok &= break_block_cached(ctl, bb, step.pos, 5);
-                    if !ok {
-                        let _ = bb.world.sync_box(ctl, cur, 6, 4);
-                        break;
-                    }
-                    // Batch consecutive flat horizontal Mine steps within 3.5m reach before walking!
                     let mut final_dst = step.pos;
                     let mut adv = 1usize;
-                    if step.pos.y == prev.y && i + 1 < max_steps {
+                    if ok && hold_w && i + 1 < max_steps {
                         let next = path.steps[i + 1];
+                        let nflr = next.pos.offset(0, -1, 0);
                         if next.kind == MoveKind::Mine
                             && next.pos.y == step.pos.y
+                            && bb.world.height_at(nflr) >= 0.5
+                            && !bb.world.is_hazard_at(nflr)
                             && cur.dist(next.pos) <= 3.5
                             && break_block_cached(ctl, bb, next.pos.offset(0, 1, 0), 5)
                             && break_block_cached(ctl, bb, next.pos, 5)
@@ -209,6 +226,13 @@ pub fn navigate_step_blocking(
                             final_dst = next.pos;
                             adv = 2;
                         }
+                    }
+                    if hold_w {
+                        let _ = ctl.run_raw(&["key", "w", "up"]);
+                    }
+                    if !ok {
+                        let _ = bb.world.sync_box(ctl, cur, 6, 4);
+                        break;
                     }
                     let _ = ctl.goto(final_dst, 0.35, true, 3);
                     prev = final_dst;
