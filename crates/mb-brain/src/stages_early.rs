@@ -106,11 +106,11 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
     if !has_iron_plus || !has_util {
         return Stage::FastIronKit;
     }
+    if bb.cooked_food_count() < 6 && (st.block_pos.y >= 45 || bb.count("obsidian") >= 10) {
+        return Stage::FoodAndCoal;
+    }
     if !has_dia_plus || !bb.has_item_or_equipped("golden_boots") || bb.count("obsidian") < 10 {
         return Stage::DiamondsAndObsidian;
-    }
-    if bb.cooked_food_count() < 6 {
-        return Stage::FoodAndCoal;
     }
     Stage::NetherPortal
 }
