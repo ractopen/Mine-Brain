@@ -302,17 +302,23 @@ fn step_blaze_combat(
             }
         } else if close_blazes >= 3 && has_los {
             bb.last_decision = format!("blaze:3_los_back(d={bdist:.1},n={close_blazes})");
-            // 3+ Blazes in LOS: back up behind cover with shield raised continuously; never
-            // drop shield to sprint-charge into 3+ Blazes when backed against a wall.
+            // 3+ Blazes in LOS: back up + strafe sideways with shield raised so corners never trap us.
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+            let side = if ((bb.tick / 8) & 1) == 0 {
+                "left"
+            } else {
+                "right"
+            };
             if shielded {
                 let _ = ctl.run_raw(&["key", "shift", "down"]);
                 bb.set_shield(ctl, true);
-                let _ = ctl.run_raw(&["move", "back", "0.65"]);
-                let _ = ctl.run_raw(&["wait", "8"]);
+                let _ = ctl.run_raw(&["move", "back", "0.55"]);
+                let _ = ctl.run_raw(&["move", side, "0.45"]);
+                let _ = ctl.run_raw(&["wait", "6"]);
                 let _ = ctl.run_raw(&["key", "shift", "up"]);
             } else {
-                let _ = ctl.run_raw(&["move", "back", "0.75"]);
+                let _ = ctl.run_raw(&["move", "back", "0.65"]);
+                let _ = ctl.run_raw(&["move", side, "0.45"]);
             }
         } else if close_blazes == 2 && has_los && st.health >= 14.5 {
             bb.last_decision = format!("blaze:2_los_push(d={bdist:.1})");

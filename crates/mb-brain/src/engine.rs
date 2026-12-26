@@ -242,7 +242,18 @@ impl BrainEngine {
         } else if self.last_progress.0.elapsed() >= Duration::from_secs(16) {
             let adv = crate::advisor::consult_on_stall(&mut self.bb, &mut self.last_advisor_call);
             match adv {
-                crate::advisor::Advice::Reposition | crate::advisor::Advice::BreakPeek => {
+                crate::advisor::Advice::Reposition => {
+                    self.bb.bad_targets.clear();
+                    self.bb.set_shield(ctl, true);
+                    let side = if ((self.bb.tick / 20) & 1) == 0 {
+                        "left"
+                    } else {
+                        "right"
+                    };
+                    let _ = ctl.run_raw(&["move", side, "0.9"]);
+                    self.last_progress = (Instant::now(), cur_bp);
+                }
+                crate::advisor::Advice::BreakPeek => {
                     self.bb.bad_targets.clear();
                     self.last_progress = (Instant::now(), cur_bp);
                 }
