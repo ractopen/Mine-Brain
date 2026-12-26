@@ -703,11 +703,11 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let close_blaze_finish = bb.current_stage == "06_nether_fortress_and_blazes"
             && mtype == "blaze"
             && bb.best_weapon().is_some()
-            && ((mdist <= 1.8 && st.health >= 1.5)
+            && ((mdist <= 2.2 && st.health >= 1.5)
                 || (crowd <= 1
                     && mdist <= 3.2
                     && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 })
-                || (crowd <= 2 && mdist <= 2.8 && st.health >= 5.5));
+                || (crowd <= 2 && mdist <= 3.0 && st.health >= 4.5));
         let can_fight = mob_has_los
             && mtype != "creeper"
             && (wither_duel
@@ -767,9 +767,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                     };
                     let _ = ctl.run_raw(&["move", "back", back]);
                 }
-                if shielded && matches!(mtype.as_str(), "wither_skeleton" | "blaze") {
+                if shielded && mtype == "wither_skeleton" {
                     bb.set_shield(ctl, true);
                     let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "13" }]);
+                } else if mtype == "blaze" {
+                    if shielded && (crowd >= 2 || st.health < 11.0) {
+                        bb.set_shield(ctl, true);
+                    }
+                    let _ = ctl.run_raw(&["wait", "6"]);
                 } else {
                     let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "13" }]);
                 }

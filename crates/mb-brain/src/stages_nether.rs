@@ -288,18 +288,25 @@ fn step_blaze_combat(
         if let Some(weapon) = bb.best_weapon() {
             let _ = select_or_swap(ctl, bb, &weapon);
         }
-        if bdist <= 3.9 && has_los {
+        if bdist <= 3.1 && has_los {
             bb.last_decision = format!("blaze:melee(d={bdist:.1},n={close_blazes})");
             bb.set_shield(ctl, false);
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
             let _ = ctl.attack(&bid);
-            let _ = ctl.run_raw(&["move", "back", "0.22"]);
-            if shielded {
+            if shielded && (close_blazes >= 2 || st.health < 11.0) {
                 bb.set_shield(ctl, true);
-                let _ = ctl.run_raw(&["wait", "12"]);
-            } else {
-                let _ = ctl.run_raw(&["wait", "11"]);
             }
+            let _ = ctl.run_raw(&["wait", "6"]);
+        } else if bdist > 3.1 && bdist <= 4.5 && has_los && (close_blazes <= 2 || st.health >= 11.0)
+        {
+            bb.last_decision = format!("blaze:rush_melee(d={bdist:.1},n={close_blazes})");
+            let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+            if shielded && bdist > 3.4 {
+                bb.set_shield(ctl, true);
+            } else {
+                bb.set_shield(ctl, false);
+            }
+            let _ = ctl.run_raw(&["move", "forward", "0.35"]);
         } else if has_los
             && bdist > 3.7
             && bdist <= 6.0
@@ -329,7 +336,6 @@ fn step_blaze_combat(
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             let strafe = if ((bb.tick / 80) & 1) == 0 { "a" } else { "d" };
             if shielded {
-                let _ = ctl.run_raw(&["key", "shift", "down"]);
                 bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["key", "s", "down"]);
                 let _ = ctl.run_raw(&["key", strafe, "down"]);
@@ -339,7 +345,6 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["wait", "6"]);
                 let _ = ctl.run_raw(&["key", strafe, "up"]);
                 let _ = ctl.run_raw(&["key", "s", "up"]);
-                let _ = ctl.run_raw(&["key", "shift", "up"]);
             } else {
                 let _ = ctl.run_raw(&["key", "s", "down"]);
                 let _ = ctl.run_raw(&["key", strafe, "down"]);
@@ -464,16 +469,14 @@ fn step_blaze_combat(
                         let _ = navigate_step_blocking(ctl, bb, bblock, 2, 6);
                     }
                 }
-            } else if bdist <= 3.8 && wall.is_none() {
+            } else if bdist <= 3.1 && wall.is_none() {
                 bb.set_shield(ctl, false);
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
                 let _ = ctl.attack(&bid);
-                if shielded {
+                if shielded && (close_blazes >= 2 || st.health < 11.0) {
                     bb.set_shield(ctl, true);
-                    let _ = ctl.run_raw(&["wait", "12"]);
-                } else {
-                    let _ = ctl.run_raw(&["wait", "11"]);
                 }
+                let _ = ctl.run_raw(&["wait", "6"]);
             } else if close_blazes <= 2 {
                 bb.set_shield(ctl, false);
                 let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
@@ -496,17 +499,15 @@ fn step_blaze_combat(
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
             let near = if bdist > 9.0 { 6 } else { 2 };
             let _ = navigate_step_blocking(ctl, bb, bblock, near, 2);
-        } else if bdist <= 2.5 {
+        } else if bdist <= 2.6 {
             bb.last_decision = format!("blaze:point_blank(d={bdist:.1},n={close_blazes})");
             bb.set_shield(ctl, false);
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
             let _ = ctl.attack(&bid);
-            if shielded {
+            if shielded && (close_blazes >= 2 || st.health < 11.0) {
                 bb.set_shield(ctl, true);
-                let _ = ctl.run_raw(&["wait", "10"]);
-            } else {
-                let _ = ctl.run_raw(&["wait", "10"]);
             }
+            let _ = ctl.run_raw(&["wait", "6"]);
         } else {
             // 3+ Blazes right outside cover (<= 9m): back up + strafe with shield raised!
             bb.last_decision =
