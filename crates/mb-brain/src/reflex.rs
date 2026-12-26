@@ -444,10 +444,11 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let can_rush_ranged = (!nether_or_end || mdist <= 5.5)
             && (ranged_near <= 1 || (armor_pieces >= 2 && st.health >= 14.0));
         // On Nether/End cliffs, block incoming arrows/fireballs from distant shooters instead of
-        // blindly sprinting across open drops toward them (retreat instead if HP < 13)!
+        // blindly sprinting across open drops toward them (retreat/barricade instead if HP < 15 on Blazes or < 13)!
+        let min_block_hp = if mtype == "blaze" { 15.0 } else { 13.0 };
         if nether_or_end
             && shielded
-            && st.health >= 13.0
+            && st.health >= min_block_hp
             && RANGED_HOSTILES.contains(&mtype.as_str())
             && mdist > 4.2
             && mdist <= 16.0
@@ -535,10 +536,11 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let _ = ctl.stop();
         let (ax, az) = pick_safe_escape_bearing(bb, mpos);
         let p0 = st.pos;
-        // On hilly surface, use native `goto` first (auto-steps 1-block hills cleanly without burning
-        // hunger); if blocked or underground, sprint-jump away or barricade dead-end tunnels!
+        // On Overworld hilly surface, use native `goto` first (auto-steps 1-block hills cleanly).
+        // In the Nether/End, NEVER use `ctl.goto` to flee — its pathfinder can detour around a
+        // tunnel wall straight through the Blazes! Sprint directly away or drop a 2-high barricade.
         let mut moved = false;
-        if p0.1 >= 55.0 {
+        if st.is_overworld() && p0.1 >= 55.0 {
             let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 2.5, true, 3);
             moved = ctl
                 .state()
@@ -547,7 +549,9 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         }
         if !moved {
             let _ = ctl.look_at(ax, p0.1 + 1.0, az);
-            let flee_secs = if RANGED_HOSTILES.contains(&mtype.as_str()) {
+            let flee_secs = if st.is_nether() {
+                "1.1"
+            } else if RANGED_HOSTILES.contains(&mtype.as_str()) {
                 "2.0"
             } else {
                 "1.5"
@@ -555,11 +559,13 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             let _ = ctl.run_raw(&["move", "forward", flee_secs, "--sprint", "--jump"]);
             moved = ctl
                 .state()
-                .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 2.5)
+                .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 2.2)
                 .unwrap_or(false);
         }
         if !moved {
-            let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 2.0, true, 2);
+            if st.is_overworld() {
+                let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 2.0, true, 2);
+            }
             let still_stuck = ctl
                 .state()
                 .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) < 1.5)

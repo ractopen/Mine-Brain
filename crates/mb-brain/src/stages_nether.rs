@@ -258,13 +258,17 @@ fn step_blaze_combat(
         return Ok(None);
     }
 
-    // 3. Engage nearest Blaze tactically (or approach spawner cautiously when clear).
+    // 3. Engage nearest Blaze tactically (never mining straight into a multi-Blaze stack!).
     if let Some((bid, bpos, bdist)) = nearest_blaze {
-        let close_blazes = blazes.iter().filter(|b| b.2 <= 8.0).count();
+        let close_blazes = blazes.iter().filter(|b| b.2 <= 8.5).count();
+        let eye = (st.pos.0, st.pos.1 + 1.62, st.pos.2);
+        let has_los = bb
+            .world
+            .has_line_of_sight(eye, (bpos.0, bpos.1 + 1.1, bpos.2));
         if let Some(weapon) = bb.best_weapon() {
             let _ = select_or_swap(ctl, bb, &weapon);
         }
-        if bdist <= 3.8 && close_blazes <= 2 {
+        if bdist <= 3.9 && (close_blazes <= 2 || bdist <= 3.2) {
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
             let _ = ctl.attack(&bid);
             let _ = ctl.run_raw(&["move", "back", "0.22"]);
@@ -275,22 +279,23 @@ fn step_blaze_combat(
             } else {
                 let _ = ctl.run_raw(&["wait", "11"]);
             }
-        } else if close_blazes >= 2 {
-            // Multiple Blazes stacked: crouch-shield and back up slowly to peel 1 Blaze forward!
+        } else if close_blazes >= 2 && has_los {
+            // Multiple Blazes have line-of-sight: crouch-shield and back out of LOS to peel ONE!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
                 let _ = ctl.run_raw(&["key", "shift", "down"]);
                 let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                let _ = ctl.run_raw(&["move", "back", "0.45"]);
-                let _ = ctl.run_raw(&["wait", "18"]);
+                let _ = ctl.run_raw(&["move", "back", "0.65"]);
+                let _ = ctl.run_raw(&["wait", "16"]);
                 let _ = ctl.run_raw(&["mouse", "right", "up"]);
                 let _ = ctl.run_raw(&["key", "shift", "up"]);
             } else {
-                let _ = ctl.run_raw(&["move", "back", "0.7"]);
+                let _ = ctl.run_raw(&["move", "back", "0.8"]);
             }
-        } else {
-            // Single Blaze at 3.8..24m: absorb volley with shield, then advance 1 short bounded hop.
-            if shielded && bdist <= 16.0 {
+        } else if has_los && bdist <= 14.0 {
+            // Single Blaze in LOS: absorb volley with shield, then close directly holding weapon
+            // (never calling A* `navigate_step_blocking` which swaps to pickaxe in front of Blazes!).
+            if shielded {
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
                 let _ = ctl.run_raw(&["key", "shift", "down"]);
                 let _ = ctl.run_raw(&["mouse", "right", "down"]);
@@ -298,8 +303,18 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["mouse", "right", "up"]);
                 let _ = ctl.run_raw(&["key", "shift", "up"]);
             }
+            let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+            let _ = ctl.run_raw(&["move", "forward", "0.55", "--sprint"]);
+        } else if !has_los && bdist <= 8.0 {
+            // Safe behind a wall right next to Blazes: wait briefly with sword out so one peeks
+            // into our doorway, or take 1 cautious step around cover without breaking the whole wall.
+            let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+            let _ = ctl.run_raw(&["move", "forward", "0.35"]);
+            let _ = ctl.run_raw(&["wait", "10"]);
+        } else {
+            // Distant Blaze behind walls: route to 6-block standoff distance so we stop in cover!
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
-            let _ = navigate_step_blocking(ctl, bb, bblock, 2, 5);
+            let _ = navigate_step_blocking(ctl, bb, bblock, 6, 8);
         }
         return Ok(None);
     }
