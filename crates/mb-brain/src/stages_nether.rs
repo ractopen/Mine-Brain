@@ -3,7 +3,9 @@
 //! - `06_NetherFortress`: `/locate structure minecraft:fortress` -> lava-safe bridging -> Blaze spawner cover -> 7 Blaze Rods.
 //! - `07_PearlsAndEyes`: Warped Forest 3x3 2-high cobblestone canopy Enderman farm (with Piglin gold bartering fallback) -> native portal return -> 14 Eyes of Ender + Bow & Arrows.
 
-use crate::action::{ActiveAction, handle_nav_reflex, mine_targets_until, navigate_step_blocking};
+use crate::action::{
+    ActiveAction, break_block_cached, handle_nav_reflex, mine_targets_until, navigate_step_blocking,
+};
 use crate::blackboard::{Blackboard, Stage};
 use crate::craft::{craft_recipe, start_smelt};
 use crate::inventory::{organize_and_pin, prune_clutter, select_or_swap};
@@ -308,9 +310,28 @@ fn step_blaze_combat(
         } else if !has_los && bdist <= 8.0 {
             // Safe behind a wall right next to Blazes: wait briefly with sword out so one peeks
             // into our doorway, or take 1 cautious step around cover without breaking the whole wall.
-            let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
-            let _ = ctl.run_raw(&["move", "forward", "0.35"]);
-            let _ = ctl.run_raw(&["wait", "10"]);
+            // Open a one-block firing window: break the first solid block on the line toward the
+            // Blaze (pickaxe), then duel it through the gap with the shield up.
+            let (dx, dy, dz) = (bpos.0 - eye.0, bpos.1 + 1.1 - eye.1, bpos.2 - eye.2);
+            let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.1);
+            let wall = (1..=((len * 2.0) as i32))
+                .map(|i| i as f64 * 0.5)
+                .find_map(|t| {
+                    let p = BlockPos::from_f64(
+                        eye.0 + dx / len * t,
+                        eye.1 + dy / len * t,
+                        eye.2 + dz / len * t,
+                    );
+                    let n = bb.world.name_at(p);
+                    (!is_air_like(n) && !mb_world::blocks::is_passable(n)).then_some(p)
+                });
+            if let Some(w) = wall.filter(|w| w.dist(st.block_pos) <= 4.5) {
+                let _ = break_block_cached(ctl, bb, w, 6);
+            } else {
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+                let _ = ctl.run_raw(&["move", "forward", "0.35"]);
+                let _ = ctl.run_raw(&["wait", "10"]);
+            }
         } else {
             // Distant Blaze behind walls: route to 6-block standoff distance so we stop in cover!
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
