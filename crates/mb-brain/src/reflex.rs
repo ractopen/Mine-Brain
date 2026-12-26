@@ -596,11 +596,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                     }
                 }
                 if shielded {
+                    if let Some(w) = bb.best_weapon() {
+                        let _ = select_or_swap(ctl, bb, &w);
+                    }
                     let _ = ctl.look_at(mpos.0, mpos.1 + 1.1, mpos.2);
                     bb.set_shield(ctl, true);
-                    let _ = ctl.run_raw(&["wait", "20"]);
+                    let _ = ctl.run_raw(&["wait", "10"]);
                 } else {
-                    let _ = ctl.run_raw(&["wait", "20"]);
+                    let _ = ctl.run_raw(&["wait", "10"]);
                 }
                 return Ok(ReflexOutcome::Handled("pillbox_rest"));
             }
