@@ -1,7 +1,11 @@
-//! Fixed-pin hotbar manager (`0` weapon, `1` pickaxe, `2` blocks, `7` water_bucket, `8` food),
+//! Fixed-pin clustered hotbar manager (`0` sword, `1` pickaxe, `2` axe, `3` shovel,
+//! `4` bow/flint_and_steel/pearl, `5` blocks, `6` torch/flex, `7` water_bucket, `8` food),
 //! auto-armor/offhand equip, and sealed 2-deep trash burial pit + lava incinerator.
 
-use crate::blackboard::{Blackboard, PIN_BLOCKS, PIN_FOOD, PIN_PICKAXE, PIN_WATER, PIN_WEAPON};
+use crate::blackboard::{
+    Blackboard, PIN_AXE, PIN_BLOCKS, PIN_FOOD, PIN_PICKAXE, PIN_SHOVEL, PIN_TORCH, PIN_UTILITY,
+    PIN_WATER, PIN_WEAPON,
+};
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlResult};
 use mb_world::blocks::is_air_like;
@@ -24,9 +28,9 @@ fn swap_slots(ctl: &dyn HorizonClient, a: i32, b: i32) -> CtlResult<()> {
     Ok(())
 }
 
-/// Select `item` on the hotbar; if in main inventory (`9..=35`), swap into an unpinned hotbar
-/// slot (`3..=6`) so pinned emergency gear (`weapon`, `pickaxe`, `blocks`, `water`, `food`) is
-/// NEVER clobbered!
+/// Select `item` on the hotbar; if in main inventory (`9..=35`), swap into the flex slot (`6`)
+/// or an empty non-core slot so core clustered tools (`sword`, `pickaxe`, `blocks`, `water`, `food`)
+/// are NEVER clobbered!
 pub fn select_or_swap(ctl: &dyn HorizonClient, bb: &Blackboard, item: &str) -> CtlResult<bool> {
     if bb
         .snap
@@ -44,17 +48,32 @@ pub fn select_or_swap(ctl: &dyn HorizonClient, bb: &Blackboard, item: &str) -> C
     else {
         return Ok(false);
     };
-    let target_hb = [6, 5, 4, 3]
+    let target_hb = [PIN_TORCH, PIN_UTILITY, PIN_SHOVEL, PIN_AXE]
         .into_iter()
         .find(|&hb| !bb.snap.slots.iter().any(|s| s.slot == hb && s.count > 0))
-        .unwrap_or(6);
+        .unwrap_or(PIN_TORCH);
     swap_slots(ctl, hit.slot, target_hb)?;
     Ok(ctl.select(item).is_ok())
 }
 
-/// Pin emergency gear to fixed hotbar slots and auto-equip best armor + offhand shield.
+fn best_from_order(bb: &Blackboard, order: &[&str]) -> Option<String> {
+    for &cand in order {
+        if bb
+            .snap
+            .slots
+            .iter()
+            .any(|s| (0..=35).contains(&s.slot) && s.item == cand && s.count > 0)
+        {
+            return Some(cand.to_string());
+        }
+    }
+    None
+}
+
+/// Pin all core tools together on the hotbar (`0..=8`) and auto-equip best armor + offhand shield.
 pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<usize> {
     let mut moves = 0usize;
+    let best_weapon = bb.best_weapon();
     let best_pick = bb
         .snap
         .slots
@@ -62,14 +81,39 @@ pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResu
         .filter(|s| (0..=35).contains(&s.slot) && pickaxe_tier(&s.item) > 0)
         .max_by_key(|s| pickaxe_tier(&s.item))
         .map(|s| s.item.clone());
-    let pins: [(i32, Option<String>); 5] = [
-        (PIN_WEAPON, bb.best_weapon()),
+    let best_axe = best_from_order(
+        bb,
+        &[
+            "netherite_axe",
+            "diamond_axe",
+            "iron_axe",
+            "stone_axe",
+            "wooden_axe",
+        ],
+    )
+    .filter(|a| best_weapon.as_deref() != Some(a.as_str()));
+    let best_shovel = best_from_order(
+        bb,
+        &[
+            "netherite_shovel",
+            "diamond_shovel",
+            "iron_shovel",
+            "stone_shovel",
+            "wooden_shovel",
+        ],
+    );
+    let best_util = best_from_order(bb, &["bow", "flint_and_steel", "ender_pearl"]);
+    let best_water = best_from_order(bb, &["water_bucket", "bucket"]);
+    let best_torch = (bb.count("torch") > 0).then(|| "torch".to_string());
+    let pins: [(i32, Option<String>); 9] = [
+        (PIN_WEAPON, best_weapon),
         (PIN_PICKAXE, best_pick),
+        (PIN_AXE, best_axe),
+        (PIN_SHOVEL, best_shovel),
+        (PIN_UTILITY, best_util),
         (PIN_BLOCKS, bb.throwaway_block()),
-        (
-            PIN_WATER,
-            (bb.count("water_bucket") > 0).then(|| "water_bucket".to_string()),
-        ),
+        (PIN_TORCH, best_torch),
+        (PIN_WATER, best_water),
         (PIN_FOOD, bb.best_food()),
     ];
     for (pin_slot, want_opt) in pins {

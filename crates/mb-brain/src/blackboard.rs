@@ -12,7 +12,11 @@ use std::time::{Duration, Instant};
 
 pub const PIN_WEAPON: i32 = 0;
 pub const PIN_PICKAXE: i32 = 1;
-pub const PIN_BLOCKS: i32 = 2;
+pub const PIN_AXE: i32 = 2;
+pub const PIN_SHOVEL: i32 = 3;
+pub const PIN_UTILITY: i32 = 4;
+pub const PIN_BLOCKS: i32 = 5;
+pub const PIN_TORCH: i32 = 6;
 pub const PIN_WATER: i32 = 7;
 pub const PIN_FOOD: i32 = 8;
 
