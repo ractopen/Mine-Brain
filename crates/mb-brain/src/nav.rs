@@ -370,6 +370,18 @@ pub fn surface_to_sky(
                     let _ = ctl.look(bb.snap.state.yaw, 90.0);
                     for j in 0..cleared {
                         let place_at = cur.offset(0, j as i32, 0);
+                        if j > 0 {
+                            // Wait for player to touch down on the newly placed block before jumping again!
+                            for _ in 0..6 {
+                                if ctl
+                                    .state()
+                                    .is_ok_and(|s| s.on_ground && s.block_pos.y == place_at.y)
+                                {
+                                    break;
+                                }
+                                let _ = ctl.run_raw(&["wait", "2"]);
+                            }
+                        }
                         let _ = ctl.run_raw(&["key", "space", "down"]);
                         let _ = ctl.run_raw(&["wait", "4"]);
                         let placed = ctl
@@ -514,8 +526,11 @@ pub fn mine_targets_until(
             }
             if let Some(lp) = last {
                 bb.refresh(ctl)?;
-                if bb.count_any(count_items) <= before {
+                // Verify real inventory drop count matches blocks mined; collect any uncollected drops!
+                let gained = bb.count_any(count_items) - before;
+                if gained < mined {
                     safe_collect_drop(ctl, bb, lp, 6);
+                    bb.refresh(ctl)?;
                 }
             }
             continue;
