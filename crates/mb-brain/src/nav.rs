@@ -385,23 +385,35 @@ pub fn surface_to_sky(
                     let _ = ctl.look(bb.snap.state.yaw, 90.0);
                     for j in 0..cleared {
                         let place_at = cur.offset(0, j as i32, 0);
-                        if j > 0 {
-                            // Wait for player to touch down on the newly placed block before jumping again!
-                            for _ in 0..6 {
-                                if ctl
-                                    .state()
-                                    .is_ok_and(|s| s.on_ground && s.block_pos.y == place_at.y)
-                                {
-                                    break;
-                                }
-                                let _ = ctl.run_raw(&["wait", "2"]);
+                        // Wait for player to be grounded at `place_at.y` before jumping.
+                        for _ in 0..6 {
+                            if ctl
+                                .state()
+                                .is_ok_and(|s| s.on_ground && s.block_pos.y == place_at.y)
+                            {
+                                break;
                             }
+                            let _ = ctl.run_raw(&["wait", "2"]);
                         }
                         let _ = ctl.run_raw(&["key", "space", "down"]);
-                        let _ = ctl.run_raw(&["wait", "4"]);
-                        let placed = ctl
+                        // Wait for feet to clear `place_at.y + 1.0` (apex ~tick 5-6) before placing!
+                        for _ in 0..7 {
+                            let _ = ctl.run_raw(&["wait", "1"]);
+                            if ctl
+                                .state()
+                                .is_ok_and(|s| s.pos.1 >= place_at.y as f64 + 1.02)
+                            {
+                                break;
+                            }
+                        }
+                        let mut placed = ctl
                             .place(place_at, Some(&blk), false)
                             .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
+                        if !placed {
+                            let _ = ctl.look(bb.snap.state.yaw, 90.0);
+                            let _ = ctl.use_item();
+                            placed = ctl.block(place_at).is_ok_and(|b| !is_air_like(&b));
+                        }
                         let _ = ctl.run_raw(&["key", "space", "up"]);
                         if placed {
                             bb.world.set_block(place_at, format!("minecraft:{blk}"));
