@@ -44,15 +44,19 @@ case "$cmd" in
     # Pause the WS2 runner loop so it cannot click respawn or restart minebrain mid-restore.
     pkill -STOP -f "ws2_job.sh" 2>/dev/null || true
     pkill -x minebrain 2>/dev/null || true
-    # Handle both the Death Screen ("title-screen") and live gameplay ("pause" -> "save-and-quit-to-title").
-    sock_send "click title-screen" || true
-    sleep 0.5
+    # Death screen: respawn first so the normal pause -> save-and-quit-to-title path works
+    # ("title-screen" on the death screen leaves the world open and the swap gets overwritten).
+    sock_send "click respawn" || true
+    sleep 1.5
     sock_send "pause" || true
     sock_send "click save-and-quit-to-title" || true
-    sleep 2.5
+    sleep 3
     rm -rf "$SAVES_DIR/$WORLD"
     cp -a "$CKPT_DIR/$name" "$SAVES_DIR/$WORLD"
-    sock_send "open $WORLD"
+    for _ in 1 2 3; do
+      out="$(sock_send "open $WORLD" || true)"
+      case "$out" in *"already open"*) sleep 2 ;; *) break ;; esac
+    done
     sleep 3.5
     pkill -CONT -f "ws2_job.sh" 2>/dev/null || true
     echo "Restored checkpoint: $name -> $WORLD"
