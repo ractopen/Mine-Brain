@@ -434,14 +434,22 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             .count();
         let armor_pieces = bb.snap.armor.iter().filter(|(_, a)| a.is_some()).count();
         let nether_or_end = st.is_nether() || st.is_end();
+        let hunting_blazes =
+            bb.current_stage == "06_nether_fortress_and_blazes" && mtype == "blaze";
+        // During Stage 06 Blaze farming, hand off mid-range Blazes to tactical `step_blaze_combat`
+        // when healthy and not actively taking volley hits so we don't passively shield-loop forever!
+        if hunting_blazes && st.health >= 14.0 && mdist > 4.2 && !took_damage {
+            return Ok(ReflexOutcome::Clear);
+        }
         let can_rush_ranged = (!nether_or_end || mdist <= 5.5)
             && (ranged_near <= 1 || (armor_pieces >= 2 && st.health >= 14.0));
         // On Nether/End cliffs, block incoming arrows/fireballs from distant shooters instead of
-        // blindly sprinting across open drops toward them!
+        // blindly sprinting across open drops toward them (retreat instead if HP < 13)!
         if nether_or_end
             && shielded
+            && st.health >= 13.0
             && RANGED_HOSTILES.contains(&mtype.as_str())
-            && mdist > 5.5
+            && mdist > 4.2
             && mdist <= 16.0
         {
             close_gui(ctl, bb);
@@ -449,7 +457,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             let _ = ctl.look_at(mpos.0, mpos.1 + 1.2, mpos.2);
             let _ = ctl.run_raw(&["key", "shift", "down"]);
             let _ = ctl.run_raw(&["mouse", "right", "down"]);
-            let _ = ctl.run_raw(&["wait", "12"]);
+            let _ = ctl.run_raw(&["wait", "22"]);
             let _ = ctl.run_raw(&["mouse", "right", "up"]);
             let _ = ctl.run_raw(&["key", "shift", "up"]);
             return Ok(ReflexOutcome::Handled("nether_shield_block"));
@@ -874,6 +882,31 @@ mod tests {
             mob_type: "skeleton".into(),
             pos: (5.5, 10.0, 0.5),
             distance: 5.0,
+            health: 20.0,
+        });
+        let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
+        assert_eq!(out, ReflexOutcome::Clear);
+    }
+
+    #[test]
+    fn stage06_healthy_midrange_blaze_hands_off_to_tactical_combat() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.current_stage = "06_nether_fortress_and_blazes";
+        bb.snap.state.dimension = "minecraft:the_nether".into();
+        bb.snap.state.health = 19.0;
+        bb.last_hp = 19.0;
+        bb.snap.state.food = 20;
+        bb.snap.state.air = 300;
+        bb.snap.state.pos = (0.5, 74.0, 0.5);
+        bb.snap.state.block_pos = BlockPos::new(0, 74, 0);
+        bb.snap.offhand = Some("shield".into());
+        bb.snap.entities.push(EntityInfo {
+            id: "42".into(),
+            kind: "mob".into(),
+            mob_type: "blaze".into(),
+            pos: (8.5, 75.0, 0.5),
+            distance: 8.0,
             health: 20.0,
         });
         let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");

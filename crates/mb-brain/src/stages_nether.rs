@@ -136,18 +136,201 @@ fn build_enderman_canopy(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> BlockP
     cur
 }
 
+/// Travel long distances in the Nether safely by climbing to the `Y=114` solid Netherrack ceiling
+/// highway, tunneling straight above `(tx, tz)`, and safely digging down to `target_y`.
+fn nether_highway_travel(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    tx: i32,
+    target_y: i32,
+    tz: i32,
+    radius: i32,
+    max_secs: u64,
+) -> CtlResult<bool> {
+    let cur = bb.snap.state.block_pos;
+    let hdist = ((tx - cur.x) as f64).hypot((tz - cur.z) as f64);
+    if hdist > 45.0 && cur.y < 108 {
+        let _ = bb.world.sync_box(ctl, cur, 8, 6);
+        if let Some(clear_spot) = [(0, -3), (-3, 0), (0, 3), (3, 0), (-2, -2), (2, -2)]
+            .into_iter()
+            .map(|(dx, dz)| cur.offset(dx, 0, dz))
+            .find(|&p| {
+                let (dry, _) = bb.world.safe_step_info(p);
+                dry && (0..=4).all(|dy| bb.world.name_at(p.offset(0, dy, 0)) != "obsidian")
+            })
+        {
+            let _ = navigate_step_blocking(ctl, bb, clear_spot, 1, 15);
+        }
+        let _ = climb_to_y(ctl, bb, 114, 90, false)?;
+        bb.refresh(ctl)?;
+    }
+    let cur2 = bb.snap.state.block_pos;
+    let hdist2 = ((tx - cur2.x) as f64).hypot((tz - cur2.z) as f64);
+    if hdist2 > radius.max(18) as f64 {
+        let cruise_y = cur2.y.clamp(110, 118);
+        if !navigate_step_blocking(
+            ctl,
+            bb,
+            BlockPos::new(tx, cruise_y, tz),
+            radius.max(14),
+            max_secs,
+        )? {
+            return Ok(false);
+        }
+        bb.refresh(ctl)?;
+    }
+    if bb.snap.state.block_pos.y > target_y + 6 {
+        let _ = safe_dig_down_to(ctl, bb, target_y, 90, false)?;
+        bb.refresh(ctl)?;
+    }
+    Ok(true)
+}
+
+/// Tactical shield-and-sword Blaze combat:
+/// 1. Never rushes below `15.5 HP` (eats/regens behind shield/distance first).
+/// 2. Collects nearby dropped rods safely when no Blaze is in contact range.
+/// 3. Single-target sword melee + shield-block cooldown (`0.6s`), pulling 1 Blaze at a time when
+///    2+ Blazes are stacked instead of charging into a lethal multi-Blaze fireball overlap!
+fn step_blaze_combat(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+) -> CtlResult<Option<ActiveAction>> {
+    let st = bb.snap.state.clone();
+    let shielded = bb.has_shield_equipped();
+    let blazes: Vec<(String, (f64, f64, f64), f64)> = bb
+        .snap
+        .entities
+        .iter()
+        .filter(|e| e.mob_type == "blaze" && e.distance <= 24.0)
+        .map(|e| (e.id.clone(), e.pos, e.distance))
+        .collect();
+    let nearest_blaze = blazes.iter().min_by(|a, b| a.2.total_cmp(&b.2)).cloned();
+
+    // 1. HP regen gate: never rush Blazes at low HP!
+    if st.health < 15.5 {
+        if st.food < 20 {
+            if let Some(food) = bb.best_food() {
+                return Ok(Some(ActiveAction::Eat {
+                    food,
+                    started: std::time::Instant::now(),
+                    hp0: st.health,
+                    holding: false,
+                }));
+            }
+        }
+        if let Some((_, bpos, bdist)) = nearest_blaze {
+            if bdist <= 14.0 {
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+                if shielded {
+                    let _ = ctl.run_raw(&["key", "shift", "down"]);
+                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    let _ = ctl.run_raw(&["move", "back", "0.5"]);
+                    let _ = ctl.run_raw(&["wait", "16"]);
+                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                    let _ = ctl.run_raw(&["key", "shift", "up"]);
+                } else {
+                    let _ = ctl.run_raw(&["move", "back", "0.8"]);
+                }
+            } else {
+                let _ = ctl.run_raw(&["wait", "15"]);
+            }
+        } else {
+            let _ = ctl.run_raw(&["wait", "15"]);
+        }
+        return Ok(None);
+    }
+
+    // 2. Collect dropped Blaze Rods safely whenever no Blaze is within 4.5m.
+    let has_drop = bb
+        .snap
+        .entities
+        .iter()
+        .any(|e| e.kind == "item" && e.distance <= 10.0);
+    if has_drop && nearest_blaze.as_ref().is_none_or(|b| b.2 > 4.5) {
+        let _ = ctl.collect(10);
+        return Ok(None);
+    }
+
+    // 3. Engage nearest Blaze tactically (or approach spawner cautiously when clear).
+    if let Some((bid, bpos, bdist)) = nearest_blaze {
+        let close_blazes = blazes.iter().filter(|b| b.2 <= 8.0).count();
+        if let Some(weapon) = bb.best_weapon() {
+            let _ = select_or_swap(ctl, bb, &weapon);
+        }
+        if bdist <= 3.8 && close_blazes <= 2 {
+            let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+            let _ = ctl.attack(&bid);
+            let _ = ctl.run_raw(&["move", "back", "0.22"]);
+            if shielded {
+                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                let _ = ctl.run_raw(&["wait", "12"]);
+                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+            } else {
+                let _ = ctl.run_raw(&["wait", "11"]);
+            }
+        } else if close_blazes >= 2 {
+            // Multiple Blazes stacked: crouch-shield and back up slowly to peel 1 Blaze forward!
+            let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+            if shielded {
+                let _ = ctl.run_raw(&["key", "shift", "down"]);
+                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                let _ = ctl.run_raw(&["move", "back", "0.45"]);
+                let _ = ctl.run_raw(&["wait", "18"]);
+                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                let _ = ctl.run_raw(&["key", "shift", "up"]);
+            } else {
+                let _ = ctl.run_raw(&["move", "back", "0.7"]);
+            }
+        } else {
+            // Single Blaze at 3.8..24m: absorb volley with shield, then advance 1 short bounded hop.
+            if shielded && bdist <= 16.0 {
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+                let _ = ctl.run_raw(&["key", "shift", "down"]);
+                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                let _ = ctl.run_raw(&["wait", "14"]);
+                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                let _ = ctl.run_raw(&["key", "shift", "up"]);
+            }
+            let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
+            let _ = navigate_step_blocking(ctl, bb, bblock, 2, 5);
+        }
+        return Ok(None);
+    }
+
+    // No Blaze within 24m: approach spawner cautiously (stay 5 blocks clear) or patrol Fortress bricks.
+    if let Some(&spawner) = ctl.find_block("spawner", 64).unwrap_or_default().first() {
+        let cur = bb.snap.state.block_pos;
+        if cur.dist(spawner) > 9.0 {
+            let _ = navigate_step_blocking(ctl, bb, spawner.offset(4, 0, 4), 4, 25);
+        } else {
+            let _ = ctl.run_raw(&["wait", "20"]);
+        }
+    } else if let Some(&brick) = ctl
+        .find_block("nether_bricks", 48)
+        .unwrap_or_default()
+        .into_iter()
+        .max_by(|a, b| a.dist(st.block_pos).total_cmp(&b.dist(st.block_pos)))
+        .as_ref()
+    {
+        let _ = navigate_step_blocking(ctl, bb, brick.offset(0, 1, 0), 4, 20);
+    } else {
+        let _ = ctl.goto(st.block_pos.offset(8, 0, 0), 2.5, false, 6);
+    }
+    Ok(None)
+}
+
 pub fn step_nether_stage(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
     stage: Stage,
 ) -> CtlResult<Option<ActiveAction>> {
-    // Preserve a low-durability diamond_pickaxe (<= 260 uses left) by crafting a cheap stone_pickaxe
+    // Preserve a low-durability diamond_pickaxe (<= 410 uses left) by crafting a cheap stone_pickaxe
     // for Netherrack tunneling whenever we have cobbled_deepslate/cobblestone + wood on hand.
     let dia_low = bb
         .snap
         .slots
         .iter()
-        .any(|s| s.count > 0 && s.item == "diamond_pickaxe" && s.damage >= 1300);
+        .any(|s| s.count > 0 && s.item == "diamond_pickaxe" && s.damage >= 1150);
     if dia_low
         && bb.count("stone_pickaxe") == 0
         && bb.count_any(mb_world::rules::STONE_MATS) >= 3
@@ -169,54 +352,13 @@ pub fn step_nether_stage(
                 println!(
                     "[Nether] Located Fortress at ({fx}, {fz}); climbing to Y=114 ceiling highway..."
                 );
-                // Step clear of the Nether portal frame first, then pillar straight up to `Y=114`
-                // solid Netherrack (above Soul Sand Valley caverns, Ghasts, and lava oceans!).
-                let cur = bb.snap.state.block_pos;
-                let hdist = ((fx - cur.x) as f64).hypot((fz - cur.z) as f64);
-                if hdist > 45.0 && cur.y < 108 {
-                    let _ = bb.world.sync_box(ctl, cur, 8, 6);
-                    if let Some(clear_spot) = [(0, -3), (-3, 0), (0, 3), (3, 0), (-2, -2), (2, -2)]
-                        .into_iter()
-                        .map(|(dx, dz)| cur.offset(dx, 0, dz))
-                        .find(|&p| {
-                            let (dry, _) = bb.world.safe_step_info(p);
-                            dry && (0..=4)
-                                .all(|dy| bb.world.name_at(p.offset(0, dy, 0)) != "obsidian")
-                        })
-                    {
-                        let _ = navigate_step_blocking(ctl, bb, clear_spot, 1, 15);
-                    }
-                    let _ = climb_to_y(ctl, bb, 114, 90, false)?;
-                    bb.refresh(ctl)?;
+                if !nether_highway_travel(ctl, bb, fx, 64, fz, 18, 240)? {
+                    return Err(CtlError("Timed out routing to Nether Fortress".into()));
                 }
-                let cur2 = bb.snap.state.block_pos;
-                let hdist2 = ((fx - cur2.x) as f64).hypot((fz - cur2.z) as f64);
-                if hdist2 > 24.0 {
-                    let target = BlockPos::new(fx, cur2.y.clamp(110, 118), fz);
-                    if !navigate_step_blocking(ctl, bb, target, 18, 240)? {
-                        return Err(CtlError("Timed out routing to Nether Fortress".into()));
-                    }
-                    bb.refresh(ctl)?;
-                }
-                // Above Fortress horizontal range -> safely dig down to Fortress bridge level (`Y=64`).
-                if bb.snap.state.block_pos.y > 70 {
-                    let _ = safe_dig_down_to(ctl, bb, 64, 90, false)?;
-                }
-            }
-            // Route to Blaze spawner natively via `find_block("spawner", 64)`.
-            if let Some(&spawner) = ctl.find_block("spawner", 64).unwrap_or_default().first() {
-                let _ = navigate_step_blocking(ctl, bb, spawner.offset(2, 0, 2), 4, 60);
-            }
-            // Farm 1 Blaze per tick so the 20 Hz engine runs lava/fireball/eat reflexes between every swing!
-            if let Some(weapon) = bb.best_weapon() {
-                let _ = select_or_swap(ctl, bb, &weapon);
             }
             if bb.count("blaze_rod") < 7 {
-                if ctl.hunt("blaze", 28).is_ok() {
-                    let _ = ctl.collect(10);
-                } else {
-                    let cur = bb.snap.state.block_pos;
-                    let _ = ctl.goto(cur.offset(8, 0, 0), 2.5, false, 6);
+                if let Some(act) = step_blaze_combat(ctl, bb)? {
+                    return Ok(Some(act));
                 }
             }
             organize_and_pin(ctl, bb)?;
@@ -229,13 +371,7 @@ pub fn step_nether_stage(
                         let cur = bb.snap.state.block_pos;
                         if ((wx - cur.x) as f64).hypot((wz - cur.z) as f64) <= 300.0 {
                             used_warped = true;
-                            let _ = navigate_step_blocking(
-                                ctl,
-                                bb,
-                                BlockPos::new(wx, cur.y, wz),
-                                16,
-                                180,
-                            );
+                            let _ = nether_highway_travel(ctl, bb, wx, 64, wz, 16, 180);
                             let safe_spot = build_enderman_canopy(ctl, bb);
                             if let Some(weapon) = bb.best_weapon() {
                                 let _ = select_or_swap(ctl, bb, &weapon);
@@ -288,7 +424,7 @@ pub fn step_nether_stage(
                     }
                 }
             }
-            // Return to Overworld via persisted `nether_portal` coordinates (or emergency return portal).
+            // Return to Overworld via persisted `nether_portal` coordinates (using safe Y=114 highway!).
             if bb.snap.state.is_nether() && bb.count("ender_pearl") >= 12 {
                 let wid = bb.world_id().to_string();
                 let can_build_return =
@@ -298,7 +434,8 @@ pub fn step_nether_stage(
                     if bb.snap.state.block_pos.dist(ppos) > 250.0 && can_build_return {
                         let _ = build_and_enter_portal_to(ctl, bb, false);
                     } else {
-                        let _ = navigate_step_blocking(ctl, bb, ppos, 2, 180);
+                        let _ = nether_highway_travel(ctl, bb, ppos.x, ppos.y, ppos.z, 6, 240);
+                        let _ = navigate_step_blocking(ctl, bb, ppos, 1, 45);
                         let _ = ctl.goto(ppos, 0.35, false, 8);
                         bb.refresh(ctl)?;
                     }

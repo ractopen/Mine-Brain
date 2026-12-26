@@ -190,7 +190,7 @@ pub fn tool_kind_for_block(block: &str) -> Option<&'static str> {
 
 /// Pick the optimal tool in `slots` for `block`:
 /// - Uses `netherite`/`diamond` pickaxe on everything while healthy; once `diamond_pickaxe` drops
-///   below ~210 durability (`damage >= 1350`), switches to `stone_pickaxe`/`iron_pickaxe` on
+///   below ~410 durability (`damage >= 1150`), switches to `stone_pickaxe`/`iron_pickaxe` on
 ///   tier <= 2 blocks (`netherrack`, `stone`) so `diamond_pickaxe` never breaks mid-run!
 /// - Before diamonds, preserves `iron_pickaxe` (250 durability) for tier-3 ores when `stone_pickaxe` exists.
 pub fn best_tool_for_block(block: &str, slots: &[InventorySlot]) -> Option<String> {
@@ -198,7 +198,7 @@ pub fn best_tool_for_block(block: &str, slots: &[InventorySlot]) -> Option<Strin
     let req = required_pickaxe_tier(block);
     let dia_low = slots
         .iter()
-        .any(|s| s.count > 0 && s.item == "diamond_pickaxe" && s.damage >= 1350);
+        .any(|s| s.count > 0 && s.item == "diamond_pickaxe" && s.damage >= 1150);
     let order: &[&str] = match kind {
         "pickaxe" if req >= 4 => &["netherite_pickaxe", "diamond_pickaxe"],
         "pickaxe" if req == 3 => &["netherite_pickaxe", "diamond_pickaxe", "iron_pickaxe"],
