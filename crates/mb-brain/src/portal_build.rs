@@ -45,7 +45,9 @@ fn place_verified(ctl: &dyn HorizonClient, bb: &mut Blackboard, pos: BlockPos, i
         return true;
     }
     for _ in 0..3 {
-        let _ = select_or_swap(ctl, bb, item);
+        if select_or_swap(ctl, bb, item).unwrap_or(false) {
+            bb.snap.state.held = Some(item.to_string());
+        }
         if ctl.place(pos, Some(item), false).is_ok() && ctl.block(pos).ok().as_deref() == Some(item)
         {
             bb.world.set_block(pos, format!("minecraft:{item}"));
