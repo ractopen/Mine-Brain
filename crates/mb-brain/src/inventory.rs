@@ -320,44 +320,63 @@ pub fn choose_trash_slots(bb: &Blackboard) -> Vec<(i32, String)> {
 }
 
 /// Dig a safe 3-block-deep open-top pit next to player so tossed junk drops BELOW pickup reach.
+/// Tries already-open adjacent faces first, then carves a 1x2 alcove in a safe mineable wall
+/// (e.g. tight Netherrack/stone tunnels) so full-inventory pruning never deadlocks underground.
 fn dig_sealed_pit(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
 ) -> Option<(BlockPos, BlockPos, String)> {
     let cap = bb.throwaway_block()?;
     let cur = bb.snap.state.block_pos;
-    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-        if !is_air_like(bb.world.name_at(cur.offset(dx, 0, dz)))
-            || !is_air_like(bb.world.name_at(cur.offset(dx, 1, dz)))
-        {
-            continue;
-        }
-        let (p1, p2, p3, flr) = (
-            cur.offset(dx, -1, dz),
-            cur.offset(dx, -2, dz),
-            cur.offset(dx, -3, dz),
-            cur.offset(dx, -4, dz),
-        );
-        let ok = [p1, p2, p3].iter().all(|&p| {
-            let n = bb.world.name_at(p);
-            !is_air_like(n)
-                && bb.world.is_safe_break(p)
-                && !matches!(n, "obsidian" | "chest" | "furnace" | "crafting_table")
-        }) && !is_air_like(bb.world.name_at(flr));
-        if !ok {
-            continue;
-        }
-        let tb = bb.world.name_at(p1).to_string();
-        if let Some(tool) = best_tool_for_block(&tb, &bb.snap.slots) {
-            let _ = select_or_swap(ctl, bb, &tool);
-        }
-        if [p1, p2, p3].into_iter().all(|p| {
-            ctl.break_block(p, 4).is_ok() && {
-                bb.world.clear_block(p);
-                true
+    let safe_carve = |bb: &Blackboard, p: BlockPos| {
+        let n = bb.world.name_at(p);
+        is_air_like(n)
+            || (bb.world.is_safe_break(p)
+                && !matches!(n, "obsidian" | "chest" | "furnace" | "crafting_table"))
+    };
+    for allow_carve in [false, true] {
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (m0, m1) = (cur.offset(dx, 0, dz), cur.offset(dx, 1, dz));
+            if !allow_carve {
+                if !is_air_like(bb.world.name_at(m0)) || !is_air_like(bb.world.name_at(m1)) {
+                    continue;
+                }
+            } else if !safe_carve(bb, m0) || !safe_carve(bb, m1) {
+                continue;
             }
-        }) {
-            return Some((p1, p3, cap));
+            let (p1, p2, p3, flr) = (
+                cur.offset(dx, -1, dz),
+                cur.offset(dx, -2, dz),
+                cur.offset(dx, -3, dz),
+                cur.offset(dx, -4, dz),
+            );
+            let ok = [p1, p2, p3].iter().all(|&p| {
+                let n = bb.world.name_at(p);
+                !is_air_like(n)
+                    && bb.world.is_safe_break(p)
+                    && !matches!(n, "obsidian" | "chest" | "furnace" | "crafting_table")
+            }) && !is_air_like(bb.world.name_at(flr));
+            if !ok {
+                continue;
+            }
+            let tb = bb.world.name_at(p1).to_string();
+            if let Some(tool) = best_tool_for_block(&tb, &bb.snap.slots) {
+                let _ = select_or_swap(ctl, bb, &tool);
+            }
+            let mut cleared = true;
+            for p in [m1, m0, p1, p2, p3] {
+                if !is_air_like(bb.world.name_at(p)) {
+                    if ctl.break_block(p, 4).is_ok() {
+                        bb.world.clear_block(p);
+                    } else {
+                        cleared = false;
+                        break;
+                    }
+                }
+            }
+            if cleared {
+                return Some((p1, p3, cap));
+            }
         }
     }
     None
