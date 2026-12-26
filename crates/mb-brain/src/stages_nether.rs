@@ -285,9 +285,23 @@ fn step_blaze_combat(
             } else {
                 let _ = ctl.run_raw(&["wait", "11"]);
             }
-        } else if close_blazes >= 2 && has_los {
-            // Multiple Blazes in LOS: walk forward WITH shield raised to block all fireballs while
-            // closing straight into diamond_sword reach instead of backing up forever!
+        } else if close_blazes >= 3 && has_los {
+            // 3+ Blazes in LOS: back up behind cover with shield raised to funnel 1 Blaze at a time
+            // into our tunnel instead of charging into 360-degree crossfire!
+            let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+            if shielded {
+                let _ = ctl.run_raw(&["key", "shift", "down"]);
+                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                let _ = ctl.run_raw(&["move", "back", "0.65"]);
+                let _ = ctl.run_raw(&["wait", "10"]);
+                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                let _ = ctl.run_raw(&["key", "shift", "up"]);
+            } else {
+                let _ = ctl.run_raw(&["move", "back", "0.75"]);
+            }
+        } else if close_blazes == 2 && has_los {
+            // 2 Blazes in LOS: walk forward WITH shield raised to block fireballs while
+            // closing straight into diamond_sword reach!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
                 let _ = ctl.run_raw(&["mouse", "right", "down"]);
