@@ -65,18 +65,41 @@ fn ignite_and_enter(
 ) -> CtlResult<bool> {
     let _ = navigate_step_blocking(ctl, bb, stand, 1, 15);
     let _ = select_or_swap(ctl, bb, "flint_and_steel");
+    let mut lit = false;
     for d in [0, 1] {
         let (dx, dz) = if is_z_axis { (0, d) } else { (d, 0) };
         let bot = interior.offset(dx, -1, dz);
         let _ = ctl.interact(bot, Some("up"));
+        let _ = ctl.run_raw(&["wait", "4"]);
         if !ctl
             .find_block("nether_portal", 10)
             .unwrap_or_default()
             .is_empty()
         {
+            lit = true;
             break;
         }
         let _ = ctl.place(interior.offset(dx, 0, dz), Some("flint_and_steel"), false);
+        let _ = ctl.run_raw(&["wait", "4"]);
+        if !ctl
+            .find_block("nether_portal", 10)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            lit = true;
+            break;
+        }
+    }
+    if !lit {
+        // Never walk into unlit interior fire when frame is incomplete!
+        for d in [0, 1] {
+            let (dx, dz) = if is_z_axis { (0, d) } else { (d, 0) };
+            let fp = interior.offset(dx, 0, dz);
+            if ctl.block(fp).ok().as_deref() == Some("fire") {
+                let _ = ctl.break_block(fp, 2);
+            }
+        }
+        return Ok(false);
     }
     let _ = ctl.goto(interior, 0.35, false, 8);
     let t0 = Instant::now();
@@ -396,36 +419,49 @@ pub fn build_and_enter_portal_to(
         bp(ox + 2, oy + 4, oz),
     ];
     for _pass in 0..2 {
-        // Bottom corners + bottom/side pillars (stand right in front at z = oz - 1).
+        // Ground-level placements (`oy`..=`oy+2`): bottom corners, bottom row, lower side pillars.
         let _ = ctl.goto(bp(ox + 1, oy, oz - 1), 0.4, false, 4);
         let _ = place_verified(ctl, bb, bp(ox, oy, oz), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 1, oy, oz), "obsidian");
+        let _ = place_verified(ctl, bb, bp(ox, oy + 1, oz), "obsidian");
+        let _ = place_verified(ctl, bb, bp(ox, oy + 2, oz), "obsidian");
         let _ = ctl.goto(bp(ox + 2, oy, oz - 1), 0.4, false, 4);
         let _ = place_verified(ctl, bb, bp(ox + 3, oy, oz), &scaff);
-        for &pos in &frame[..8] {
-            let _ = ctl.goto(bp(pos.x.clamp(ox + 1, ox + 2), oy, oz - 1), 0.4, false, 4);
-            let _ = place_verified(ctl, bb, pos, "obsidian");
-        }
-        // Build 2-block step at `z = oz - 2` so eye height (`oy + 3.6`) puts top lintel (`oy + 4`)
-        // directly in front at 1.4-2.2m reach!
+        let _ = place_verified(ctl, bb, bp(ox + 2, oy, oz), "obsidian");
+        let _ = place_verified(ctl, bb, bp(ox + 3, oy + 1, oz), "obsidian");
+        let _ = place_verified(ctl, bb, bp(ox + 3, oy + 2, oz), "obsidian");
+
+        // Elevated 2-block platform at `z = oz - 2` (`ox+1` and `ox+2`, eye height `oy + 3.62`)
+        // so top-pillar blocks (`oy + 3`) AND top lintel (`oy + 4`) have unobstructed face sightlines!
         let _ = ctl.goto(bp(ox + 2, oy, oz - 1), 0.4, false, 4);
         let _ = place_verified(ctl, bb, bp(ox, oy, oz - 2), &scaff);
         let _ = place_verified(ctl, bb, bp(ox + 1, oy, oz - 2), &scaff);
         let _ = place_verified(ctl, bb, bp(ox + 1, oy + 1, oz - 2), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 2, oy, oz - 2), &scaff);
+        let _ = place_verified(ctl, bb, bp(ox + 2, oy + 1, oz - 2), &scaff);
+        // Climb onto left elevated platform `(ox+1, oy+2, oz-2)` -> finish left top pillar + top lintel.
         let _ = ctl.goto(bp(ox, oy + 1, oz - 2), 0.45, false, 4);
         let _ = ctl.goto(bp(ox + 1, oy + 2, oz - 2), 0.45, false, 4);
+        let _ = place_verified(ctl, bb, bp(ox, oy + 3, oz), "obsidian");
         let _ = place_verified(ctl, bb, bp(ox, oy + 4, oz), &scaff);
         let _ = place_verified(ctl, bb, bp(ox + 1, oy + 4, oz), "obsidian");
+        // Walk across to right elevated platform `(ox+2, oy+2, oz-2)` -> finish right top pillar + top lintel.
+        let _ = ctl.goto(bp(ox + 2, oy + 2, oz - 2), 0.45, false, 4);
+        let _ = place_verified(ctl, bb, bp(ox + 3, oy + 3, oz), "obsidian");
+        let _ = place_verified(ctl, bb, bp(ox + 3, oy + 4, oz), &scaff);
         let _ = place_verified(ctl, bb, bp(ox + 2, oy + 4, oz), "obsidian");
-        if ctl.block(bp(ox + 2, oy + 4, oz)).ok().as_deref() != Some("obsidian") {
-            let _ = place_verified(ctl, bb, bp(ox + 3, oy + 4, oz), &scaff);
-            let _ = place_verified(ctl, bb, bp(ox + 2, oy + 4, oz), "obsidian");
-        }
         if frame
             .iter()
             .all(|&p| ctl.block(p).ok().as_deref() == Some("obsidian"))
         {
             break;
         }
+    }
+    if !frame
+        .iter()
+        .all(|&p| ctl.block(p).ok().as_deref() == Some("obsidian"))
+    {
+        return Ok(false);
     }
     for x in (ox + 1)..=(ox + 2) {
         for y in (oy + 1)..=(oy + 3) {

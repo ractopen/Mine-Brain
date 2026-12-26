@@ -400,7 +400,9 @@ pub fn step_early_stage(
         Stage::NetherPortal => {
             let _ = organize_and_pin(ctl, bb);
             let _ = crate::loot::deposit_surplus_to_stash(ctl, bb);
-            build_and_enter_nether_portal(ctl, bb)?;
+            if !crate::portal::try_repair_and_enter_ruined_portal(ctl, bb)? {
+                build_and_enter_nether_portal(ctl, bb)?;
+            }
         }
         _ => {}
     }
