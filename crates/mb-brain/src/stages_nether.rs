@@ -289,6 +289,7 @@ fn step_blaze_combat(
             let _ = select_or_swap(ctl, bb, &weapon);
         }
         if bdist <= 3.9 && has_los {
+            bb.last_decision = format!("blaze:melee(d={bdist:.1},n={close_blazes})");
             bb.set_shield(ctl, false);
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
             let _ = ctl.attack(&bid);
@@ -300,6 +301,7 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["wait", "11"]);
             }
         } else if close_blazes >= 3 && has_los {
+            bb.last_decision = format!("blaze:3_los_back(d={bdist:.1},n={close_blazes})");
             // 3+ Blazes in LOS: back up behind cover with shield raised continuously; never
             // drop shield to sprint-charge into 3+ Blazes when backed against a wall.
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
@@ -313,6 +315,7 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["move", "back", "0.75"]);
             }
         } else if close_blazes == 2 && has_los && st.health >= 14.5 {
+            bb.last_decision = format!("blaze:2_los_push(d={bdist:.1})");
             // 2 Blazes in LOS: walk forward WITH shield raised to block fireballs while
             // closing straight into diamond_sword reach!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
@@ -325,6 +328,10 @@ fn step_blaze_combat(
         } else if has_los && bdist <= 14.0 && close_blazes <= 2 {
             // 1-2 Blazes: if hovering > 3.6m overhead, back up with shield raised to pull them down!
             if bpos.1 - st.pos.1 > 3.6 {
+                bb.last_decision = format!(
+                    "blaze:overhead_back(d={bdist:.1},dy={:.1})",
+                    bpos.1 - st.pos.1
+                );
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
                 if shielded {
                     bb.set_shield(ctl, true);
@@ -334,6 +341,7 @@ fn step_blaze_combat(
                     let _ = ctl.run_raw(&["move", "back", "0.6"]);
                 }
             } else {
+                bb.last_decision = format!("blaze:shield_walk(d={bdist:.1},n={close_blazes})");
                 let p0 = st.pos;
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
                 if shielded {
@@ -352,6 +360,7 @@ fn step_blaze_combat(
                 }
             }
         } else if has_los && bdist > 5.5 && close_blazes >= 3 {
+            bb.last_decision = format!("blaze:3_doorway_shield(d={bdist:.1})");
             // 3+ Blazes in the room: hold doorway/cover with continuous shield at 10 Hz!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
@@ -361,6 +370,7 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["wait", "2"]);
             }
         } else if !has_los && bpos.1 < st.pos.1 - 3.5 {
+            bb.last_decision = format!("blaze:skip_deep(d={bdist:.1},dy={:.1})", bpos.1 - st.pos.1);
             // Never dig a vertical pit down into Netherrack after a Blaze below the Fortress;
             // route toward the spawner or Fortress bricks on our level instead.
             if let Some(&spawner) = ctl.find_block("spawner", 64).unwrap_or_default().first() {
@@ -375,6 +385,7 @@ fn step_blaze_combat(
             && (bpos.1 - st.pos.1).abs() <= if close_blazes <= 2 { 4.5 } else { 2.8 }
             && (close_blazes <= 2 || (st.health >= 15.0 && bdist <= 5.0))
         {
+            bb.last_decision = format!("blaze:peek_wall(d={bdist:.1},n={close_blazes})");
             // Open a one-block eye-level firing window: step at 0.2m so we match has_line_of_sight.
             let (dx, dy, dz) = (bpos.0 - eye.0, bpos.1 + 1.1 - eye.1, bpos.2 - eye.2);
             let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.1);
@@ -424,6 +435,7 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["wait", "2"]);
             }
         } else if bdist > 9.0 || close_blazes <= 2 {
+            bb.last_decision = format!("blaze:nav_standoff(d={bdist:.1},n={close_blazes})");
             bb.set_shield(ctl, false);
             // Distant Blaze: route to 6-block standoff; <=2 nearby Blazes behind walls: close to 2m.
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
@@ -431,6 +443,8 @@ fn step_blaze_combat(
             let _ = navigate_step_blocking(ctl, bb, bblock, near, 8);
         } else {
             // 3+ Blazes right outside cover (<= 9m): back up into cover with shield raised!
+            bb.last_decision =
+                format!("blaze:3_cover_back(d={bdist:.1},n={close_blazes},los={has_los})");
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
                 bb.set_shield(ctl, true);

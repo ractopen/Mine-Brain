@@ -135,6 +135,7 @@ pub struct Blackboard {
     pub recover_attempts: u8,
     pub furnace_active_at: Option<(Vec<BlockPos>, Instant)>,
     pub current_stage: &'static str,
+    pub last_decision: String,
 }
 
 impl Blackboard {
@@ -167,6 +168,7 @@ impl Blackboard {
             recover_attempts: 0,
             furnace_active_at: None,
             current_stage: "init",
+            last_decision: String::new(),
         }
     }
 

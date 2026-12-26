@@ -101,6 +101,7 @@ pub fn emit(bb: &Blackboard, ev: &str, data: Value) {
         "hp": (st.health * 10.0).round() / 10.0,
         "food": st.food,
         "held": st.held,
+        "shield": bb.shield_held,
         "d": data,
     })
     .to_string();
@@ -172,6 +173,10 @@ pub fn breadcrumb(bb: &Blackboard, active: &str) {
         "breadcrumb",
         json!({
             "active": active,
+            "decision": bb.last_decision,
+            "rods": bb.count("blaze_rod"),
+            "pearls": bb.count("ender_pearl"),
+            "eyes": bb.count("ender_eye"),
             "hostile": nearest_hostiles_json(bb, 20.0, 1).into_iter().next(),
         }),
     );
