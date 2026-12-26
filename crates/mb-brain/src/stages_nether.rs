@@ -188,6 +188,29 @@ fn nether_highway_travel(
     Ok(true)
 }
 
+/// True when 1.0m and 1.8m ahead toward `target` have solid non-lava footing within 2 blocks down.
+fn safe_step_toward(bb: &Blackboard, pos: (f64, f64, f64), target: (f64, f64, f64)) -> bool {
+    let dx = target.0 - pos.0;
+    let dz = target.2 - pos.2;
+    let len = dx.hypot(dz);
+    if len < 0.1 {
+        return true;
+    }
+    let ux = dx / len;
+    let uz = dz / len;
+    [1.0, 1.8].into_iter().all(|step| {
+        let ax = pos.0 + ux * step;
+        let az = pos.2 + uz * step;
+        let p = BlockPos::from_f64(ax, pos.1, az);
+        (-2..=0).any(|dy| {
+            let n = bb.world.name_at(p.offset(0, dy, 0));
+            !is_air_like(n)
+                && !mb_world::blocks::is_passable(n)
+                && !matches!(n, "lava" | "fire" | "soul_fire")
+        })
+    })
+}
+
 /// Tactical shield-and-sword Blaze combat:
 /// 1. Never rushes below `15.5 HP` (eats/regens behind shield/distance first).
 /// 2. Collects nearby dropped rods safely when no Blaze is in contact range.
@@ -297,7 +320,11 @@ fn step_blaze_combat(
                 bb.set_shield(ctl, true);
             }
             let _ = ctl.run_raw(&["wait", "4"]);
-        } else if bdist > 3.1 && bdist <= 4.5 && has_los && (close_blazes <= 2 || st.health >= 11.0)
+        } else if bdist > 3.1
+            && bdist <= 4.5
+            && has_los
+            && (close_blazes <= 2 || st.health >= 11.0)
+            && safe_step_toward(bb, st.pos, bpos)
         {
             bb.last_decision = format!("blaze:rush_melee(d={bdist:.1},n={close_blazes})");
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
@@ -351,7 +378,11 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["key", strafe, "up"]);
                 let _ = ctl.run_raw(&["key", "s", "up"]);
             }
-        } else if close_blazes == 2 && has_los && st.health >= 14.5 {
+        } else if close_blazes == 2
+            && has_los
+            && st.health >= 14.5
+            && safe_step_toward(bb, st.pos, bpos)
+        {
             bb.last_decision = format!("blaze:2_los_push(d={bdist:.1})");
             // 2 Blazes in LOS: walk forward WITH shield raised to block fireballs while
             // closing straight into diamond_sword reach!
@@ -377,7 +408,7 @@ fn step_blaze_combat(
                 } else {
                     let _ = ctl.run_raw(&["move", "back", "0.6"]);
                 }
-            } else {
+            } else if safe_step_toward(bb, st.pos, bpos) {
                 bb.last_decision = format!("blaze:shield_walk(d={bdist:.1},n={close_blazes})");
                 let p0 = st.pos;
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
@@ -394,6 +425,13 @@ fn step_blaze_combat(
                     bb.set_shield(ctl, false);
                     let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
                     let _ = navigate_step_blocking(ctl, bb, bblock, 2, 4);
+                }
+            } else {
+                bb.last_decision = format!("blaze:edge_hold(d={bdist:.1},n={close_blazes})");
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+                if shielded {
+                    bb.set_shield(ctl, true);
+                    let _ = ctl.run_raw(&["wait", "4"]);
                 }
             }
         } else if has_los && bdist > 5.5 && close_blazes >= 3 {
@@ -473,7 +511,7 @@ fn step_blaze_combat(
                     bb.set_shield(ctl, true);
                 }
                 let _ = ctl.run_raw(&["wait", "4"]);
-            } else if bdist <= 6.0 && wall.is_none() {
+            } else if bdist <= 6.0 && wall.is_none() && safe_step_toward(bb, st.pos, bpos) {
                 bb.set_shield(ctl, false);
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
                 if st.on_ground && bpos.1 > st.pos.1 + 0.5 {
