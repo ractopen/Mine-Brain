@@ -412,11 +412,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 7.5
             };
             let max_dy = if is_ranged { 8.0 } else { 4.0 };
-            let visible = e.distance <= 2.5
+            let visible = e.distance <= 1.2
                 || took_damage
                 || bb
                     .world
-                    .has_line_of_sight(eye, (e.pos.0, e.pos.1 + 1.4, e.pos.2));
+                    .has_line_of_sight(eye, (e.pos.0, e.pos.1 + 1.4, e.pos.2))
+                || bb
+                    .world
+                    .has_line_of_sight(eye, (e.pos.0, e.pos.1 + 0.6, e.pos.2));
             HOSTILES.contains(&e.mob_type.as_str())
                 && e.distance <= max_d
                 && (e.pos.1 - st.pos.1).abs() <= max_dy
