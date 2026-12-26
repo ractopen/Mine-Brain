@@ -504,6 +504,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && hostiles_near <= 1
             && ranged_near == 0;
         let can_fight = mtype != "creeper"
+            && (mtype != "wither_skeleton" || (st.health >= 16.0 && mdist <= 3.3 && shielded))
             && ((bb.best_weapon().is_some()
                 && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged)
                     || (st.health >= 12.0
@@ -551,9 +552,20 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 // Knockback spacing: step slightly back out of 1.5m zombie bite reach during full cooldown!
                 let is_axe = weapon.as_deref().is_some_and(|w| w.ends_with("_axe"));
                 if !RANGED_HOSTILES.contains(&mtype.as_str()) {
-                    let _ = ctl.run_raw(&["move", "back", "0.22"]);
+                    let back = if mtype == "wither_skeleton" {
+                        "0.35"
+                    } else {
+                        "0.22"
+                    };
+                    let _ = ctl.run_raw(&["move", "back", back]);
                 }
-                let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "10" }]);
+                if shielded && matches!(mtype.as_str(), "wither_skeleton" | "blaze") {
+                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "11" }]);
+                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                } else {
+                    let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "10" }]);
+                }
             } else if !took_damage {
                 return Ok(ReflexOutcome::Clear);
             }

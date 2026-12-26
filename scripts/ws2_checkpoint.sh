@@ -35,6 +35,7 @@ case "$cmd" in
     sock_send "save-all"
     rm -rf "$CKPT_DIR/$name"
     cp -a "$SAVES_DIR/$WORLD" "$CKPT_DIR/$name"
+    printf '%s\n' "$name" > "$CKPT_DIR/.latest_auto"
     echo "Saved checkpoint: $CKPT_DIR/$name"
     ;;
   restore)
