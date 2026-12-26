@@ -188,39 +188,39 @@ pub fn tool_kind_for_block(block: &str) -> Option<&'static str> {
     }
 }
 
-/// Pick the best matching tool in `slots` for `block` (economical: uses iron over diamond for stone).
+/// Pick the fastest/strongest matching tool in `slots` for `block` (`diamond_pickaxe` has 1,561 durability — lasts 3x a full 1h run).
 pub fn best_tool_for_block(block: &str, slots: &[InventorySlot]) -> Option<String> {
     let kind = tool_kind_for_block(block)?;
     let req = required_pickaxe_tier(block);
     let order: &[&str] = match kind {
         "pickaxe" if req >= 4 => &["netherite_pickaxe", "diamond_pickaxe"],
-        "pickaxe" if req == 3 => &["iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"],
+        "pickaxe" if req == 3 => &["netherite_pickaxe", "diamond_pickaxe", "iron_pickaxe"],
         "pickaxe" if req == 2 => &[
-            "stone_pickaxe",
-            "iron_pickaxe",
-            "diamond_pickaxe",
             "netherite_pickaxe",
+            "diamond_pickaxe",
+            "iron_pickaxe",
+            "stone_pickaxe",
         ],
         "pickaxe" => &[
-            "stone_pickaxe",
-            "iron_pickaxe",
-            "diamond_pickaxe",
-            "wooden_pickaxe",
             "netherite_pickaxe",
+            "diamond_pickaxe",
+            "iron_pickaxe",
+            "stone_pickaxe",
+            "wooden_pickaxe",
         ],
         "axe" => &[
+            "netherite_axe",
             "diamond_axe",
             "iron_axe",
             "stone_axe",
             "wooden_axe",
-            "netherite_axe",
         ],
         "shovel" => &[
+            "netherite_shovel",
             "diamond_shovel",
             "iron_shovel",
             "stone_shovel",
             "wooden_shovel",
-            "netherite_shovel",
         ],
         _ => return None,
     };
