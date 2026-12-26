@@ -298,6 +298,10 @@ pub(crate) fn craft_recipe_direct(
     if crate::action::handle_nav_reflex(ctl, bb)? {
         return Err(CtlError("interrupted_by_reflex".into()));
     }
+    if bb.free_slots() < 3 {
+        let _ = crate::inventory::prune_clutter(ctl, bb, 10);
+        let _ = bb.refresh(ctl);
+    }
     let Some((is_3x3, grid)) = recipe_grid(name) else {
         return Err(CtlError(format!("Unknown recipe '{name}'")));
     };
@@ -330,14 +334,32 @@ pub(crate) fn craft_recipe_direct(
         let _ = crate::action::mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 2, 60);
         let _ = bb.refresh(ctl);
     }
-    while bb.count("stick") < need_sticks && bb.wood_plank_equivalents() >= 2 {
+    for _ in 0..8 {
+        if bb.count("stick") >= need_sticks || bb.wood_plank_equivalents() < 2 {
+            break;
+        }
+        let before_sticks = bb.count("stick");
         if bb.count_any(ALL_PLANKS) < 2 && bb.count_any(ALL_LOGS) > 0 {
+            let before_planks = bb.count_any(ALL_PLANKS);
             craft_2x2_raw(ctl, bb, "planks")?;
+            if bb.count_any(ALL_PLANKS) <= before_planks {
+                return Err(CtlError("No inventory room for crafted planks".into()));
+            }
         }
         craft_2x2_raw(ctl, bb, "sticks")?;
+        if bb.count("stick") <= before_sticks {
+            return Err(CtlError("No inventory room for crafted sticks".into()));
+        }
     }
-    while bb.count_any(ALL_PLANKS) < need_planks && bb.count_any(ALL_LOGS) > 0 {
+    for _ in 0..8 {
+        if bb.count_any(ALL_PLANKS) >= need_planks || bb.count_any(ALL_LOGS) == 0 {
+            break;
+        }
+        let before_planks = bb.count_any(ALL_PLANKS);
         craft_2x2_raw(ctl, bb, "planks")?;
+        if bb.count_any(ALL_PLANKS) <= before_planks {
+            return Err(CtlError("No inventory room for crafted planks".into()));
+        }
     }
     // Pre-check exact ingredient totals BEFORE opening any GUI so we never flash-spam partial grids!
     let mut needed: Vec<(&[&str], i32)> = Vec::new();

@@ -186,9 +186,28 @@ impl BrainEngine {
             }
         }
 
-        // Priority Layer 3: Sleep through Overworld night if carrying a bed, then Stage 00-09 FSM.
+        // Priority Layer 3: Auto-prune full inventory when safe, sleep through Overworld night, then Stage 00-09 FSM.
         if self.bb.snap.state.screen != "playing" && !self.bb.snap.state.is_dead() {
             let _ = ctl.close_screen();
+        }
+        if self.bb.free_slots() <= 2
+            && self
+                .bb
+                .nearest_entity(
+                    &[
+                        "zombie",
+                        "skeleton",
+                        "creeper",
+                        "spider",
+                        "blaze",
+                        "wither_skeleton",
+                        "ghast",
+                    ],
+                    10.0,
+                )
+                .is_none()
+        {
+            let _ = crate::inventory::prune_clutter(ctl, &mut self.bb, 10);
         }
         if try_sleep_through_night(ctl, &mut self.bb, &mut self.last_sleep_try)? {
             return Ok(false);

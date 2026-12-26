@@ -380,6 +380,7 @@ pub fn prune_clutter(
         let _ = ctl.close_screen();
     }
     let cur = bb.snap.state.block_pos;
+    let _ = bb.world.sync_box(ctl, cur, 4, 4);
     let eye = (
         bb.snap.state.pos.0,
         bb.snap.state.pos.1 + 1.62,
