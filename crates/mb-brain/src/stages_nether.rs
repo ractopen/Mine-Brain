@@ -208,8 +208,10 @@ fn step_blaze_combat(
         .collect();
     let nearest_blaze = blazes.iter().min_by(|a, b| a.2.total_cmp(&b.2)).cloned();
 
-    // 1. HP regen gate: never rush Blazes at low HP!
-    if st.health < 15.5 {
+    // 1. HP regen gate: never rush Blazes at low HP — ONLY wait when natural regen is possible
+    // (`food >= 18` or carrying food), so we never soft-lock forever when food <= 17 and empty!
+    let can_regen = st.food >= 18 || bb.best_food().is_some();
+    if st.health < 15.5 && can_regen {
         if st.food < 20 {
             if let Some(food) = bb.best_food() {
                 return Ok(Some(ActiveAction::Eat {
@@ -270,7 +272,7 @@ fn step_blaze_combat(
         if let Some(weapon) = bb.best_weapon() {
             let _ = select_or_swap(ctl, bb, &weapon);
         }
-        if bdist <= 3.9 && (close_blazes <= 2 || bdist <= 3.2) {
+        if bdist <= 3.9 {
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
             let _ = ctl.attack(&bid);
             let _ = ctl.run_raw(&["move", "back", "0.22"]);
@@ -282,17 +284,15 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["wait", "11"]);
             }
         } else if close_blazes >= 2 && has_los {
-            // Multiple Blazes have line-of-sight: crouch-shield and back out of LOS to peel ONE!
+            // Multiple Blazes in LOS: walk forward WITH shield raised to block all fireballs while
+            // closing straight into diamond_sword reach instead of backing up forever!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
-                let _ = ctl.run_raw(&["key", "shift", "down"]);
                 let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                let _ = ctl.run_raw(&["move", "back", "0.65"]);
-                let _ = ctl.run_raw(&["wait", "16"]);
+                let _ = ctl.run_raw(&["move", "forward", "1.0"]);
                 let _ = ctl.run_raw(&["mouse", "right", "up"]);
-                let _ = ctl.run_raw(&["key", "shift", "up"]);
             } else {
-                let _ = ctl.run_raw(&["move", "back", "0.8"]);
+                let _ = ctl.run_raw(&["move", "forward", "0.6", "--sprint"]);
             }
         } else if has_los && bdist <= 14.0 {
             // Single Blaze in LOS: absorb volley with shield, then close directly holding weapon
@@ -383,12 +383,13 @@ pub fn step_nether_stage(
     }
     match stage {
         Stage::NetherFortress => {
-            // Never tunnel deeper into the Fortress below 17 HP: rest (regen needs food >= 18) first.
+            // Never tunnel deeper into the Fortress below 17 HP if regeneration is possible.
             let hp = bb.snap.state.health;
+            let can_regen = bb.snap.state.food >= 18 || bb.best_food().is_some();
             let threat_near = bb
                 .nearest_entity(&["wither_skeleton", "blaze", "ghast", "skeleton"], 7.0)
                 .is_some();
-            if hp < 17.0 && !threat_near {
+            if hp < 17.0 && can_regen && !threat_near {
                 if bb.snap.state.food < 20 {
                     if let Some(food) = bb.best_food() {
                         return Ok(Some(ActiveAction::Eat {

@@ -508,7 +508,10 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                         return Ok(ReflexOutcome::Handled("pillbox_seal"));
                     }
                 }
-            } else if open.is_empty() && st.health < 18.0 {
+            } else if open.is_empty()
+                && st.health < 18.0
+                && (st.food >= 18 || bb.best_food().is_some())
+            {
                 close_gui(ctl, bb);
                 if st.food < 20 {
                     if let Some(food) = bb.best_food() {

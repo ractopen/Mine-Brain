@@ -365,16 +365,30 @@ impl BrainEngine {
     /// Run the continuous non-blocking 10-20 Hz loop until Victory or `max_ticks`.
     pub fn run(&mut self, ctl: &dyn HorizonClient) -> CtlResult<bool> {
         let interval = Duration::from_millis(self.cfg.tick_ms.max(25));
+        let mut consecutive_errs: u32 = 0;
         loop {
             let t0 = Instant::now();
             match self.step_once(ctl) {
                 Ok(true) => return Ok(true),
-                Ok(false) => {}
+                Ok(false) => {
+                    consecutive_errs = 0;
+                }
                 Err(e) => {
+                    consecutive_errs += 1;
                     eprintln!("[Brain] tick error: {e}");
                     emit_telemetry(&self.bb, "tick_error", &e.0);
                     if let Some(act) = self.active.take() {
                         act.cancel(ctl);
+                    }
+                    if consecutive_errs >= 15
+                        && (e.0.contains("os error 2")
+                            || e.0.contains("Connection refused")
+                            || e.0.contains("Broken pipe"))
+                    {
+                        eprintln!(
+                            "[Brain] Horizon socket gone ({consecutive_errs} errors); exiting for supervisor relaunch."
+                        );
+                        return Err(e);
                     }
                     std::thread::sleep(Duration::from_millis(400));
                 }
