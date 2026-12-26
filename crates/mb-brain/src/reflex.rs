@@ -227,8 +227,26 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
     // 3. Live-verified, dry-shore-targeted Lava / Fire / Magma escape (never runs blind `move back` into lava!).
     let foot = bb.world.name_at(st.block_pos).to_string();
     let below = bb.world.name_at(st.block_pos.offset(0, -1, 0)).to_string();
-    if foot.contains("lava") || foot == "fire" || below.contains("lava") || below == "magma_block" {
-        let live_f = ctl.block(st.block_pos).unwrap_or_else(|_| foot.clone());
+    let blaze_near = st.is_nether()
+        && bb
+            .nearest_entity(&["blaze", "small_fireball"], 14.0)
+            .is_some();
+    let live_foot_fire = blaze_near
+        && ctl
+            .block(st.block_pos)
+            .is_ok_and(|b| b.ends_with("fire") && !b.contains("lava"));
+    if live_foot_fire
+        || foot.contains("lava")
+        || foot == "fire"
+        || foot == "soul_fire"
+        || below.contains("lava")
+        || below == "magma_block"
+    {
+        let live_f = if live_foot_fire {
+            "fire".to_string()
+        } else {
+            ctl.block(st.block_pos).unwrap_or_else(|_| foot.clone())
+        };
         let live_b = ctl
             .block(st.block_pos.offset(0, -1, 0))
             .unwrap_or_else(|_| below.clone());
@@ -239,10 +257,13 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         {
             let _ = bb.world.sync_box(ctl, st.block_pos, 4, 3);
         } else if live_f.ends_with("fire") && !live_f.contains("lava") && !live_b.contains("lava") {
-            // Punch out ground fire at our feet in 1 tick instead of sprint-jumping out of cover!
+            // Punch out ground fire at our feet in 1 tick and immediately re-raise shield!
             bb.set_shield(ctl, false);
             let _ = ctl.break_block(st.block_pos, 2);
             bb.world.clear_block(st.block_pos);
+            if blaze_near && bb.has_shield_equipped() {
+                bb.set_shield(ctl, true);
+            }
             return Ok(ReflexOutcome::Handled("extinguish_fire"));
         } else {
             bb.set_shield(ctl, false);
@@ -379,7 +400,22 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         bb.drowning_swimming = false;
     }
 
-    // 5. Dragon's Breath (`area_effect_cloud`) or incoming Ghast `fireball` dodge/deflect!
+    // 5. Incoming Blaze `small_fireball` shield-block, Ghast `fireball` deflect, or Dragon's Breath dodge!
+    if let Some(sfb) = bb.nearest_entity(&["small_fireball"], 8.5) {
+        let pos = sfb.pos;
+        if bb.has_shield_equipped() {
+            close_gui(ctl, bb);
+            let _ = ctl.stop();
+            let _ = ctl.look_at(pos.0, pos.1, pos.2);
+            bb.set_shield(ctl, true);
+            let _ = ctl.run_raw(&["wait", "3"]);
+            return Ok(ReflexOutcome::Handled("block_blaze_fireball"));
+        }
+        let (ax, az) = pick_safe_escape_bearing(bb, pos);
+        let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
+        let _ = ctl.run_raw(&["move", "forward", "0.7", "--sprint"]);
+        return Ok(ReflexOutcome::Handled("dodge_blaze_fireball"));
+    }
     if let Some(fb) = bb.nearest_entity(&["fireball", "dragon_fireball"], 6.5) {
         let id = fb.id.clone();
         let pos = fb.pos;
