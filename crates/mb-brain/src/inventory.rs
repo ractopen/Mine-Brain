@@ -291,21 +291,44 @@ pub fn prune_clutter(
         let _ = ctl.close_screen();
     }
     let cur = bb.snap.state.block_pos;
-    let lava_opt = bb.world.find_named(&["lava"], cur, 6.0).into_iter().next();
+    let eye = (
+        bb.snap.state.pos.0,
+        bb.snap.state.pos.1 + 1.62,
+        bb.snap.state.pos.2,
+    );
+    // Only incinerate into EXPOSED lava with clear line-of-sight (never buried lava under obsidian!).
+    let lava_opt = bb
+        .world
+        .find_named(&["lava"], cur, 6.0)
+        .into_iter()
+        .find(|&lp| {
+            lp.dist(cur) >= 1.5
+                && is_air_like(bb.world.name_at(lp.offset(0, 1, 0)))
+                && bb.world.has_line_of_sight(
+                    eye,
+                    (lp.x as f64 + 0.5, lp.y as f64 + 1.05, lp.z as f64 + 0.5),
+                )
+        });
     let pit_opt = if lava_opt.is_none() {
         dig_sealed_pit(ctl, bb)
     } else {
         None
     };
     let aim_target = if let Some(lp) = lava_opt {
-        Some((lp.x as f64 + 0.5, lp.y as f64 + 0.5, lp.z as f64 + 0.5))
+        Some((lp.x as f64 + 0.5, lp.y as f64 + 0.7, lp.z as f64 + 0.5))
     } else if let Some((_, bot, _)) = &pit_opt {
         Some((bot.x as f64 + 0.5, bot.y as f64 + 0.2, bot.z as f64 + 0.5))
     } else {
         [(1, 0), (-1, 0), (0, 1), (0, -1)]
             .into_iter()
             .find(|&(dx, dz)| {
-                (1..=4).all(|k| is_air_like(bb.world.name_at(cur.offset(dx * k, 1, dz * k))))
+                (1..=4).all(|k| {
+                    is_air_like(bb.world.name_at(cur.offset(dx * k, 1, dz * k)))
+                        && !bb
+                            .world
+                            .name_at(cur.offset(dx * k, 0, dz * k))
+                            .contains("water")
+                })
             })
             .map(|(dx, dz)| {
                 (
@@ -318,6 +341,7 @@ pub fn prune_clutter(
     if lava_opt.is_none() && pit_opt.is_none() && aim_target.is_none() {
         return Ok(0);
     }
+    let before_free = bb.free_slots();
     let mut dropped = 0usize;
     for (slot, name) in trash.into_iter().take(10) {
         if (0..=8).contains(&slot) {
@@ -335,6 +359,13 @@ pub fn prune_clutter(
         if ctl.run_raw(&["drop", "all"]).is_ok() {
             dropped += 1;
             println!("[Inventory] Pruned {name} (slot {slot})");
+            if dropped == 1 && pit_opt.is_none() {
+                let _ = ctl.run_raw(&["wait", "4"]);
+                let _ = bb.refresh(ctl);
+                if bb.free_slots() <= before_free {
+                    break;
+                }
+            }
         }
     }
     if let Some((top, _, cap)) = pit_opt {
