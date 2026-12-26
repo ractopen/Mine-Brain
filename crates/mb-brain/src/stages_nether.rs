@@ -385,6 +385,24 @@ pub fn step_nether_stage(
         .slots
         .iter()
         .any(|s| s.count > 0 && s.item == "diamond_pickaxe" && s.damage >= 1150);
+    // Craft a backup diamond_pickaxe if current one is nearly spent (< 110 uses) and we have 3+ diamonds.
+    let dia_critical = bb
+        .snap
+        .slots
+        .iter()
+        .all(|s| s.item != "diamond_pickaxe" || s.damage >= 1450);
+    if dia_critical
+        && bb.count("diamond") >= 3
+        && bb.wood_plank_equivalents() >= 2
+        && bb
+            .nearest_entity(
+                &["blaze", "wither_skeleton", "skeleton", "ghast", "zombie"],
+                8.0,
+            )
+            .is_none()
+    {
+        let _ = craft_recipe(ctl, bb, "diamond_pickaxe");
+    }
     if dia_low
         && bb.count("stone_pickaxe") == 0
         && bb.count_any(mb_world::rules::STONE_MATS) >= 3
