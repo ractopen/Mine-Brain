@@ -117,7 +117,7 @@ pub fn consult_on_stall(bb: &mut Blackboard, last_call: &mut Option<Instant>) ->
     let st = &bb.snap.state;
     let hostiles = trace::nearest_hostiles_json(bb, 16.0, 3);
     let prompt = format!(
-        "Minecraft AI stalled. Stage={} Pos={:?} HP={:.1} Food={} Shield={} Rods={} Pearls={} Decision={} Hostiles={}. Reply with ONE word only: REPOSITION, BREAK_PEEK, RETREAT_HEAL, or CONTINUE.",
+        "Minecraft AI stalled 16s. Stage={} Pos={:?} HP={:.1} Food={} Shield={} Rods={} Pearls={} Decision={} Hostiles={}. If HP>=15 and los=false, prefer BREAK_PEEK or REPOSITION (not CONTINUE). Reply ONE word: REPOSITION, BREAK_PEEK, RETREAT_HEAL, or CONTINUE.",
         bb.current_stage,
         st.block_pos.as_array(),
         st.health,

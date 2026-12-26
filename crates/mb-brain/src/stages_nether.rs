@@ -382,8 +382,8 @@ fn step_blaze_combat(
             }
         } else if !has_los
             && bdist <= 8.0
-            && (bpos.1 - st.pos.1).abs() <= if close_blazes <= 2 { 4.5 } else { 2.8 }
-            && (close_blazes <= 2 || (st.health >= 15.0 && bdist <= 5.0))
+            && (bpos.1 - st.pos.1).abs() <= if close_blazes <= 2 { 4.5 } else { 3.8 }
+            && (close_blazes <= 2 || (st.health >= 15.0 && bdist <= 5.5))
         {
             bb.last_decision = format!("blaze:peek_wall(d={bdist:.1},n={close_blazes})");
             // Open a one-block eye-level firing window: step at 0.2m so we match has_line_of_sight.
