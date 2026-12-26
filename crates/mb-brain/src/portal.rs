@@ -11,7 +11,7 @@ use crate::loot::parse_locate_coords;
 use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
-use mb_world::blocks::{is_air_like, is_hazard, is_liquid, is_unbreakable};
+use mb_world::blocks::{is_air_like, is_hazard, is_liquid, is_passable, is_unbreakable};
 use mb_world::rules::{STONE_MATS, can_harvest};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -190,6 +190,204 @@ fn reclaim_nearby_water(ctl: &dyn HorizonClient, bb: &mut Blackboard) {
     }
 }
 
+/// True when standing next to an open drop, water, or lava at foot-floor level (sneak to hold edge).
+pub(crate) fn is_on_edge(bb: &Blackboard, cur: BlockPos) -> bool {
+    [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
+        let floor = bb.world.name_at(cur.offset(dx, -1, dz));
+        let side = bb.world.name_at(cur.offset(dx, 0, dz));
+        is_air_like(floor) || is_liquid(floor) || is_hazard(floor) || is_hazard(side)
+    })
+}
+
+/// Remove nearby water sources and dam adjacent flowing water so obsidian mines dry at full speed
+/// (water contact or floating cuts mining speed 5x and pushes the player into lava).
+pub(crate) fn dam_nearby_water(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> bool {
+    let cur = bb.snap.state.block_pos;
+    let _ = bb.world.sync_box(ctl, cur, 5, 3);
+    reclaim_nearby_water(ctl, bb);
+    let _ = bb.refresh(ctl);
+    let cur = bb.snap.state.block_pos;
+    let _ = bb.world.sync_box(ctl, cur, 5, 3);
+
+    // 1. Plug any remaining [level=0] water source within 3.5m (e.g. cave spring when bucket is full).
+    if let Some(dam_blk) = bb.throwaway_block() {
+        let sources: Vec<BlockPos> = bb
+            .world
+            .find_raw_state("minecraft:water[level=0]", cur, 3.6)
+            .into_iter()
+            .filter(|&p| p != cur && p != cur.offset(0, 1, 0))
+            .collect();
+        for src in sources.into_iter().take(4) {
+            if select_or_swap(ctl, bb, &dam_blk).unwrap_or(false)
+                && ctl.place(src, Some(&dam_blk), false).is_ok()
+            {
+                bb.world.set_block(src, format!("minecraft:{dam_blk}"));
+            }
+        }
+        // 2. Dam any adjacent flowing water cell touching our feet or head so current stops pushing us.
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            for dy in [0_i32, 1] {
+                let adj = cur.offset(dx, dy, dz);
+                if bb.world.name_at(adj).contains("water") {
+                    let below = bb.world.name_at(adj.offset(0, -1, 0));
+                    if !is_air_like(below)
+                        && !is_liquid(below)
+                        && select_or_swap(ctl, bb, &dam_blk).unwrap_or(false)
+                        && ctl.place(adj, Some(&dam_blk), false).is_ok()
+                    {
+                        bb.world.set_block(adj, format!("minecraft:{dam_blk}"));
+                    }
+                }
+            }
+        }
+        let _ = ctl.run_raw(&["wait", "8"]);
+        let _ = bb.world.sync_box(ctl, cur, 4, 3);
+        let _ = bb.refresh(ctl);
+    }
+
+    // 3. If our feet are STILL in water, step onto the nearest dry solid non-lava-adjacent block.
+    let now = bb.snap.state.block_pos;
+    let wet_now = bb.world.name_at(now).contains("water")
+        || bb.world.name_at(now.offset(0, 1, 0)).contains("water");
+    if wet_now {
+        for r in [1_i32, 2] {
+            for (dx, dz) in [(r, 0), (-r, 0), (0, r), (0, -r)] {
+                for dy in [0_i32, 1] {
+                    let cand = now.offset(dx, dy, dz);
+                    let (dry, _) = bb.world.safe_step_info(cand);
+                    let no_adj_lava = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .all(|&(lx, lz)| !is_hazard(bb.world.name_at(cand.offset(lx, 0, lz))));
+                    if dry
+                        && no_adj_lava
+                        && is_air_like(bb.world.name_at(cand.offset(0, 1, 0)))
+                        && ctl.goto(cand, 0.4, false, 3).is_ok()
+                    {
+                        let _ = bb.refresh(ctl);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    let fin = bb.snap.state.block_pos;
+    let foot_live = ctl.block(fin).unwrap_or_default();
+    let head_live = ctl.block(fin.offset(0, 1, 0)).unwrap_or_default();
+    !foot_live.contains("water") && !head_live.contains("water") && bb.snap.state.on_ground
+}
+
+/// Interruptible, surround-aware, edge-safe obsidian mining (~9.4s dry with diamond_pickaxe).
+/// Polls every 180ms so creepers, lava, HP drops, or incoming water preempt immediately instead of
+/// freezing blind inside a blocking 18s `break_block` call.
+pub(crate) fn mine_obsidian_watched(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    pos: BlockPos,
+) -> CtlResult<bool> {
+    bb.refresh(ctl)?;
+    let cur = bb.snap.state.block_pos;
+    if cur.dist(pos) > 3.6 {
+        return Ok(false);
+    }
+    // Never slow-mine obsidian (5x penalty!) while touching water or floating.
+    let foot_live = ctl.block(cur).unwrap_or_default();
+    let head_live = ctl.block(cur.offset(0, 1, 0)).unwrap_or_default();
+    if (foot_live.contains("water") || head_live.contains("water") || !bb.snap.state.on_ground)
+        && !dam_nearby_water(ctl, bb)
+    {
+        return Ok(false);
+    }
+    if bb.snap.state.block_pos.dist(pos) > 3.6 {
+        return Ok(false);
+    }
+    if !select_or_swap(ctl, bb, "diamond_pickaxe")? {
+        return Ok(false);
+    }
+    let sneak = is_on_edge(bb, bb.snap.state.block_pos);
+    let _ = ctl.look_at(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5);
+    if sneak {
+        let _ = ctl.run_raw(&["key", "shift", "down"]);
+    }
+    let _ = ctl.run_raw(&["mouse", "left", "down"]);
+    let t0 = Instant::now();
+    let limit = Duration::from_millis(13_500);
+    let mut broken = false;
+    while t0.elapsed() < limit {
+        if let Ok(live) = ctl.block(pos) {
+            if is_air_like(&live) || is_passable(&live) {
+                broken = true;
+                break;
+            }
+        }
+        bb.refresh(ctl)?;
+        let now = bb.snap.state.block_pos;
+        let danger = bb.damage_taken.is_some()
+            || bb.snap.state.air <= 120
+            || bb.snap.state.health <= bb.params.min_hp
+            || is_hazard(bb.world.name_at(now))
+            || is_hazard(bb.world.name_at(now.offset(0, -1, 0)))
+            || bb
+                .snap
+                .entities
+                .iter()
+                .any(|e| e.kind == "hostile" && e.distance <= 12.0);
+        if danger {
+            let _ = ctl.run_raw(&["mouse", "left", "up"]);
+            if sneak {
+                let _ = ctl.run_raw(&["key", "shift", "up"]);
+            }
+            if handle_nav_reflex(ctl, bb)? {
+                return Ok(false);
+            }
+            // Safe (e.g. walled mob): re-check aim/pickaxe and resume holding left click.
+            if bb.snap.state.block_pos.dist(pos) > 3.6 {
+                return Ok(false);
+            }
+            let _ = ctl.select("diamond_pickaxe");
+            let _ = ctl.look_at(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5);
+            if sneak {
+                let _ = ctl.run_raw(&["key", "shift", "down"]);
+            }
+            let _ = ctl.run_raw(&["mouse", "left", "down"]);
+            continue;
+        }
+        // Abort immediately if flowing water reaches our feet, we float, or we drift out of reach.
+        let now_foot = ctl.block(now).unwrap_or_default();
+        if now_foot.contains("water") || !bb.snap.state.on_ground || now.dist(pos) > 3.8 {
+            let _ = ctl.run_raw(&["mouse", "left", "up"]);
+            if sneak {
+                let _ = ctl.run_raw(&["key", "shift", "up"]);
+            }
+            let _ = dam_nearby_water(ctl, bb);
+            return Ok(false);
+        }
+        std::thread::sleep(Duration::from_millis(180));
+    }
+    let _ = ctl.run_raw(&["mouse", "left", "up"]);
+    if sneak {
+        let _ = ctl.run_raw(&["key", "shift", "up"]);
+    }
+    if broken {
+        bb.world.clear_block(pos);
+        trace::break_event(bb, true, pos, "obsidian");
+    } else {
+        trace::break_event(bb, false, pos, "obsidian");
+    }
+    Ok(broken)
+}
+
+fn safe_pickup_obsidian(ctl: &dyn HorizonClient, bb: &mut Blackboard, pos: BlockPos) {
+    let _ = bb.world.sync_box(ctl, pos, 2, 2);
+    let below = bb.world.name_at(pos.offset(0, -1, 0));
+    let lava_around = [(0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)]
+        .iter()
+        .any(|&(dx, dy, dz)| is_hazard(bb.world.name_at(pos.offset(dx, dy, dz))));
+    let (dry, _) = bb.world.safe_step_info(pos);
+    if dry && !lava_around && !is_air_like(below) && !is_liquid(below) {
+        let _ = ctl.goto(pos, 0.45, false, 4);
+    }
+}
+
 fn mine_safe_local_obsidian(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -200,10 +398,15 @@ fn mine_safe_local_obsidian(
     let _ = bb.world.sync_box(ctl, cur, 8, 4);
     let mut mined = 0;
 
-    // Pass 1: If standing on DRY ground next to water-covered obsidian (e.g. 2-deep lava lake),
-    // mine reachable water-topped obsidian first — flowing water instantly quenches any lava below!
-    let player_dry = !bb.world.name_at(cur).contains("water")
-        && !bb.world.name_at(cur.offset(0, 1, 0)).contains("water");
+    // Pass 1: If standing DRY next to water-covered obsidian (e.g. 2-deep lava lake),
+    // dam any flow touching our feet first, then mine reachable water-topped obsidian safely!
+    let mut player_dry = !bb.world.name_at(cur).contains("water")
+        && !bb.world.name_at(cur.offset(0, 1, 0)).contains("water")
+        && bb.snap.state.on_ground;
+    if !player_dry {
+        player_dry = dam_nearby_water(ctl, bb);
+    }
+    let cur = bb.snap.state.block_pos;
     if player_dry && bb.count("obsidian") < target {
         let mut quenched: Vec<BlockPos> = bb
             .world
@@ -238,19 +441,18 @@ fn mine_safe_local_obsidian(
                 {
                     let _ = crate::action::break_block_cached(ctl, bb, head_blk, 4);
                 }
-                let _ = select_or_swap(ctl, bb, "diamond_pickaxe");
-                if crate::action::break_block_cached(ctl, bb, pos, 18) {
+                if mine_obsidian_watched(ctl, bb, pos)? {
                     mined += 1;
                     let _ = ctl.run_raw(&["wait", "6"]);
-                    let _ = ctl.collect(4);
+                    safe_pickup_obsidian(ctl, bb, pos);
                     bb.refresh(ctl)?;
                 }
             }
         }
     }
 
-    // Pass 2: Reclaim water source cleanly, sync cache, and harvest any dry lava-free obsidian.
-    reclaim_nearby_water(ctl, bb);
+    // Pass 2: Reclaim water source, dam any leftover flow, sync cache, and harvest dry obsidian.
+    let _ = dam_nearby_water(ctl, bb);
     bb.refresh(ctl)?;
     if bb.count("obsidian") >= target {
         return Ok(mined);
@@ -281,14 +483,14 @@ fn mine_safe_local_obsidian(
         }
         if bb.snap.state.block_pos.dist(pos) > 3.5 {
             let _ = navigate_step_blocking(ctl, bb, pos.offset(0, 1, 0), 1, 14);
+            bb.refresh(ctl)?;
         }
-        let _ = ctl.select("diamond_pickaxe");
-        if crate::action::break_block_cached(ctl, bb, pos, 18) {
+        if bb.snap.state.block_pos.dist(pos) > 3.6 {
+            continue;
+        }
+        if mine_obsidian_watched(ctl, bb, pos)? {
             mined += 1;
-            let (dry, _) = bb.world.safe_step_info(pos);
-            if dry {
-                let _ = ctl.goto(pos, 0.45, false, 4);
-            }
+            safe_pickup_obsidian(ctl, bb, pos);
             bb.refresh(ctl)?;
         }
     }
@@ -494,14 +696,31 @@ pub fn gather_obsidian(
             continue;
         }
         if select_or_swap(ctl, bb, "water_bucket")? {
+            let is_two_deep = is_liquid(bb.world.name_at(lpos.offset(0, -1, 0)));
             let _ = ctl.look_at(
                 pour_at.x as f64 + 0.5,
                 pour_at.y as f64 + 1.0,
                 pour_at.z as f64 + 0.5,
             );
             let _ = ctl.use_item();
-            // Let water spread 4-5 blocks across the lava lake before scooping back up.
+            // Let water spread 4-5 blocks across the lava lake to cast obsidian.
             let _ = ctl.run_raw(&["wait", "24"]);
+            if !is_two_deep {
+                // 1-deep lava: immediately scoop water back up and let floor drain dry before mining.
+                reclaim_nearby_water(ctl, bb);
+                let _ = ctl.run_raw(&["wait", "10"]);
+            } else {
+                // 2-deep lava: step 1 block back onto dry ground away from lava while water quenches below.
+                let back =
+                    stand.offset((stand.x - lpos.x).signum(), 0, (stand.z - lpos.z).signum());
+                if is_air_like(bb.world.name_at(back))
+                    && is_air_like(bb.world.name_at(back.offset(0, 1, 0)))
+                    && !is_air_like(bb.world.name_at(back.offset(0, -1, 0)))
+                    && !is_liquid(bb.world.name_at(back.offset(0, -1, 0)))
+                {
+                    let _ = ctl.goto(back, 0.4, false, 3);
+                }
+            }
             let _ = bb.world.sync_box(ctl, stand, 10, 5);
         }
         let mined = mine_safe_local_obsidian(ctl, bb, target)?;
@@ -642,4 +861,26 @@ pub fn safe_dig_down_to(
         let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 6, 8);
     }
     Ok(bb.snap.state.block_pos.y <= target_y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::blackboard::Blackboard;
+
+    #[test]
+    fn edge_detector_spots_adjacent_lava_or_drop() {
+        let mut bb = Blackboard::new(true, 10.0);
+        let cur = BlockPos::new(0, -54, 0);
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            bb.world
+                .set_block(cur.offset(dx, -1, dz), "minecraft:deepslate");
+            bb.world.set_block(cur.offset(dx, 0, dz), "minecraft:air");
+        }
+        assert!(!is_on_edge(&bb, cur));
+        // Exposed lava next to our obsidian ledge -> must sneak!
+        bb.world
+            .set_block(cur.offset(1, -1, 0), "minecraft:lava[level=0]");
+        assert!(is_on_edge(&bb, cur));
+    }
 }
