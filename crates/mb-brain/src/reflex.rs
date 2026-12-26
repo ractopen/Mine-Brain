@@ -467,20 +467,31 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let _ = ctl.stop();
         let (ax, az) = pick_safe_escape_bearing(bb, mpos);
         let p0 = st.pos;
-        // Run FAR without spam-jumping (2.4s vs ranged breaks 16m aggro in one hop!).
-        let _ = ctl.look_at(ax, p0.1 + 1.0, az);
-        let flee_secs = if RANGED_HOSTILES.contains(&mtype.as_str()) {
-            "2.4"
-        } else {
-            "1.6"
-        };
-        let _ = ctl.run_raw(&["move", "forward", flee_secs, "--sprint"]);
-        let moved = ctl
-            .state()
-            .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 2.5)
-            .unwrap_or(false);
+        // On hilly surface, use native `goto` first (auto-steps 1-block hills cleanly without burning
+        // hunger); if blocked or underground, sprint-jump away or barricade dead-end tunnels!
+        let mut moved = false;
+        if p0.1 >= 55.0 {
+            let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 2.5, true, 3);
+            moved = ctl
+                .state()
+                .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 3.0)
+                .unwrap_or(false);
+        }
         if !moved {
-            let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 2.0, true, 3);
+            let _ = ctl.look_at(ax, p0.1 + 1.0, az);
+            let flee_secs = if RANGED_HOSTILES.contains(&mtype.as_str()) {
+                "2.0"
+            } else {
+                "1.5"
+            };
+            let _ = ctl.run_raw(&["move", "forward", flee_secs, "--sprint", "--jump"]);
+            moved = ctl
+                .state()
+                .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 2.5)
+                .unwrap_or(false);
+        }
+        if !moved {
+            let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 2.0, true, 2);
             let still_stuck = ctl
                 .state()
                 .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) < 1.5)

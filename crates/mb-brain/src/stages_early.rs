@@ -332,6 +332,7 @@ pub fn step_early_stage(
             if bb.count("water_bucket") == 0
                 && bb.count("bucket") > 0
                 && bb.snap.state.block_pos.y >= 20
+                && bb.snap.state.is_daytime()
             {
                 let _ = crate::portal::ensure_water_bucket(ctl, bb);
             }
