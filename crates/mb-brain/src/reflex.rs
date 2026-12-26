@@ -503,14 +503,20 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && mdist <= 4.0
             && hostiles_near <= 1
             && ranged_near == 0;
+        // Wither Skeletons match our speed, so fleeing only hands them free hits (and Wither
+        // ticks); trade blows with shield + sword instead (20 HP = ~3 diamond sword hits).
+        let wither_duel = mtype == "wither_skeleton"
+            && bb.best_weapon().is_some()
+            && st.health >= 6.0
+            && mdist <= 6.5;
         let can_fight = mtype != "creeper"
-            && (mtype != "wither_skeleton" || (st.health >= 16.0 && mdist <= 3.3 && shielded))
-            && ((bb.best_weapon().is_some()
-                && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged)
-                    || (st.health >= 12.0
-                        && mdist <= 10.0
-                        && hostiles_near <= 2
-                        && ranged_near <= 1)))
+            && (wither_duel
+                || (bb.best_weapon().is_some()
+                    && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged)
+                        || (st.health >= 12.0
+                            && mdist <= 10.0
+                            && hostiles_near <= 2
+                            && ranged_near <= 1)))
                 || lone_melee_unarmed
                 || cornered_lone_zombie);
         if can_fight {
