@@ -489,7 +489,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 || (wither_near && st.health < 12.0)
                 || (ranged_near >= 2 && st.health < 12.0)
         };
-        if (want_pillbox || (crowd >= 1 && st.health < if armor_pieces >= 3 { 11.0 } else { 18.0 }))
+        if (want_pillbox || (crowd >= 1 && st.health < if armor_pieces >= 3 { 16.5 } else { 18.0 }))
             && mdist >= 2.2
             && bb.throwaway_block().is_some()
         {
