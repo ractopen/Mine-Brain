@@ -293,26 +293,17 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["wait", "11"]);
             }
         } else if close_blazes >= 3 && has_los {
-            // 3+ Blazes in LOS: back up behind cover with shield raised continuously!
-            let p0 = st.pos;
+            // 3+ Blazes in LOS: back up behind cover with shield raised continuously; never
+            // drop shield to sprint-charge into 3+ Blazes when backed against a wall.
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
                 let _ = ctl.run_raw(&["key", "shift", "down"]);
                 bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["move", "back", "0.65"]);
-                let _ = ctl.run_raw(&["wait", "10"]);
+                let _ = ctl.run_raw(&["wait", "8"]);
                 let _ = ctl.run_raw(&["key", "shift", "up"]);
             } else {
                 let _ = ctl.run_raw(&["move", "back", "0.75"]);
-            }
-            if bdist <= 6.0
-                && ctl
-                    .state()
-                    .is_ok_and(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) < 0.25)
-            {
-                bb.set_shield(ctl, false);
-                let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
-                let _ = ctl.run_raw(&["move", "forward", "0.45", "--sprint"]);
             }
         } else if close_blazes == 2 && has_los && st.health >= 14.5 {
             // 2 Blazes in LOS: walk forward WITH shield raised to block fireballs while
@@ -363,11 +354,14 @@ fn step_blaze_combat(
             } else {
                 let _ = ctl.run_raw(&["wait", "2"]);
             }
-        } else if !has_los && bdist <= 8.0 && (bpos.1 - st.pos.1).abs() <= 2.5 && blazes.len() <= 2
+        } else if !has_los
+            && bdist <= 8.0
+            && (bpos.1 - st.pos.1).abs() <= 2.8
+            && (blazes.len() <= 2 || (st.health >= 15.0 && bdist <= 5.0))
         {
             bb.set_shield(ctl, false);
-            // Open a one-block firing window on the same level: break the first solid block on
-            // the line toward the Blaze, or route around if no reachable wall block is found.
+            // Open a one-block eye-level firing window: break the first solid block on the
+            // line toward the Blaze, or route around (only when <=2 Blazes) if blocked.
             let (dx, dy, dz) = (bpos.0 - eye.0, bpos.1 + 1.1 - eye.1, bpos.2 - eye.2);
             let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.1);
             let wall = (1..=((len * 2.0) as i32))
@@ -385,15 +379,23 @@ fn step_blaze_combat(
                         && !bb.bad_targets.contains(&p))
                     .then_some(p)
                 });
-            if let Some(w) = wall.filter(|w| w.dist(st.block_pos) <= 4.2) {
+            if let Some(w) = wall.filter(|w| {
+                w.dist(st.block_pos) <= 4.2 && (blazes.len() <= 2 || w.y > st.block_pos.y)
+            }) {
                 if !break_block_cached(ctl, bb, w, 6) {
                     bb.bad_targets.insert(w);
-                    let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
-                    let _ = navigate_step_blocking(ctl, bb, bblock, 4, 6);
+                    if blazes.len() <= 2 {
+                        let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
+                        let _ = navigate_step_blocking(ctl, bb, bblock, 4, 6);
+                    }
                 }
-            } else {
+            } else if blazes.len() <= 2 {
                 let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
                 let _ = navigate_step_blocking(ctl, bb, bblock, 4, 6);
+            } else if shielded {
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+                bb.set_shield(ctl, true);
+                let _ = ctl.run_raw(&["wait", "2"]);
             }
         } else if bdist > 9.0 || blazes.len() <= 2 {
             bb.set_shield(ctl, false);
