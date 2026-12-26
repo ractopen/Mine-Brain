@@ -476,17 +476,19 @@ pub fn mine_targets_until(
             let _ = crate::inventory::prune_clutter(ctl, bb, 8);
         }
         let mut cur = bb.snap.state.block_pos;
-        let local: Vec<BlockPos> = bb
+        let mut local: Vec<BlockPos> = bb
             .world
-            .find_named(blocks, cur, 4.5)
+            .find_named(blocks, cur, 4.0)
             .into_iter()
             .filter(|&p| {
                 !bb.bad_targets.contains(&p)
+                    && p.dist(cur) <= 3.6
                     && bb.world.has_exposed_face(p)
                     && bb.world.is_safe_break(p)
                     && !is_utility_station(bb.world.name_at(p))
             })
             .collect();
+        local.sort_by(|a, b| a.dist2(cur).total_cmp(&b.dist2(cur)));
         if !local.is_empty() {
             let before = bb.count_any(count_items);
             let mut last = None;
