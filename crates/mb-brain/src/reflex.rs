@@ -499,7 +499,15 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             return Ok(ReflexOutcome::Handled("creeper_reflex"));
         }
         // If hurt and food < 19 with enough spacing, eat to keep saturation + fast regen active!
-        if st.health <= 12.0 && st.food < 19 && mdist >= 5.5 {
+        if st.health <= 12.0
+            && st.food < 19
+            && mdist
+                >= if bb.current_stage == "06_nether_fortress_and_blazes" {
+                    9.5
+                } else {
+                    5.5
+                }
+        {
             if let Some(food) = bb.best_food() {
                 close_gui(ctl, bb);
                 return Ok(ReflexOutcome::RequestEat(food));
@@ -661,7 +669,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             if !bb.shield_held {
                 let _ = ctl.stop();
             }
-            if st.health < 12.0 && st.food < 19 && (ranged_near <= 1 || mdist > 7.0) {
+            if st.health < 12.0 && st.food < 19 && (mdist > 9.5 || !mob_has_los) {
                 if let Some(food) = bb.best_food() {
                     bb.set_shield(ctl, false);
                     return Ok(ReflexOutcome::RequestEat(food));
