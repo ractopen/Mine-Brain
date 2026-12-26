@@ -315,7 +315,7 @@ fn step_blaze_combat(
             } else {
                 let _ = ctl.run_raw(&["move", "forward", "0.6", "--sprint"]);
             }
-        } else if has_los && bdist <= 14.0 && blazes.len() <= 2 {
+        } else if has_los && bdist <= 14.0 && close_blazes <= 2 {
             // 1-2 Blazes: if hovering > 2.8m overhead, hold shield continuously at 10 Hz!
             if bpos.1 - st.pos.1 > 2.8 {
                 if shielded {
@@ -345,7 +345,7 @@ fn step_blaze_combat(
                     let _ = navigate_step_blocking(ctl, bb, bblock, 2, 4);
                 }
             }
-        } else if has_los && bdist > 5.5 && blazes.len() >= 3 {
+        } else if has_los && bdist > 5.5 && close_blazes >= 3 {
             // 3+ Blazes in the room: hold doorway/cover with continuous shield at 10 Hz!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
@@ -356,8 +356,8 @@ fn step_blaze_combat(
             }
         } else if !has_los
             && bdist <= 8.0
-            && (bpos.1 - st.pos.1).abs() <= 2.8
-            && (blazes.len() <= 2 || (st.health >= 15.0 && bdist <= 5.0))
+            && (bpos.1 - st.pos.1).abs() <= if close_blazes <= 2 { 4.5 } else { 2.8 }
+            && (close_blazes <= 2 || (st.health >= 15.0 && bdist <= 5.0))
         {
             bb.set_shield(ctl, false);
             // Open a one-block eye-level firing window: break the first solid block on the
@@ -380,28 +380,29 @@ fn step_blaze_combat(
                     .then_some(p)
                 });
             if let Some(w) = wall.filter(|w| {
-                w.dist(st.block_pos) <= 4.2 && (blazes.len() <= 2 || w.y > st.block_pos.y)
+                w.dist(st.block_pos) <= 4.2 && (close_blazes <= 2 || w.y > st.block_pos.y)
             }) {
                 if !break_block_cached(ctl, bb, w, 6) {
                     bb.bad_targets.insert(w);
-                    if blazes.len() <= 2 {
+                    if close_blazes <= 2 {
                         let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
-                        let _ = navigate_step_blocking(ctl, bb, bblock, 4, 6);
+                        let _ = navigate_step_blocking(ctl, bb, bblock, 2, 6);
                     }
                 }
-            } else if blazes.len() <= 2 {
+            } else if close_blazes <= 2 {
                 let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
-                let _ = navigate_step_blocking(ctl, bb, bblock, 4, 6);
+                let _ = navigate_step_blocking(ctl, bb, bblock, 2, 6);
             } else if shielded {
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
                 bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["wait", "2"]);
             }
-        } else if bdist > 9.0 || blazes.len() <= 2 {
+        } else if bdist > 9.0 || close_blazes <= 2 {
             bb.set_shield(ctl, false);
-            // Distant Blaze or <=2 Blazes behind walls: route to 6-block standoff so we stop in cover!
+            // Distant Blaze: route to 6-block standoff; <=2 nearby Blazes behind walls: close to 2m.
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
-            let _ = navigate_step_blocking(ctl, bb, bblock, 6, 8);
+            let near = if bdist > 9.0 { 6 } else { 2 };
+            let _ = navigate_step_blocking(ctl, bb, bblock, near, 8);
         } else {
             // 3+ Blazes right outside cover (<= 9m): hold peek-hole/cover with continuous shield at 10 Hz!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
