@@ -433,7 +433,27 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             .filter(|e| HOSTILES.contains(&e.mob_type.as_str()) && e.distance <= 10.0)
             .count();
         let armor_pieces = bb.snap.armor.iter().filter(|(_, a)| a.is_some()).count();
-        let can_rush_ranged = ranged_near <= 1 || (armor_pieces >= 2 && st.health >= 14.0);
+        let nether_or_end = st.is_nether() || st.is_end();
+        let can_rush_ranged = (!nether_or_end || mdist <= 5.5)
+            && (ranged_near <= 1 || (armor_pieces >= 2 && st.health >= 14.0));
+        // On Nether/End cliffs, block incoming arrows/fireballs from distant shooters instead of
+        // blindly sprinting across open drops toward them!
+        if nether_or_end
+            && shielded
+            && RANGED_HOSTILES.contains(&mtype.as_str())
+            && mdist > 5.5
+            && mdist <= 16.0
+        {
+            close_gui(ctl, bb);
+            let _ = ctl.stop();
+            let _ = ctl.look_at(mpos.0, mpos.1 + 1.2, mpos.2);
+            let _ = ctl.run_raw(&["key", "shift", "down"]);
+            let _ = ctl.run_raw(&["mouse", "right", "down"]);
+            let _ = ctl.run_raw(&["wait", "12"]);
+            let _ = ctl.run_raw(&["mouse", "right", "up"]);
+            let _ = ctl.run_raw(&["key", "shift", "up"]);
+            return Ok(ReflexOutcome::Handled("nether_shield_block"));
+        }
         // Fight decisively when healthy (`HP >= 12`) against 1-2 mobs (including lone zombie/skeleton)
         // with accurate aim, full weapon cooldown, and knockback spacing!
         let lone_melee_unarmed = !RANGED_HOSTILES.contains(&mtype.as_str())
