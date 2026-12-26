@@ -331,51 +331,56 @@ pub fn navigate_step_blocking(
                     let dx = (step.pos.x - prev.x).signum() as f64;
                     let dz = (step.pos.z - prev.z).signum() as f64;
                     let _ = select_or_swap(ctl, bb, &blk);
-                    // Authentic sneak-backward edge bridge: hold shift (cannot fall!), face away
-                    // from the gap, back up onto the edge, right-click the vertical side face of
-                    // `prev.offset(0, -1, 0)`, verify solid block placed, then step onto `step.pos`.
-                    let back_yaw = dx.atan2(-dz).to_degrees();
+                    // Fast bridge: hold shift only while placing `flr` directly in 1 tick; fall back
+                    // to sneak-backward edge placement only if direct place fails.
                     let _ = ctl.run_raw(&["key", "shift", "down"]);
-                    let _ = ctl.look(back_yaw, 78.0);
-                    let _ = ctl.run_raw(&["key", "s", "down"]);
-                    let _ = ctl.run_raw(&["wait", "8"]);
-                    let _ = ctl.run_raw(&["key", "s", "up"]);
-                    let _ = ctl.look_at(
-                        prev.x as f64 + 0.5 + 0.5 * dx,
-                        prev.y as f64 - 0.5,
-                        prev.z as f64 + 0.5 + 0.5 * dz,
-                    );
-                    let _ = ctl.use_item();
-                    let _ = ctl.run_raw(&["wait", "2"]);
+                    let _ = ctl.place(flr, Some(&blk), false);
                     let mut placed = ctl
                         .block(flr)
                         .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b));
                     if !placed {
-                        let _ = ctl.place(flr, Some(&blk), true);
+                        let back_yaw = dx.atan2(-dz).to_degrees();
+                        let _ = ctl.look(back_yaw, 78.0);
+                        let _ = ctl.run_raw(&["key", "s", "down"]);
+                        let _ = ctl.run_raw(&["wait", "6"]);
+                        let _ = ctl.run_raw(&["key", "s", "up"]);
+                        let _ = ctl.look_at(
+                            prev.x as f64 + 0.5 + 0.5 * dx,
+                            prev.y as f64 - 0.5,
+                            prev.z as f64 + 0.5 + 0.5 * dz,
+                        );
+                        let _ = ctl.use_item();
+                        let _ = ctl.run_raw(&["wait", "2"]);
                         placed = ctl
                             .block(flr)
                             .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b));
+                        if !placed {
+                            let _ = ctl.place(flr, Some(&blk), true);
+                            placed = ctl
+                                .block(flr)
+                                .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b));
+                        }
                     }
                     if placed {
                         bb.world.set_block(flr, format!("minecraft:{blk}"));
-                        // Step onto the center of the newly placed bridge block while STILL sneaking!
+                        // Block is solid under `step.pos`: release shift and walk at full speed!
+                        let _ = ctl.run_raw(&["key", "shift", "up"]);
                         let _ = ctl.look_at(
                             step.pos.x as f64 + 0.5,
                             step.pos.y as f64 + 0.5,
                             step.pos.z as f64 + 0.5,
                         );
                         let _ = ctl.run_raw(&["key", "w", "down"]);
-                        for _ in 0..14 {
+                        for _ in 0..8 {
                             let _ = ctl.run_raw(&["wait", "1"]);
                             if ctl.state().is_ok_and(|s| {
-                                (s.pos.0 - (step.pos.x as f64 + 0.5)).abs() < 0.28
-                                    && (s.pos.2 - (step.pos.z as f64 + 0.5)).abs() < 0.28
+                                (s.pos.0 - (step.pos.x as f64 + 0.5)).abs() < 0.32
+                                    && (s.pos.2 - (step.pos.z as f64 + 0.5)).abs() < 0.32
                             }) {
                                 break;
                             }
                         }
                         let _ = ctl.run_raw(&["key", "w", "up"]);
-                        let _ = ctl.run_raw(&["key", "shift", "up"]);
                         prev = step.pos;
                         i += 1;
                     } else {
