@@ -48,6 +48,8 @@ case "$cmd" in
     # ("title-screen" on the death screen leaves the world open and the swap gets overwritten).
     sock_send "click respawn" || true
     sleep 1.5
+    sock_send "close" || true
+    sleep 0.5
     sock_send "pause" || true
     sock_send "click save-and-quit-to-title" || true
     sleep 3
