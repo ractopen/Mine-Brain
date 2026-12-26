@@ -296,21 +296,17 @@ fn step_blaze_combat(
             if shielded && (close_blazes >= 2 || st.health < 11.0) {
                 bb.set_shield(ctl, true);
             }
-            let _ = ctl.run_raw(&["wait", "6"]);
+            let _ = ctl.run_raw(&["wait", "4"]);
         } else if bdist > 3.1 && bdist <= 4.5 && has_los && (close_blazes <= 2 || st.health >= 11.0)
         {
             bb.last_decision = format!("blaze:rush_melee(d={bdist:.1},n={close_blazes})");
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
-            if shielded && bdist > 3.4 {
-                bb.set_shield(ctl, true);
-            } else {
-                bb.set_shield(ctl, false);
-            }
-            let _ = ctl.run_raw(&["move", "forward", "0.35"]);
+            bb.set_shield(ctl, false);
+            let _ = ctl.run_raw(&["move", "forward", "0.25"]);
         } else if has_los
-            && bdist > 3.7
+            && bdist > 3.1
             && bdist <= 6.0
-            && bpos.1 - st.pos.1 > 2.4
+            && bpos.1 - st.pos.1 > 2.3
             && st.health >= 13.0
             && st.on_ground
             && is_air_like(bb.world.name_at(st.block_pos.offset(0, 2, 0)))
@@ -514,26 +510,19 @@ fn step_blaze_combat(
                 format!("blaze:3_cover_back(d={bdist:.1},n={close_blazes},los={has_los})");
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             let strafe = if ((bb.tick / 80) & 1) == 0 { "a" } else { "d" };
-            if shielded {
+            if shielded && has_los {
                 bb.set_shield(ctl, true);
-                let _ = ctl.run_raw(&["key", "s", "down"]);
-                let _ = ctl.run_raw(&["key", strafe, "down"]);
-                if (bb.tick & 7) == 0 && st.on_ground {
-                    let _ = ctl.run_raw(&["jump"]);
-                }
-                let _ = ctl.run_raw(&["wait", "5"]);
-                let _ = ctl.run_raw(&["key", strafe, "up"]);
-                let _ = ctl.run_raw(&["key", "s", "up"]);
             } else {
-                let _ = ctl.run_raw(&["key", "s", "down"]);
-                let _ = ctl.run_raw(&["key", strafe, "down"]);
-                if (bb.tick & 7) == 0 && st.on_ground {
-                    let _ = ctl.run_raw(&["jump"]);
-                }
-                let _ = ctl.run_raw(&["wait", "5"]);
-                let _ = ctl.run_raw(&["key", strafe, "up"]);
-                let _ = ctl.run_raw(&["key", "s", "up"]);
+                bb.set_shield(ctl, false);
             }
+            let _ = ctl.run_raw(&["key", "s", "down"]);
+            let _ = ctl.run_raw(&["key", strafe, "down"]);
+            if (bb.tick & 7) == 0 && st.on_ground {
+                let _ = ctl.run_raw(&["jump"]);
+            }
+            let _ = ctl.run_raw(&["wait", "5"]);
+            let _ = ctl.run_raw(&["key", strafe, "up"]);
+            let _ = ctl.run_raw(&["key", "s", "up"]);
         }
         return Ok(None);
     }
