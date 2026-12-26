@@ -219,15 +219,19 @@ pub fn break_block_cached(
         return false;
     }
     if let Some(tool) = best_tool_for_block(&blk, &bb.snap.slots) {
-        if bb.snap.state.held.as_deref() != Some(tool.as_str())
-            && !select_or_swap(ctl, bb, &tool).unwrap_or(false)
-        {
-            let _ = bb.refresh(ctl);
-            if !can_harvest(&blk, &bb.snap.slots) {
-                return false;
-            }
-            if let Some(t2) = best_tool_for_block(&blk, &bb.snap.slots) {
-                let _ = select_or_swap(ctl, bb, &t2);
+        if bb.snap.state.held.as_deref() != Some(tool.as_str()) {
+            if select_or_swap(ctl, bb, &tool).unwrap_or(false) {
+                bb.snap.state.held = Some(tool);
+            } else {
+                let _ = bb.refresh(ctl);
+                if !can_harvest(&blk, &bb.snap.slots) {
+                    return false;
+                }
+                if let Some(t2) = best_tool_for_block(&blk, &bb.snap.slots) {
+                    if select_or_swap(ctl, bb, &t2).unwrap_or(false) {
+                        bb.snap.state.held = Some(t2);
+                    }
+                }
             }
         }
     }

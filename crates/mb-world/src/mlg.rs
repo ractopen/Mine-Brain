@@ -155,7 +155,7 @@ pub fn safe_escape_bearing(
                 }
             }
             if ok {
-                return (pos.0 + dx * 8.0, pos.2 + dz * 8.0);
+                return (pos.0 + dx * 16.0, pos.2 + dz * 16.0);
             }
         }
     }

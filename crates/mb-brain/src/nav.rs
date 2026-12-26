@@ -127,10 +127,17 @@ pub fn navigate_step_blocking(
                 if handle_nav_reflex(ctl, bb)? {
                     break;
                 }
-                if bb.snap.state.block_pos != prev {
-                    let _ = ctl.goto(prev, 0.25, false, 3);
+                let live_cur = bb.snap.state.block_pos;
+                let too_far_to_act = match step.kind {
+                    MoveKind::Mine => {
+                        live_cur.dist(step.pos) > 3.6 || (live_cur.y - prev.y).abs() > 1
+                    }
+                    _ => live_cur != prev,
+                };
+                if too_far_to_act {
+                    let _ = ctl.goto(prev, 0.45, false, 3);
                     bb.refresh(ctl)?;
-                    if bb.snap.state.block_pos != prev {
+                    if bb.snap.state.block_pos.dist(step.pos) > 3.8 {
                         let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 6, 4);
                         break;
                     }
@@ -234,7 +241,7 @@ pub fn navigate_step_blocking(
                         let _ = bb.world.sync_box(ctl, cur, 6, 4);
                         break;
                     }
-                    let _ = ctl.goto(final_dst, 0.35, true, 3);
+                    let _ = ctl.goto(final_dst, 0.55, true, 3);
                     prev = final_dst;
                     i += adv;
                 }

@@ -420,23 +420,21 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             .iter()
             .filter(|e| RANGED_HOSTILES.contains(&e.mob_type.as_str()) && e.distance <= 16.0)
             .count();
+        let hostiles_near = bb
+            .snap
+            .entities
+            .iter()
+            .filter(|e| HOSTILES.contains(&e.mob_type.as_str()) && e.distance <= 10.0)
+            .count();
         let armor_pieces = bb.snap.armor.iter().filter(|(_, a)| a.is_some()).count();
         let can_rush_ranged = ranged_near <= 1 || (armor_pieces >= 2 && st.health >= 14.0);
-        let lone_melee = !RANGED_HOSTILES.contains(&mtype.as_str())
-            && mtype != "creeper"
-            && st.health >= 14.0
-            && mdist <= 5.5
+        // Fight decisively when healthy (`HP >= 12`) with a weapon against 1-2 mobs (including lone skeleton)
+        // instead of panicking in circles burning hunger!
+        let can_fight = mtype != "creeper"
             && bb.best_weapon().is_some()
-            && bb
-                .snap
-                .entities
-                .iter()
-                .filter(|e| HOSTILES.contains(&e.mob_type.as_str()) && e.distance <= 9.0)
-                .count()
-                <= 1;
-        if mtype != "creeper"
-            && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged) || lone_melee)
-        {
+            && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged)
+                || (st.health >= 12.0 && mdist <= 10.0 && hostiles_near <= 2 && ranged_near <= 1));
+        if can_fight {
             close_gui(ctl, bb);
             let _ = ctl.stop();
             if let Some(weapon) = bb.best_weapon() {
@@ -467,14 +465,15 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let _ = ctl.stop();
         let (ax, az) = pick_safe_escape_bearing(bb, mpos);
         let p0 = st.pos;
+        // Run FAR without spam-jumping (saves hunger and stops bouncing on cave ceilings).
         let _ = ctl.look_at(ax, p0.1 + 1.0, az);
-        let _ = ctl.run_raw(&["move", "forward", "1.4", "--sprint", "--jump"]);
+        let _ = ctl.run_raw(&["move", "forward", "1.6", "--sprint"]);
         let moved = ctl
             .state()
-            .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 2.0)
+            .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 2.5)
             .unwrap_or(false);
         if !moved {
-            let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 1.8, true, 2);
+            let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 2.0, true, 3);
             let still_stuck = ctl
                 .state()
                 .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) < 1.5)
@@ -515,7 +514,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let (ax, az) =
             pick_safe_escape_bearing(bb, (st.pos.0 - rad.sin(), st.pos.1, st.pos.2 + rad.cos()));
         let _ = ctl.look_at(ax, st.pos.1 + 1.0, az);
-        let _ = ctl.run_raw(&["move", "forward", "1.0", "--sprint", "--jump"]);
+        let _ = ctl.run_raw(&["move", "forward", "1.2", "--sprint"]);
         return Ok(ReflexOutcome::Handled("damage_evade"));
     }
 
