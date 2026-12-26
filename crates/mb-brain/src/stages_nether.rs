@@ -462,7 +462,7 @@ fn step_blaze_combat(
                     bb.bad_targets.insert(w);
                     if close_blazes <= 2 {
                         let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
-                        let _ = navigate_step_blocking(ctl, bb, bblock, 2, 6);
+                        let _ = navigate_step_blocking(ctl, bb, bblock, 2, 2);
                     }
                 }
             } else if bdist <= 3.1 && wall.is_none() {
@@ -472,11 +472,15 @@ fn step_blaze_combat(
                 if shielded && (close_blazes >= 2 || st.health < 11.0) {
                     bb.set_shield(ctl, true);
                 }
-                let _ = ctl.run_raw(&["wait", "6"]);
+                let _ = ctl.run_raw(&["wait", "4"]);
+            } else if bdist <= 4.2 && wall.is_none() {
+                bb.set_shield(ctl, false);
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+                let _ = ctl.run_raw(&["move", "forward", "0.25"]);
             } else if close_blazes <= 2 {
                 bb.set_shield(ctl, false);
                 let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
-                let _ = navigate_step_blocking(ctl, bb, bblock, 2, 6);
+                let _ = navigate_step_blocking(ctl, bb, bblock, 2, 2);
             } else if shielded {
                 // No LOS behind cover: drop shield and step diagonally to pull Blazes into slit.
                 bb.set_shield(ctl, false);
@@ -503,7 +507,7 @@ fn step_blaze_combat(
             if shielded && (close_blazes >= 2 || st.health < 11.0) {
                 bb.set_shield(ctl, true);
             }
-            let _ = ctl.run_raw(&["wait", "6"]);
+            let _ = ctl.run_raw(&["wait", "4"]);
         } else {
             // 3+ Blazes right outside cover (<= 9m): back up + strafe with shield raised!
             bb.last_decision =
