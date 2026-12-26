@@ -144,12 +144,31 @@ fn reclaim_nearby_water(ctl: &dyn HorizonClient, bb: &mut Blackboard) {
         return;
     }
     let cur = bb.snap.state.block_pos;
+    let _ = bb.world.sync_box(ctl, cur, 6, 3);
     if let Some(&w) = find_fluid_sources(ctl, bb, "water")
         .iter()
         .find(|&&p| p.dist(cur) <= 6.0)
     {
-        if w != cur {
-            let _ = ctl.goto(w, 2.2, false, 5);
+        if w.dist(cur) > 3.5 {
+            let _ = navigate_step_blocking(ctl, bb, w, 2, 10);
+            let _ = bb.refresh(ctl);
+        }
+        let now = bb.snap.state.block_pos;
+        for b in [
+            w.offset(0, 1, 0),
+            BlockPos::new(now.x, now.y + 1, w.z),
+            BlockPos::new(w.x, now.y + 1, now.z),
+            BlockPos::new(now.x, w.y, w.z),
+            BlockPos::new(w.x, w.y, now.z),
+        ] {
+            if b != w
+                && !is_air_like(bb.world.name_at(b))
+                && !is_liquid(bb.world.name_at(b))
+                && bb.world.is_safe_break(b)
+                && b.dist(now) <= 3.6
+            {
+                let _ = crate::action::break_block_cached(ctl, bb, b, 4);
+            }
         }
         if select_or_swap(ctl, bb, "bucket").unwrap_or(false) {
             let _ = ctl.look_at(w.x as f64 + 0.5, w.y as f64 + 0.5, w.z as f64 + 0.5);
@@ -168,8 +187,66 @@ fn mine_safe_local_obsidian(
     bb: &mut Blackboard,
     target: i32,
 ) -> CtlResult<i32> {
+    bb.refresh(ctl)?;
+    let cur = bb.snap.state.block_pos;
+    let _ = bb.world.sync_box(ctl, cur, 8, 4);
+    let mut mined = 0;
+
+    // Pass 1: If standing on DRY ground next to water-covered obsidian (e.g. 2-deep lava lake),
+    // mine reachable water-topped obsidian first — flowing water instantly quenches any lava below!
+    let player_dry = !bb.world.name_at(cur).contains("water")
+        && !bb.world.name_at(cur.offset(0, 1, 0)).contains("water");
+    if player_dry && bb.count("obsidian") < target {
+        let mut quenched: Vec<BlockPos> = bb
+            .world
+            .find_named(&["obsidian"], cur, 4.0)
+            .into_iter()
+            .filter(|&p| {
+                p != cur.offset(0, -1, 0)
+                    && p.dist(cur) <= 3.5
+                    && bb.world.name_at(p.offset(0, 1, 0)).contains("water")
+            })
+            .collect();
+        quenched.sort_by(|a, b| a.dist2(cur).total_cmp(&b.dist2(cur)));
+        if !quenched.is_empty() && select_or_swap(ctl, bb, "diamond_pickaxe")? {
+            let _ = prune_clutter(ctl, bb, 6);
+            bb.refresh(ctl)?;
+            for pos in quenched {
+                if bb.count("obsidian") >= target {
+                    break;
+                }
+                bb.refresh(ctl)?;
+                if handle_nav_reflex(ctl, bb)? {
+                    break;
+                }
+                let now = bb.snap.state.block_pos;
+                if bb.world.name_at(now).contains("water") || now.dist(pos) > 3.6 {
+                    continue;
+                }
+                let head_blk = pos.offset(0, 2, 0);
+                if !is_air_like(bb.world.name_at(head_blk))
+                    && !is_liquid(bb.world.name_at(head_blk))
+                    && bb.world.is_safe_break(head_blk)
+                {
+                    let _ = crate::action::break_block_cached(ctl, bb, head_blk, 4);
+                }
+                let _ = select_or_swap(ctl, bb, "diamond_pickaxe");
+                if crate::action::break_block_cached(ctl, bb, pos, 18) {
+                    mined += 1;
+                    let _ = ctl.run_raw(&["wait", "6"]);
+                    let _ = ctl.collect(4);
+                    bb.refresh(ctl)?;
+                }
+            }
+        }
+    }
+
+    // Pass 2: Reclaim water source cleanly, sync cache, and harvest any dry lava-free obsidian.
     reclaim_nearby_water(ctl, bb);
     bb.refresh(ctl)?;
+    if bb.count("obsidian") >= target {
+        return Ok(mined);
+    }
     let cur = bb.snap.state.block_pos;
     let _ = bb.world.sync_box(ctl, cur, 8, 4);
     let obs: Vec<BlockPos> = bb
@@ -179,14 +256,13 @@ fn mine_safe_local_obsidian(
         .filter(|&p| bb.world.is_safe_obsidian(p))
         .collect();
     if obs.is_empty() || !select_or_swap(ctl, bb, "diamond_pickaxe")? {
-        return Ok(0);
+        return Ok(mined);
     }
     let _ = prune_clutter(ctl, bb, 6);
     bb.refresh(ctl)?;
     if !select_or_swap(ctl, bb, "diamond_pickaxe")? {
-        return Ok(0);
+        return Ok(mined);
     }
-    let mut mined = 0;
     for pos in obs {
         if bb.count("obsidian") >= target {
             break;
@@ -195,12 +271,11 @@ fn mine_safe_local_obsidian(
         if handle_nav_reflex(ctl, bb)? {
             break;
         }
-        if bb.snap.state.block_pos.dist(pos) > 3.8 {
-            let _ = navigate_step_blocking(ctl, bb, pos.offset(0, 1, 0), 2, 14);
+        if bb.snap.state.block_pos.dist(pos) > 3.5 {
+            let _ = navigate_step_blocking(ctl, bb, pos.offset(0, 1, 0), 1, 14);
         }
         let _ = ctl.select("diamond_pickaxe");
-        if ctl.break_block(pos, 18).is_ok() {
-            bb.world.clear_block(pos);
+        if crate::action::break_block_cached(ctl, bb, pos, 18) {
             mined += 1;
             let (dry, _) = bb.world.safe_step_info(pos);
             if dry {
