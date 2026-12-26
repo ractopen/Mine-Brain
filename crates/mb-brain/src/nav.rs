@@ -407,12 +407,14 @@ pub fn navigate_step_blocking(
 }
 
 /// Ultra-fast human-style 1x1 flick pillar-up (`break ceil -> jump -> place underfoot`)
-/// with automatic diagonal 2x1 staircase sidestep whenever gravel/sand/liquid is overhead.
-pub fn surface_to_sky(
+/// with automatic diagonal 2x1 staircase sidestep whenever gravel/sand/liquid/obsidian is overhead.
+/// When `require_sky` is true (Overworld surfacing), also waits for open sky (`sky_light >= 8`).
+pub fn climb_to_y(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
     min_y: i32,
     timeout_s: u64,
+    require_sky: bool,
 ) -> CtlResult<bool> {
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(30));
@@ -440,7 +442,9 @@ pub fn surface_to_sky(
                 })
             })
             .count();
-        if cur.y >= min_y && open_exits >= 2 && ctl.sky_light(cur.offset(0, 1, 0)).unwrap_or(0) >= 8
+        if cur.y >= min_y
+            && (!require_sky
+                || (open_exits >= 2 && ctl.sky_light(cur.offset(0, 1, 0)).unwrap_or(0) >= 8))
         {
             return Ok(true);
         }
@@ -451,6 +455,7 @@ pub fn surface_to_sky(
             let p = cur.offset(0, k, 0);
             let next_up = bb.world.name_at(cur.offset(0, k + 1, 0));
             let safe = bb.world.is_safe_break(p)
+                && bb.world.name_at(p) != "obsidian"
                 && !is_liquid(next_up)
                 && !is_hazard(next_up)
                 && !matches!(next_up, "gravel" | "sand" | "red_sand");
@@ -574,6 +579,16 @@ pub fn surface_to_sky(
         }
     }
     Ok(false)
+}
+
+/// Fast voxel-verified upward cavern-bridging surfacer to open sky (`sky_light >= 8`).
+pub fn surface_to_sky(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    min_y: i32,
+    timeout_s: u64,
+) -> CtlResult<bool> {
+    climb_to_y(ctl, bb, min_y, timeout_s, true)
 }
 
 /// Mine nearby blocks matching `blocks` with pre-cached TSP route & lava/water-safe drop pickup.

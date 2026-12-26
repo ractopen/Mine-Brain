@@ -8,6 +8,8 @@ use crate::blackboard::{Blackboard, Stage};
 use crate::craft::{craft_recipe, start_smelt};
 use crate::inventory::{organize_and_pin, prune_clutter, select_or_swap};
 use crate::loot::parse_locate_coords;
+use crate::nav::climb_to_y;
+use crate::portal::safe_dig_down_to;
 use crate::portal_build::build_and_enter_portal_to;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
@@ -151,28 +153,40 @@ pub fn step_nether_stage(
                     return Err(CtlError("Failed to locate minecraft:fortress".into()));
                 };
                 println!(
-                    "[Nether] Located Fortress at ({fx}, {fz}); climbing to safe Y=84 highway..."
+                    "[Nether] Located Fortress at ({fx}, {fz}); climbing to safe Y=86 highway..."
                 );
-                // First climb up into solid high Netherrack (`Y=84`, above lava oceans!) BEFORE
-                // marching horizontally so A* insta-mines a Ghast-proof tunnel instead of bridging
-                // 250 blocks across open lava!
+                // Step clear of the Nether portal frame first (never pillar into our own obsidian lintel!),
+                // then pillar straight up to `Y=86` solid Netherrack above lava oceans!
                 let cur = bb.snap.state.block_pos;
                 let hdist = ((fx - cur.x) as f64).hypot((fz - cur.z) as f64);
-                if hdist > 45.0 && cur.y < 78 {
-                    let _ =
-                        navigate_step_blocking(ctl, bb, BlockPos::new(cur.x, 84, cur.z), 4, 60)?;
+                if hdist > 45.0 && cur.y < 80 {
+                    let _ = bb.world.sync_box(ctl, cur, 8, 6);
+                    if let Some(clear_spot) = [(0, -3), (-3, 0), (0, 3), (3, 0), (-2, -2), (2, -2)]
+                        .into_iter()
+                        .map(|(dx, dz)| cur.offset(dx, 0, dz))
+                        .find(|&p| {
+                            let (dry, _) = bb.world.safe_step_info(p);
+                            dry && (0..=4)
+                                .all(|dy| bb.world.name_at(p.offset(0, dy, 0)) != "obsidian")
+                        })
+                    {
+                        let _ = navigate_step_blocking(ctl, bb, clear_spot, 1, 15);
+                    }
+                    let _ = climb_to_y(ctl, bb, 86, 75, false)?;
                     bb.refresh(ctl)?;
                 }
                 let cur2 = bb.snap.state.block_pos;
                 let hdist2 = ((fx - cur2.x) as f64).hypot((fz - cur2.z) as f64);
-                let target_y = if hdist2 > 36.0 {
-                    cur2.y.clamp(80, 96)
-                } else {
-                    64
-                };
-                let target = BlockPos::new(fx, target_y, fz);
-                if !navigate_step_blocking(ctl, bb, target, 18, 240)? {
-                    return Err(CtlError("Timed out routing to Nether Fortress".into()));
+                if hdist2 > 24.0 {
+                    let target = BlockPos::new(fx, cur2.y.clamp(82, 98), fz);
+                    if !navigate_step_blocking(ctl, bb, target, 18, 240)? {
+                        return Err(CtlError("Timed out routing to Nether Fortress".into()));
+                    }
+                    bb.refresh(ctl)?;
+                }
+                // Above Fortress horizontal range -> safely dig down to Fortress bridge level (`Y=64`).
+                if bb.snap.state.block_pos.y > 70 {
+                    let _ = safe_dig_down_to(ctl, bb, 64, 60, false)?;
                 }
             }
             // Route to Blaze spawner natively via `find_block("spawner", 64)`.
