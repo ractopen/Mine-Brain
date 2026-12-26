@@ -224,7 +224,22 @@ pub trait HorizonClient: Send + Sync {
     }
 
     fn respawn(&self) -> CtlResult<()> {
-        let _ = self.run_raw(&["respawn"]);
+        if self.run_raw(&["respawn"]).is_ok() {
+            return Ok(());
+        }
+        let _ = self.run_raw(&["click-button", "Respawn"]);
+        // Horizon singleplayer ghost-death recovery: dying while a menu screen closes can leave
+        // `health == 0` with `screen == "playing"`, causing `respawn` to fail indefinitely.
+        if let Ok(st) = self.state() {
+            if st.is_dead() && st.screen == "playing" && !st.world_name.is_empty() {
+                let _ = self.run_raw(&["pause"]);
+                let _ = self.run_raw(&["click", "save-and-quit-to-title"]);
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                let _ = self.run_raw(&["open", &st.world_name]);
+                std::thread::sleep(std::time::Duration::from_millis(3500));
+                let _ = self.run_raw(&["respawn"]);
+            }
+        }
         Ok(())
     }
 
