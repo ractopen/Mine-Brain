@@ -187,7 +187,7 @@ pub struct BrainEngine {
     last_sleep_try: Option<Instant>,
     last_crumb: (Instant, BlockPos),
     last_progress: (Instant, BlockPos),
-    last_advisor_call: Option<Instant>,
+    advisor: crate::advisor::AdvisorHandle,
     saved_checkpoints: HashSet<&'static str>,
 }
 
@@ -207,7 +207,7 @@ impl BrainEngine {
             last_sleep_try: None,
             last_crumb: (Instant::now(), BlockPos::default()),
             last_progress: (Instant::now(), BlockPos::default()),
-            last_advisor_call: None,
+            advisor: crate::advisor::AdvisorHandle::new(),
             saved_checkpoints: HashSet::new(),
         }
     }
@@ -237,10 +237,14 @@ impl BrainEngine {
             }
         }
         let cur_bp = self.bb.snap.state.block_pos;
-        if cur_bp.dist(self.last_progress.1) >= 2.0 {
+        let stalled = if cur_bp.dist(self.last_progress.1) >= 2.0 {
             self.last_progress = (Instant::now(), cur_bp);
-        } else if self.last_progress.0.elapsed() >= Duration::from_secs(16) {
-            let adv = crate::advisor::consult_on_stall(&mut self.bb, &mut self.last_advisor_call);
+            false
+        } else {
+            self.last_progress.0.elapsed() >= Duration::from_secs(12)
+        };
+        self.advisor.maybe_spawn(&self.bb, stalled);
+        if let Some(adv) = self.advisor.poll(&self.bb) {
             match adv {
                 crate::advisor::Advice::Reposition => {
                     self.bb.bad_targets.clear();
