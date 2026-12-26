@@ -325,7 +325,7 @@ fn step_blaze_combat(
             } else {
                 let _ = ctl.run_raw(&["move", "forward", "0.6", "--sprint"]);
             }
-        } else if has_los && (bdist <= 5.5 || (bdist <= 14.0 && blazes.len() <= 2)) {
+        } else if has_los && bdist <= 14.0 && blazes.len() <= 2 {
             // 1-2 Blazes (or already within 5.5m): absorb volley with shield, then close directly
             // holding weapon (never calling A* `navigate_step_blocking` unless stuck on a ledge!).
             if shielded {
