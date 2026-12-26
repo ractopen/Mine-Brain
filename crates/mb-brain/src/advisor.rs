@@ -46,16 +46,68 @@ fn load_keys() -> Vec<String> {
     keys
 }
 
-/// Consult Gemini Flash-Lite on a stall (strictly cooldown-gated and 1.8s timeout).
+fn persist_decision(bb: &Blackboard, source: &str, model: &str, advice: Advice, raw_reply: &str) {
+    let label = match advice {
+        Advice::Reposition => "REPOSITION",
+        Advice::BreakPeek => "BREAK_PEEK",
+        Advice::RetreatHeal => "RETREAT_HEAL",
+        Advice::Continue => "CONTINUE",
+    };
+    let st = &bb.snap.state;
+    let line = json!({
+        "stage": bb.current_stage,
+        "pos": st.block_pos.as_array(),
+        "hp": (st.health * 10.0).round() / 10.0,
+        "food": st.food,
+        "rods": bb.count("blaze_rod"),
+        "pearls": bb.count("ender_pearl"),
+        "decision": bb.last_decision,
+        "advice": label,
+        "source": source,
+        "model": model,
+        "reply": raw_reply,
+    });
+    trace::emit(bb, "advisor", line.clone());
+    if let Ok(home) = std::env::var("HOME") {
+        let path = std::path::PathBuf::from(home)
+            .join(".local/state/horizon-mine/advisor_decisions.jsonl");
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            use std::io::Write;
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+
+fn offline_fallback(bb: &Blackboard) -> Advice {
+    if bb.snap.state.health < 12.0 {
+        Advice::RetreatHeal
+    } else if bb.last_decision.contains("peek") || bb.last_decision.contains("standoff") {
+        Advice::BreakPeek
+    } else {
+        Advice::Reposition
+    }
+}
+
+/// Consult Gemini Flash-Lite on a stall (strictly cooldown-gated and 2s timeout),
+/// always persisting the chosen decision locally so offline runs still know what to do.
 pub fn consult_on_stall(bb: &mut Blackboard, last_call: &mut Option<Instant>) -> Advice {
     if last_call.is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
         return Advice::Continue;
     }
+    *last_call = Some(Instant::now());
     let keys = load_keys();
     if keys.is_empty() {
-        return Advice::Continue;
+        let adv = offline_fallback(bb);
+        persist_decision(bb, "offline_no_key", "local", adv, "");
+        return adv;
     }
-    *last_call = Some(Instant::now());
 
     let model = std::env::var("MINEBRAIN_GEMINI_MODEL")
         .ok()
@@ -127,12 +179,10 @@ pub fn consult_on_stall(bb: &mut Blackboard, last_call: &mut Option<Instant>) ->
         } else {
             Advice::Continue
         };
-        trace::emit(
-            bb,
-            "advisor",
-            json!({ "model": model, "key_idx": idx, "reply": text }),
-        );
+        persist_decision(bb, "gemini", &model, advice, &text);
         return advice;
     }
-    Advice::Continue
+    let adv = offline_fallback(bb);
+    persist_decision(bb, "offline_fallback", &model, adv, "");
+    adv
 }
