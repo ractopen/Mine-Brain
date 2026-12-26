@@ -12,7 +12,7 @@ use crate::craft::{
 use crate::trace;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
-use mb_world::rules::{ALL_LOGS, FUELS, STONE_MATS, can_harvest};
+use mb_world::rules::{ALL_LOGS, ALL_PLANKS, FUELS, STONE_MATS, can_harvest};
 use std::time::{Duration, Instant};
 
 fn load_furnace(
@@ -39,6 +39,15 @@ pub fn start_smelt(
 ) -> CtlResult<(Vec<BlockPos>, Instant)> {
     if find_slot_any(bb, &[input_item], 1).is_none() {
         return Err(CtlError(format!("No {input_item} to smelt")));
+    }
+    // Convert 1 log -> 4 planks (4x fuel efficiency) if we have logs but no coal/planks yet.
+    if find_slot_any(bb, &["coal", "charcoal"], 1).is_none()
+        && find_slot_any(bb, ALL_PLANKS, 1).is_none()
+        && bb.count_any(ALL_LOGS) > 0
+        && bb.free_slots() >= 1
+    {
+        let _ = craft_recipe_direct(ctl, bb, "planks");
+        let _ = bb.refresh(ctl);
     }
     if find_slot_any(bb, FUELS, 1).is_none() {
         return Err(CtlError("No fuel in inventory for furnace".into()));
