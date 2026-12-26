@@ -1,6 +1,8 @@
 //! 2-tier navigation, upward cavern-bridging surfacing, and pre-cached TSP verified mining.
 
-use crate::action::{break_block_cached, handle_nav_reflex, safe_collect_drop};
+use crate::action::{
+    break_batch_continuous, break_block_cached, handle_nav_reflex, safe_collect_drop,
+};
 use crate::blackboard::Blackboard;
 use crate::inventory::select_or_swap;
 use crate::trace;
@@ -201,41 +203,43 @@ pub fn navigate_step_blocking(
                             );
                         }
                     }
-                    // Hold `w` while breaking safe flat horizontal tunnels so we walk straight through as blocks pop!
+                    // Hold BOTH `mouse left` and `w` while sweeping flat horizontal tunnel blocks
+                    // continuously — zero stop-start pause between consecutive blocks!
                     let flr = step.pos.offset(0, -1, 0);
                     let hold_w = step.pos.y == prev.y
                         && bb.world.height_at(flr) >= 0.5
                         && !bb.world.is_hazard_at(flr)
                         && !bb.world.is_hazard_at(step.pos);
-                    if hold_w {
-                        let _ = ctl.look_at(
-                            step.pos.x as f64 + 0.5,
-                            step.pos.y as f64 + 1.0,
-                            step.pos.z as f64 + 0.5,
-                        );
-                        let _ = ctl.run_raw(&["key", "w", "down"]);
-                    }
-                    ok &= break_block_cached(ctl, bb, step.pos.offset(0, 1, 0), 5);
-                    ok &= break_block_cached(ctl, bb, step.pos, 5);
                     let mut final_dst = step.pos;
                     let mut adv = 1usize;
-                    if ok && hold_w && i + 1 < max_steps {
-                        let next = path.steps[i + 1];
-                        let nflr = next.pos.offset(0, -1, 0);
-                        if next.kind == MoveKind::Mine
-                            && next.pos.y == step.pos.y
-                            && bb.world.height_at(nflr) >= 0.5
-                            && !bb.world.is_hazard_at(nflr)
-                            && cur.dist(next.pos) <= 3.5
-                            && break_block_cached(ctl, bb, next.pos.offset(0, 1, 0), 5)
-                            && break_block_cached(ctl, bb, next.pos, 5)
-                        {
-                            final_dst = next.pos;
-                            adv = 2;
-                        }
-                    }
                     if hold_w {
-                        let _ = ctl.run_raw(&["key", "w", "up"]);
+                        let mut batch = vec![step.pos.offset(0, 1, 0), step.pos];
+                        if i + 1 < max_steps {
+                            let next = path.steps[i + 1];
+                            let nflr = next.pos.offset(0, -1, 0);
+                            if next.kind == MoveKind::Mine
+                                && next.pos.y == step.pos.y
+                                && bb.world.height_at(nflr) >= 0.5
+                                && !bb.world.is_hazard_at(nflr)
+                                && cur.dist(next.pos) <= 3.5
+                            {
+                                batch.push(next.pos.offset(0, 1, 0));
+                                batch.push(next.pos);
+                                final_dst = next.pos;
+                                adv = 2;
+                            }
+                        }
+                        let need = batch.len();
+                        let got = break_batch_continuous(ctl, bb, &batch, true, 4500);
+                        if got < 2 {
+                            ok = false;
+                        } else if got < need {
+                            final_dst = step.pos;
+                            adv = 1;
+                        }
+                    } else {
+                        ok &= break_block_cached(ctl, bb, step.pos.offset(0, 1, 0), 5);
+                        ok &= break_block_cached(ctl, bb, step.pos, 5);
                     }
                     if !ok {
                         let _ = bb.world.sync_box(ctl, cur, 6, 4);
@@ -371,14 +375,7 @@ pub fn surface_to_sky(
                 {
                     let _ = ctl.goto(cur, 0.2, false, 2);
                 }
-                let mut cleared = 0usize;
-                for &bp in &break_batch {
-                    if break_block_cached(ctl, bb, bp, 5) {
-                        cleared += 1;
-                    } else {
-                        break;
-                    }
-                }
+                let cleared = break_batch_continuous(ctl, bb, &break_batch, false, 4500);
                 if cleared > 0 && select_or_swap(ctl, bb, &blk).unwrap_or(false) {
                     let mut climbed = 0usize;
                     let _ = ctl.look(bb.snap.state.yaw, 90.0);
@@ -519,23 +516,38 @@ pub fn mine_targets_until(
             let before = bb.count_any(count_items);
             let mut last = None;
             let mut mined = 0i32;
-            for p in local {
-                if before + mined >= target_count {
-                    break;
+            // Sweep up to 4 in-reach vein/trunk blocks in one continuous `mouse left down` motion!
+            let need_rem = (target_count - before).max(1) as usize;
+            let batch_len = local.len().min(need_rem).min(4);
+            if batch_len >= 2 && local.iter().take(batch_len).all(|p| cur.dist(*p) <= 3.5) {
+                let batch = &local[..batch_len];
+                let got = break_batch_continuous(ctl, bb, batch, false, 4500);
+                if got > 0 {
+                    last = Some(batch[got - 1]);
+                    mined += got as i32;
                 }
-                bb.refresh(ctl)?;
-                if handle_nav_reflex(ctl, bb)? {
-                    break;
+                if got < batch_len {
+                    bb.bad_targets.insert(batch[got]);
                 }
-                cur = bb.snap.state.block_pos;
-                if cur.dist(p) > 4.2 {
-                    let _ = ctl.goto(p, 2.2, false, 4);
-                }
-                if break_block_cached(ctl, bb, p, 8) {
-                    last = Some(p);
-                    mined += 1;
-                } else {
-                    bb.bad_targets.insert(p);
+            } else {
+                for p in local {
+                    if before + mined >= target_count {
+                        break;
+                    }
+                    bb.refresh(ctl)?;
+                    if handle_nav_reflex(ctl, bb)? {
+                        break;
+                    }
+                    cur = bb.snap.state.block_pos;
+                    if cur.dist(p) > 4.2 {
+                        let _ = ctl.goto(p, 2.2, false, 4);
+                    }
+                    if break_block_cached(ctl, bb, p, 8) {
+                        last = Some(p);
+                        mined += 1;
+                    } else {
+                        bb.bad_targets.insert(p);
+                    }
                 }
             }
             if let Some(lp) = last {

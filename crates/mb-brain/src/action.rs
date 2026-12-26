@@ -272,6 +272,97 @@ pub fn break_block_cached(
     }
 }
 
+/// Break multiple blocks in a single continuous `mouse left down` sweep (human-style zero-pause
+/// breaking: never releases left-click between blocks, and optionally holds `w` while tunneling).
+/// Returns how many targets were broken in order.
+pub fn break_batch_continuous(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    targets: &[BlockPos],
+    hold_w: bool,
+    per_block_ms: u64,
+) -> usize {
+    let mut todo: Vec<(BlockPos, String)> = Vec::with_capacity(targets.len());
+    for &p in targets {
+        let blk = bb.world.name_at(p).to_string();
+        if is_air_like(&blk) || is_passable(&blk) {
+            continue;
+        }
+        if !can_harvest(&blk, &bb.snap.slots) {
+            break;
+        }
+        todo.push((p, blk));
+    }
+    if todo.is_empty() {
+        return targets.len();
+    }
+    if let Some(tool) = best_tool_for_block(&todo[0].1, &bb.snap.slots) {
+        if bb.snap.state.held.as_deref() != Some(tool.as_str())
+            && select_or_swap(ctl, bb, &tool).unwrap_or(false)
+        {
+            bb.snap.state.held = Some(tool);
+        }
+    }
+    let first = todo[0].0;
+    let _ = ctl.look_at(
+        first.x as f64 + 0.5,
+        first.y as f64 + 0.5,
+        first.z as f64 + 0.5,
+    );
+    let _ = ctl.run_raw(&["mouse", "left", "down"]);
+    if hold_w {
+        let _ = ctl.run_raw(&["key", "w", "down"]);
+    }
+    let mut broken = 0usize;
+    let per_limit = Duration::from_millis(per_block_ms.max(800));
+    for (idx, (pos, blk)) in todo.iter().enumerate() {
+        if idx > 0 {
+            if let Some(tool) = best_tool_for_block(blk, &bb.snap.slots) {
+                if bb.snap.state.held.as_deref() != Some(tool.as_str())
+                    && select_or_swap(ctl, bb, &tool).unwrap_or(false)
+                {
+                    bb.snap.state.held = Some(tool);
+                }
+            }
+            let _ = ctl.look_at(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5);
+        }
+        let t0 = Instant::now();
+        let mut last_aim = t0;
+        let mut popped = false;
+        while t0.elapsed() < per_limit {
+            if let Ok(live) = ctl.block(*pos) {
+                if is_air_like(&live) || is_passable(&live) {
+                    popped = true;
+                    break;
+                }
+            }
+            if hold_w && last_aim.elapsed() >= Duration::from_millis(250) {
+                let _ = ctl.look_at(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5);
+                last_aim = Instant::now();
+            }
+            std::thread::sleep(Duration::from_millis(45));
+        }
+        if popped {
+            bb.world.clear_block(*pos);
+            trace::break_event(bb, true, *pos, blk);
+            broken += 1;
+        } else {
+            trace::break_event(bb, false, *pos, blk);
+            break;
+        }
+    }
+    if hold_w {
+        let _ = ctl.run_raw(&["key", "w", "up"]);
+    }
+    let _ = ctl.run_raw(&["mouse", "left", "up"]);
+    // Count already-air entries skipped before the first failure.
+    if broken == todo.len() {
+        targets.len()
+    } else {
+        broken
+    }
+}
+
 pub fn safe_collect_drop(ctl: &dyn HorizonClient, bb: &Blackboard, pos: BlockPos, radius: i32) {
     let mut land = pos;
     let mut found = (false, false);
@@ -385,4 +476,34 @@ pub fn try_sleep_through_night(
     }
     pickup_station(ctl, bb, bpos, bed);
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mb_protocol::client::MockClient;
+    use mb_protocol::types::InventorySlot;
+
+    #[test]
+    fn continuous_batch_holds_mouse_left_once_across_blocks() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.slots.push(InventorySlot {
+            slot: 1,
+            item: "stone_pickaxe".into(),
+            count: 1,
+            damage: 0,
+        });
+        let targets = [BlockPos::new(1, 64, 0), BlockPos::new(1, 65, 0)];
+        for &p in &targets {
+            bb.world.set_block(p, "minecraft:stone");
+        }
+        let broken = break_batch_continuous(&mock, &mut bb, &targets, true, 1000);
+        assert_eq!(broken, 2);
+        let cmds = mock.recorded_commands();
+        assert_eq!(cmds.iter().filter(|c| *c == "mouse left down").count(), 1);
+        assert_eq!(cmds.iter().filter(|c| *c == "mouse left up").count(), 1);
+        assert_eq!(cmds.iter().filter(|c| *c == "key w down").count(), 1);
+        assert_eq!(cmds.iter().filter(|c| *c == "key w up").count(), 1);
+    }
 }
