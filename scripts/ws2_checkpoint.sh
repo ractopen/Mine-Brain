@@ -28,19 +28,27 @@ PY
 
 case "$cmd" in
   list)
-    ls -1dt "$CKPT_DIR"/* 2>/dev/null || echo "(no checkpoints saved yet)"
+    ls -1dt "$CKPT_DIR"/* "$CKPT_DIR"/history/* 2>/dev/null | grep -v '/history$' || echo "(no checkpoints saved yet)"
     ;;
   save)
     [ -n "$name" ] || { echo "Usage: $0 save <name>" >&2; exit 1; }
     sock_send "save-all"
     rm -rf "$CKPT_DIR/$name"
     cp -a "$SAVES_DIR/$WORLD" "$CKPT_DIR/$name"
+    # Never lose a snapshot: keep an immutable timestamped copy so any past state can be re-rolled.
+    mkdir -p "$CKPT_DIR/history"
+    cp -a "$CKPT_DIR/$name" "$CKPT_DIR/history/${name}_$(date +%Y%m%d-%H%M%S)"
     printf '%s\n' "$name" > "$CKPT_DIR/.latest_auto"
     echo "Saved checkpoint: $CKPT_DIR/$name"
     ;;
   restore)
     [ -n "$name" ] || { echo "Usage: $0 restore <name>" >&2; exit 1; }
-    [ -d "$CKPT_DIR/$name" ] || { echo "Checkpoint not found: $CKPT_DIR/$name" >&2; exit 1; }
+    if [ ! -d "$CKPT_DIR/$name" ] && [ -d "$CKPT_DIR/history/$name" ]; then
+      CKPT_DIR_SRC="$CKPT_DIR/history/$name"
+    else
+      CKPT_DIR_SRC="$CKPT_DIR/$name"
+    fi
+    [ -d "$CKPT_DIR_SRC" ] || { echo "Checkpoint not found: $name" >&2; exit 1; }
     # Pause the WS2 runner loop so it cannot click respawn or restart minebrain mid-restore.
     pkill -STOP -f "ws2_job.sh" 2>/dev/null || true
     pkill -x minebrain 2>/dev/null || true
@@ -54,7 +62,7 @@ case "$cmd" in
     sock_send "click save-and-quit-to-title" || true
     sleep 3
     rm -rf "$SAVES_DIR/$WORLD"
-    cp -a "$CKPT_DIR/$name" "$SAVES_DIR/$WORLD"
+    cp -a "$CKPT_DIR_SRC" "$SAVES_DIR/$WORLD"
     for _ in 1 2 3; do
       out="$(sock_send "open $WORLD" || true)"
       case "$out" in *"already open"*) sleep 2 ;; *) break ;; esac

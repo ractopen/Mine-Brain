@@ -460,6 +460,65 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             .filter(|e| HOSTILES.contains(&e.mob_type.as_str()) && e.distance <= 10.0)
             .count();
         let armor_pieces = bb.snap.armor.iter().filter(|(_, a)| a.is_some()).count();
+        // Pillbox: when hurt and outnumbered, wall ourselves in (4 sides x 2 high + roof) like a
+        // human does, heal/eat inside (blocks stop melee, arrows and fireballs), then dig out at
+        // >= 18 HP and fight one mob at a time.
+        let crowd = bb
+            .snap
+            .entities
+            .iter()
+            .filter(|e| {
+                HOSTILES.contains(&e.mob_type.as_str())
+                    && e.mob_type != "creeper"
+                    && e.distance <= 8.0
+            })
+            .count();
+        let wither_near = bb
+            .snap
+            .entities
+            .iter()
+            .any(|e| e.mob_type == "wither_skeleton" && e.distance <= 8.0);
+        let want_pillbox = (crowd >= 2 && st.health < 15.0)
+            || (wither_near && st.health < 12.0)
+            || (ranged_near >= 2 && st.health < 12.0);
+        if (want_pillbox || (crowd >= 1 && st.health < 18.0)) && bb.throwaway_block().is_some() {
+            let me = st.block_pos;
+            let _ = bb.world.sync_box(ctl, me, 2, 3);
+            let mut open: Vec<BlockPos> = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .flat_map(|&(dx, dz)| [0, 1].map(|dy| me.offset(dx, dy, dz)))
+                .chain(std::iter::once(me.offset(0, 2, 0)))
+                .filter(|&p| is_air_like(bb.world.name_at(p)))
+                .collect();
+            if want_pillbox && !open.is_empty() {
+                if let Some(blk) = bb.throwaway_block() {
+                    close_gui(ctl, bb);
+                    let _ = ctl.stop();
+                    if select_or_swap(ctl, bb, &blk).unwrap_or(false) {
+                        open.sort_by(|a, b| {
+                            let da = (a.x as f64 + 0.5 - mpos.0).hypot(a.z as f64 + 0.5 - mpos.2);
+                            let db = (b.x as f64 + 0.5 - mpos.0).hypot(b.z as f64 + 0.5 - mpos.2);
+                            da.total_cmp(&db)
+                        });
+                        for p in open {
+                            if ctl.place(p, Some(&blk), false).is_ok() {
+                                bb.world.set_block(p, format!("minecraft:{blk}"));
+                            }
+                        }
+                        return Ok(ReflexOutcome::Handled("pillbox_seal"));
+                    }
+                }
+            } else if open.is_empty() && st.health < 18.0 {
+                close_gui(ctl, bb);
+                if st.food < 20 {
+                    if let Some(food) = bb.best_food() {
+                        return Ok(ReflexOutcome::RequestEat(food));
+                    }
+                }
+                let _ = ctl.run_raw(&["wait", "20"]);
+                return Ok(ReflexOutcome::Handled("pillbox_rest"));
+            }
+        }
         let nether_or_end = st.is_nether() || st.is_end();
         let hunting_blazes =
             bb.current_stage == "06_nether_fortress_and_blazes" && mtype == "blaze";
@@ -937,6 +996,36 @@ mod tests {
         });
         let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
         assert_eq!(out, ReflexOutcome::Clear);
+    }
+
+    #[test]
+    fn hurt_and_outnumbered_seals_a_pillbox() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.state.health = 9.0;
+        bb.last_hp = 9.0;
+        bb.snap.state.food = 20;
+        bb.snap.state.air = 300;
+        bb.snap.state.pos = (0.5, 64.0, 0.5);
+        bb.snap.state.block_pos = BlockPos::new(0, 64, 0);
+        bb.snap.slots.push(mb_protocol::types::InventorySlot {
+            slot: 3,
+            item: "cobblestone".into(),
+            count: 32,
+            damage: 0,
+        });
+        for (i, x) in [3.5, -3.5].into_iter().enumerate() {
+            bb.snap.entities.push(EntityInfo {
+                id: format!("z{i}"),
+                kind: "mob".into(),
+                mob_type: "zombie".into(),
+                pos: (x, 64.0, 0.5),
+                distance: 3.0,
+                health: 20.0,
+            });
+        }
+        let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
+        assert_eq!(out, ReflexOutcome::Handled("pillbox_seal"));
     }
 
     #[test]

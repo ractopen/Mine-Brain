@@ -148,6 +148,18 @@ fn maybe_save_risk_checkpoint(
         .status()
         .is_ok_and(|s| s.success());
     if ok {
+        // Keep an immutable timestamped history copy so every snapshot can be re-rolled later.
+        let hist = ckpt_dir.join("history");
+        let _ = std::fs::create_dir_all(&hist);
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = Command::new("cp")
+            .arg("-a")
+            .arg(&tmp)
+            .arg(hist.join(format!("{tag}_{ts}")))
+            .status();
         let _ = std::fs::remove_dir_all(&dst);
         if std::fs::rename(&tmp, &dst).is_ok() {
             let _ = std::fs::write(ckpt_dir.join(".latest_auto"), format!("{tag}\n"));
