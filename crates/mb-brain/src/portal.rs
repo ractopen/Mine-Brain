@@ -62,8 +62,11 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
         let mut sources = find_fluid_sources(ctl, bb, "water");
         let cur = bb.snap.state.block_pos;
         sources.sort_by(|a, b| {
-            let a_surf = a.y >= 55 && is_air_like(bb.world.name_at(a.offset(0, 1, 0)));
-            let b_surf = b.y >= 55 && is_air_like(bb.world.name_at(b.offset(0, 1, 0)));
+            let prefer_surf = cur.y >= 40;
+            let a_surf =
+                prefer_surf && a.y >= 55 && is_air_like(bb.world.name_at(a.offset(0, 1, 0)));
+            let b_surf =
+                prefer_surf && b.y >= 55 && is_air_like(bb.world.name_at(b.offset(0, 1, 0)));
             let a_open = is_air_like(bb.world.name_at(a.offset(0, 1, 0)));
             let b_open = is_air_like(bb.world.name_at(b.offset(0, 1, 0)));
             b_surf
@@ -74,7 +77,7 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
         for w in sources
             .into_iter()
             .filter(|w| (w.y - cur.y).abs() <= 24)
-            .take(4)
+            .take(8)
         {
             let nav_s = ((bb.snap.state.block_pos.dist(w) * 1.8) as u64).clamp(15, 35);
             if !navigate_step_blocking(ctl, bb, w.offset(0, 1, 0), 1, nav_s)? {
@@ -82,18 +85,20 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
             }
             let _ = bb.world.sync_box(ctl, w, 3, 3);
             let pcur = bb.snap.state.block_pos;
+            let sx = (w.x - pcur.x).signum();
+            let sz = (w.z - pcur.z).signum();
             for open in [
                 w.offset(0, 1, 0),
                 w.offset(0, 2, 0),
-                BlockPos::new(
-                    pcur.x + (w.x - pcur.x).signum(),
-                    pcur.y,
-                    pcur.z + (w.z - pcur.z).signum(),
-                ),
+                BlockPos::new(pcur.x + sx, pcur.y, pcur.z + sz),
+                BlockPos::new(pcur.x + sx, pcur.y + 1, pcur.z + sz),
+                BlockPos::new(pcur.x, pcur.y + 1, w.z),
+                BlockPos::new(w.x, pcur.y + 1, pcur.z),
             ] {
                 if open != w
                     && !is_air_like(bb.world.name_at(open))
                     && !is_liquid(bb.world.name_at(open))
+                    && bb.world.is_safe_break(open)
                 {
                     let _ = break_block_cached(ctl, bb, open, 5);
                 }
