@@ -239,7 +239,7 @@ pub fn find_path(
                     }
                 }
                 if !fell && cfg.allow_bridge && !w.is_hazard_at(flat) {
-                    edges.push((flat, 2.8, MoveKind::Bridge));
+                    edges.push((flat, 6.5, MoveKind::Bridge));
                 }
             } else if cfg.allow_mine {
                 for dy in [0, 1, -1] {
@@ -255,8 +255,23 @@ pub fn find_path(
                         let b0 = w.name_at(dst);
                         let b1 = w.name_at(dst.offset(0, 1, 0));
                         let is_leaf = |s: &str| is_air_like(s) || s.ends_with("_leaves");
+                        let is_soft_nether = |s: &str| {
+                            is_air_like(s)
+                                || matches!(
+                                    s,
+                                    "netherrack"
+                                        | "crimson_nylium"
+                                        | "warped_nylium"
+                                        | "soul_sand"
+                                        | "soul_soil"
+                                        | "nether_wart_block"
+                                        | "warped_wart_block"
+                                )
+                        };
                         let extra = if is_air_like(b0) && is_air_like(b1) {
                             0.0
+                        } else if is_soft_nether(b0) && is_soft_nether(b1) {
+                            0.8
                         } else if is_leaf(b0) && is_leaf(b1) {
                             1.2
                         } else {

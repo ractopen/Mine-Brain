@@ -95,7 +95,7 @@ pub fn navigate_step_blocking(
         let cfg = MoveConfig {
             max_fall: bb.params.max_fall,
             allow_mine: true,
-            allow_pillar: has_blk && (goal.y - cur.y) > 2,
+            allow_pillar: has_blk && (bb.snap.state.is_nether() || (goal.y - cur.y) > 2),
             allow_bridge: has_blk && (bb.snap.state.is_nether() || bb.snap.state.is_end()),
             max_nodes: 5_000,
             goal_radius: sub_radius,
@@ -287,16 +287,49 @@ pub fn navigate_step_blocking(
                     i += 1;
                 }
                 MoveKind::Bridge => {
-                    if let Some(blk) = bb.throwaway_block() {
-                        let flr = step.pos.offset(0, -1, 0);
-                        let _ = select_or_swap(ctl, bb, &blk);
-                        if ctl.place(flr, Some(&blk), true).is_ok() {
-                            bb.world.set_block(flr, format!("minecraft:{blk}"));
-                            let _ = ctl.goto(step.pos, 0.35, false, 4);
-                        }
+                    let Some(blk) = bb.throwaway_block() else {
+                        break;
+                    };
+                    let flr = step.pos.offset(0, -1, 0);
+                    let dx = (step.pos.x - prev.x).signum() as f64;
+                    let dz = (step.pos.z - prev.z).signum() as f64;
+                    let _ = select_or_swap(ctl, bb, &blk);
+                    // Authentic sneak-backward edge bridge: hold shift (cannot fall!), face away
+                    // from the gap, back up onto the edge, right-click the vertical side face of
+                    // `prev.offset(0, -1, 0)`, verify solid block placed, then step onto `step.pos`.
+                    let back_yaw = dx.atan2(-dz).to_degrees();
+                    let _ = ctl.run_raw(&["key", "shift", "down"]);
+                    let _ = ctl.look(back_yaw, 78.0);
+                    let _ = ctl.run_raw(&["key", "s", "down"]);
+                    let _ = ctl.run_raw(&["wait", "8"]);
+                    let _ = ctl.run_raw(&["key", "s", "up"]);
+                    let _ = ctl.look_at(
+                        prev.x as f64 + 0.5 + 0.5 * dx,
+                        prev.y as f64 - 0.5,
+                        prev.z as f64 + 0.5 + 0.5 * dz,
+                    );
+                    let _ = ctl.use_item();
+                    let _ = ctl.run_raw(&["wait", "2"]);
+                    let mut placed = ctl
+                        .block(flr)
+                        .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b));
+                    if !placed {
+                        let _ = ctl.place(flr, Some(&blk), true);
+                        placed = ctl
+                            .block(flr)
+                            .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b));
                     }
-                    prev = step.pos;
-                    i += 1;
+                    if placed {
+                        bb.world.set_block(flr, format!("minecraft:{blk}"));
+                        let _ = ctl.goto(step.pos, 0.35, false, 4);
+                        let _ = ctl.run_raw(&["key", "shift", "up"]);
+                        prev = step.pos;
+                        i += 1;
+                    } else {
+                        let _ = ctl.run_raw(&["key", "shift", "up"]);
+                        let _ = bb.world.sync_box(ctl, cur, 6, 4);
+                        break;
+                    }
                 }
             }
         }
