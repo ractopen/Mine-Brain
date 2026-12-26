@@ -167,6 +167,11 @@ pub fn tool_kind_for_block(block: &str) -> Option<&'static str> {
     {
         Some("axe")
     } else if required_pickaxe_tier(b) > 0
+        || b.contains("nether_brick")
+        || b.contains("blackstone")
+        || b.contains("quartz")
+        || b.contains("deepslate")
+        || b.ends_with("_wall")
         || matches!(
             b,
             "andesite"
@@ -269,6 +274,20 @@ mod tests {
         assert!(!can_harvest("diamond_ore", &wood));
         assert!(!can_harvest("iron_ore", &wood));
         assert!(can_harvest("stone", &wood));
+    }
+
+    #[test]
+    fn nether_brick_fence_uses_pickaxe_not_sword() {
+        let slots = vec![InventorySlot {
+            slot: 0,
+            item: "stone_pickaxe".into(),
+            count: 1,
+            damage: 0,
+        }];
+        assert_eq!(
+            best_tool_for_block("minecraft:nether_brick_fence", &slots).as_deref(),
+            Some("stone_pickaxe")
+        );
     }
 
     #[test]

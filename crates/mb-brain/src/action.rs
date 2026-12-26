@@ -232,6 +232,21 @@ pub fn break_block_cached(
                 }
             }
         }
+    } else if let Some(held) = bb.snap.state.held.clone() {
+        // Unknown block class: never swing a weapon at it; fall back to the best pickaxe/axe.
+        if held.ends_with("_sword") {
+            for t in [
+                "stone_pickaxe",
+                "iron_pickaxe",
+                "diamond_pickaxe",
+                "wooden_pickaxe",
+            ] {
+                if bb.count(t) > 0 && select_or_swap(ctl, bb, t).unwrap_or(false) {
+                    bb.snap.state.held = Some(t.to_string());
+                    break;
+                }
+            }
+        }
     }
     if let Ok(v) = ctl.break_block(pos, timeout_s) {
         let failed = v.get("ok").and_then(|x| x.as_bool()) == Some(false)
