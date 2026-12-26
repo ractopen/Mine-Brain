@@ -165,13 +165,74 @@ pub fn try_repair_and_enter_ruined_portal(
         "[Portal] Repairing Ruined Portal at ({},{},{}) — placing {miss_n} obsidian!",
         origin.x, origin.y, origin.z
     );
+    // Step 1: Quench ALL Ruined Portal lava into solid obsidian/cobblestone BEFORE breaking/building!
+    let nearby_lava = bb.world.find_named(&["lava"], origin, 7.0);
+    if !nearby_lava.is_empty() {
+        if bb.count("water_bucket") > 0 {
+            let mut quenched = false;
+            for lp in nearby_lava.iter().take(6) {
+                if let Some(edge) = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .into_iter()
+                    .map(|(dx, dz)| lp.offset(dx, 0, dz))
+                    .find(|&e| {
+                        let b = bb.world.name_at(e);
+                        !is_air_like(b)
+                            && !is_liquid(b)
+                            && is_air_like(bb.world.name_at(e.offset(0, 1, 0)))
+                    })
+                {
+                    let stand = edge.offset(0, 1, 0);
+                    let _ = navigate_step_blocking(ctl, bb, stand, 1, 16);
+                    if select_or_swap(ctl, bb, "water_bucket").unwrap_or(false) {
+                        let _ = ctl.look_at(
+                            edge.x as f64 + 0.5,
+                            edge.y as f64 + 1.0,
+                            edge.z as f64 + 0.5,
+                        );
+                        let _ = ctl.use_item();
+                        let _ = ctl.run_raw(&["wait", "22"]);
+                        let _ = bb.world.sync_box(ctl, origin, 8, 6);
+                        // Reclaim water bucket cleanly.
+                        if select_or_swap(ctl, bb, "bucket").unwrap_or(false) {
+                            let _ = ctl.look_at(
+                                stand.x as f64 + 0.5,
+                                stand.y as f64 + 0.5,
+                                stand.z as f64 + 0.5,
+                            );
+                            let _ = ctl.use_item();
+                            let _ = bb.world.sync_box(ctl, origin, 8, 6);
+                        }
+                        quenched = true;
+                        break;
+                    }
+                }
+            }
+            if !quenched {
+                return Ok(false);
+            }
+        } else {
+            return Ok(false);
+        }
+    }
+    let scaff = bb
+        .throwaway_block()
+        .unwrap_or_else(|| "cobblestone".to_string());
+    // Step 2: Clear interior 2x3 opening (replace any leftover liquid with scaffold before breaking).
     for dy in 1..=3 {
         for d in 0..=1 {
+            bb.refresh(ctl)?;
+            if crate::action::handle_nav_reflex(ctl, bb)? {
+                return Ok(false);
+            }
             let p = if is_z {
                 origin.offset(0, dy, d)
             } else {
                 origin.offset(d, dy, 0)
             };
+            let b = bb.world.name_at(p).to_string();
+            if is_liquid(&b) {
+                let _ = place_verified(ctl, bb, p, &scaff);
+            }
             if !is_air_like(bb.world.name_at(p)) {
                 let _ = navigate_step_blocking(ctl, bb, p, 3, 12);
                 let _ = break_block_cached(ctl, bb, p, 10);
@@ -179,10 +240,11 @@ pub fn try_repair_and_enter_ruined_portal(
         }
     }
     missing.sort_by_key(|p| p.y);
-    let scaff = bb
-        .throwaway_block()
-        .unwrap_or_else(|| "cobblestone".to_string());
     for mpos in missing {
+        bb.refresh(ctl)?;
+        if crate::action::handle_nav_reflex(ctl, bb)? {
+            return Ok(false);
+        }
         let _ = navigate_step_blocking(ctl, bb, mpos.offset(0, -1, 0), 3, 16);
         let cur_b = bb.world.name_at(mpos).to_string();
         if !is_air_like(&cur_b) && !is_passable(&cur_b) && cur_b != "obsidian" {

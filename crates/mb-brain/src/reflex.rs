@@ -224,15 +224,19 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         }
     }
 
-    // 3. Live-verified, dry-shore-targeted Lava / Fire escape (never runs blind `move back` into lava!).
+    // 3. Live-verified, dry-shore-targeted Lava / Fire / Magma escape (never runs blind `move back` into lava!).
     let foot = bb.world.name_at(st.block_pos).to_string();
     let below = bb.world.name_at(st.block_pos.offset(0, -1, 0)).to_string();
-    if foot.contains("lava") || foot == "fire" || below.contains("lava") {
+    if foot.contains("lava") || foot == "fire" || below.contains("lava") || below == "magma_block" {
         let live_f = ctl.block(st.block_pos).unwrap_or_else(|_| foot.clone());
         let live_b = ctl
             .block(st.block_pos.offset(0, -1, 0))
             .unwrap_or_else(|_| below.clone());
-        if !(live_f.contains("lava") || live_f.ends_with("fire") || live_b.contains("lava")) {
+        if !(live_f.contains("lava")
+            || live_f.ends_with("fire")
+            || live_b.contains("lava")
+            || live_b == "magma_block")
+        {
             let _ = bb.world.sync_box(ctl, st.block_pos, 4, 3);
         } else {
             close_gui(ctl, bb);
