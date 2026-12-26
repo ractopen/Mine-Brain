@@ -643,8 +643,8 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         } else {
             12.0
         };
-        if mdist <= 5.0 || took_damage {
-            let _ = bb.world.sync_box(ctl, st.block_pos, 3, 3);
+        if mdist <= 8.0 || took_damage {
+            let _ = bb.world.sync_box(ctl, st.block_pos, 5, 3);
         }
         let mob_has_los = bb
             .world
@@ -656,13 +656,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && bb.best_weapon().is_some()
             && ((mdist <= 1.8 && st.health >= 1.5)
                 || (mdist <= 2.8 && crowd <= 2 && st.health >= 5.5));
+        let max_preempt_dist = if mtype == "blaze" { 7.5 } else { 16.0 };
         if nether_or_end
             && shielded
             && st.health >= min_block_hp
             && RANGED_HOSTILES.contains(&mtype.as_str())
             && mob_has_los
             && (st.health < 11.0 || mdist > 4.2)
-            && mdist <= 16.0
+            && mdist <= max_preempt_dist
             && !point_blank_blaze_duel
         {
             close_gui(ctl, bb);
