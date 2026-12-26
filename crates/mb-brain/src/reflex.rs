@@ -274,14 +274,41 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
     let air_threshold = (water_depth * 22 + 90).clamp(130, 270);
     if st.air <= air_threshold {
         close_gui(ctl, bb);
-        let _ = ctl.stop();
         let cur = st.block_pos;
         let head = cur.offset(0, 1, 0);
         let ceil = cur.offset(0, 2, 0);
+        // Priority A: step 1 block sideways out of waterfalls/puddles into adjacent dry air!
+        let side_air = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .find_map(|(dx, dz)| {
+                for dy in [0_i32, 1] {
+                    let p = cur.offset(dx, dy, dz);
+                    let ph = p.offset(0, 1, 0);
+                    let pf = bb.world.name_at(p);
+                    if (is_air_like(pf) || pf.contains("water"))
+                        && is_air_like(bb.world.name_at(ph))
+                    {
+                        return Some(p);
+                    }
+                }
+                None
+            });
+        if let Some(ap) = side_air {
+            if !bb.drowning_swimming {
+                let _ = ctl.stop();
+            }
+            let _ = ctl.run_raw(&["key", "space", "up"]);
+            bb.drowning_swimming = false;
+            let _ = ctl.look_at(ap.x as f64 + 0.5, ap.y as f64 + 1.0, ap.z as f64 + 0.5);
+            let _ = ctl.run_raw(&["move", "forward", "0.65", "--jump"]);
+            return Ok(ReflexOutcome::Handled("drowning_escape"));
+        }
         let roofed =
             !is_air_like(bb.world.name_at(ceil)) && !bb.world.name_at(ceil).contains("water");
         if roofed {
+            let _ = ctl.stop();
             let _ = ctl.run_raw(&["key", "space", "up"]);
+            bb.drowning_swimming = false;
             if bb.count("bucket") > 0 && select_or_swap(ctl, bb, "bucket").unwrap_or(false) {
                 let _ = ctl.look_at(
                     head.x as f64 + 0.5,
@@ -301,10 +328,16 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             } else {
                 let _ = ctl.run_raw(&["key", "space", "down"]);
                 bb.drowning_swimming = true;
+                let _ = ctl.run_raw(&["wait", "8"]);
             }
         } else {
-            let _ = ctl.run_raw(&["key", "space", "down"]);
-            bb.drowning_swimming = true;
+            // Never call `ctl.stop()` on subsequent ticks — `stop` releases `space` and cancels swimming!
+            if !bb.drowning_swimming {
+                let _ = ctl.stop();
+                let _ = ctl.run_raw(&["key", "space", "down"]);
+                bb.drowning_swimming = true;
+            }
+            let _ = ctl.run_raw(&["wait", "8"]);
         }
         return Ok(ReflexOutcome::Handled("drowning_escape"));
     } else if bb.drowning_swimming && (st.air >= 240 || !foot.contains("water")) {
@@ -593,11 +626,36 @@ mod tests {
         bb.snap.state.health = 20.0;
         bb.snap.state.food = 20;
         bb.snap.state.air = 60;
+        // Surround head with water so there is no dry side exit and vertical swim triggers.
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                for dy in 0..=2 {
+                    bb.world
+                        .set_block(BlockPos::new(dx, dy, dz), "minecraft:water[level=0]");
+                }
+            }
+        }
         assert_eq!(
             evaluate_reflexes(&mock, &mut bb).expect("reflex ok"),
             ReflexOutcome::Handled("drowning_escape")
         );
         assert!(bb.drowning_swimming);
+        // Second swim tick must NOT call `stop` again (which would release `space`!).
+        let stops_before = mock
+            .recorded_commands()
+            .iter()
+            .filter(|c| *c == "stop")
+            .count();
+        assert_eq!(
+            evaluate_reflexes(&mock, &mut bb).expect("reflex ok"),
+            ReflexOutcome::Handled("drowning_escape")
+        );
+        let stops_after = mock
+            .recorded_commands()
+            .iter()
+            .filter(|c| *c == "stop")
+            .count();
+        assert_eq!(stops_before, stops_after);
         bb.snap.state.air = 280;
         assert_eq!(
             evaluate_reflexes(&mock, &mut bb).expect("reflex ok"),
@@ -605,6 +663,29 @@ mod tests {
         );
         assert!(!bb.drowning_swimming);
         assert!(mock.recorded_commands().iter().any(|c| c == "key space up"));
+    }
+
+    #[test]
+    fn waterfall_drowning_steps_sideways_to_air() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.state.health = 20.0;
+        bb.snap.state.food = 20;
+        bb.snap.state.air = 90;
+        bb.snap.state.block_pos = BlockPos::new(0, 61, 0);
+        for dy in 0..=4 {
+            bb.world
+                .set_block(BlockPos::new(0, 61 + dy, 0), "minecraft:water[level=8]");
+        }
+        assert_eq!(
+            evaluate_reflexes(&mock, &mut bb).expect("reflex ok"),
+            ReflexOutcome::Handled("drowning_escape")
+        );
+        assert!(
+            mock.recorded_commands()
+                .iter()
+                .any(|c| c.starts_with("move forward"))
+        );
     }
 
     #[test]
