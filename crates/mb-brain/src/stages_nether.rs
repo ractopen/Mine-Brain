@@ -314,7 +314,7 @@ fn step_blaze_combat(
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
                 let _ = ctl.run_raw(&["move", "forward", "0.45", "--sprint"]);
             }
-        } else if close_blazes == 2 && has_los {
+        } else if close_blazes == 2 && has_los && st.health >= 14.5 {
             // 2 Blazes in LOS: walk forward WITH shield raised to block fireballs while
             // closing straight into diamond_sword reach!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
