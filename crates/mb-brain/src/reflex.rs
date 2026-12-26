@@ -106,7 +106,7 @@ fn is_unrecoverable_death(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> Optio
 
 /// Evaluate all survival reflexes in strict priority order on every tick.
 pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<ReflexOutcome> {
-    let st = &bb.snap.state;
+    let st = bb.snap.state.clone();
     // 1. Death -> persist death coordinates ONLY if recoverable (not near lava/fire/void/cactus/explosion).
     if st.is_dead() {
         let wid = bb.world_id().to_string();
@@ -240,10 +240,12 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             let _ = bb.world.sync_box(ctl, st.block_pos, 4, 3);
         } else if live_f.ends_with("fire") && !live_f.contains("lava") && !live_b.contains("lava") {
             // Punch out ground fire at our feet in 1 tick instead of sprint-jumping out of cover!
+            bb.set_shield(ctl, false);
             let _ = ctl.break_block(st.block_pos, 2);
             bb.world.clear_block(st.block_pos);
             return Ok(ReflexOutcome::Handled("extinguish_fire"));
         } else {
+            bb.set_shield(ctl, false);
             close_gui(ctl, bb);
             let _ = ctl.stop();
             if !st.is_nether()
@@ -508,6 +510,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 .collect();
             if want_pillbox && !open.is_empty() {
                 if let Some(blk) = bb.throwaway_block() {
+                    bb.set_shield(ctl, false);
                     close_gui(ctl, bb);
                     let _ = ctl.stop();
                     if select_or_swap(ctl, bb, &blk).unwrap_or(false) {
@@ -535,14 +538,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 close_gui(ctl, bb);
                 if st.food < 20 {
                     if let Some(food) = bb.best_food() {
+                        bb.set_shield(ctl, false);
                         return Ok(ReflexOutcome::RequestEat(food));
                     }
                 }
                 if shielded {
                     let _ = ctl.look_at(mpos.0, mpos.1 + 1.1, mpos.2);
-                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    bb.set_shield(ctl, true);
                     let _ = ctl.run_raw(&["wait", "20"]);
-                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
                 } else {
                     let _ = ctl.run_raw(&["wait", "20"]);
                 }
@@ -579,13 +582,12 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             close_gui(ctl, bb);
             let _ = ctl.stop();
             let _ = ctl.look_at(mpos.0, mpos.1 + 1.2, mpos.2);
-            if mtype == "blaze" {
+            if mtype == "blaze" && !bb.shield_held {
                 let _ = ctl.run_raw(&["jump"]);
             }
             let _ = ctl.run_raw(&["key", "shift", "down"]);
-            let _ = ctl.run_raw(&["mouse", "right", "down"]);
-            let _ = ctl.run_raw(&["wait", "10"]);
-            let _ = ctl.run_raw(&["mouse", "right", "up"]);
+            bb.set_shield(ctl, true);
+            let _ = ctl.run_raw(&["wait", "16"]);
             let _ = ctl.run_raw(&["key", "shift", "up"]);
             return Ok(ReflexOutcome::Handled("nether_shield_block"));
         }
@@ -636,6 +638,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 || lone_melee_unarmed
                 || cornered_lone_zombie);
         if can_fight {
+            bb.set_shield(ctl, false);
             close_gui(ctl, bb);
             let _ = ctl.stop();
             let weapon = bb.best_weapon().or_else(|| {
@@ -682,9 +685,8 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                     let _ = ctl.run_raw(&["move", "back", back]);
                 }
                 if shielded && matches!(mtype.as_str(), "wither_skeleton" | "blaze") {
-                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    bb.set_shield(ctl, true);
                     let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "13" }]);
-                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
                 } else {
                     let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "13" }]);
                 }
@@ -693,6 +695,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             }
             return Ok(ReflexOutcome::Handled("melee_defense"));
         }
+        bb.set_shield(ctl, false);
         close_gui(ctl, bb);
         let _ = ctl.stop();
         let (ax, az) = pick_safe_escape_bearing(bb, mpos);
@@ -761,6 +764,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         }
         return Ok(ReflexOutcome::Handled("hostile_flee"));
     } else if took_damage && st.health < 18.0 {
+        bb.set_shield(ctl, false);
         close_gui(ctl, bb);
         let _ = ctl.stop();
         let rad = st.yaw.to_radians();
@@ -780,9 +784,13 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             bb.best_cooked_food()
         };
         if let Some(food) = food_opt {
+            bb.set_shield(ctl, false);
             close_gui(ctl, bb);
             return Ok(ReflexOutcome::RequestEat(food));
         }
+    }
+    if bb.current_stage != "06_nether_fortress_and_blazes" {
+        bb.set_shield(ctl, false);
     }
 
     Ok(ReflexOutcome::Clear)

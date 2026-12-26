@@ -263,6 +263,7 @@ fn step_blaze_combat(
         .iter()
         .any(|e| e.distance <= 3.0 && is_valid_drop(e));
     if has_drop && (close_drop || nearest_blaze.as_ref().is_none_or(|b| b.2 > 4.5)) {
+        bb.set_shield(ctl, false);
         let _ = ctl.collect(if close_drop { 4 } else { 10 });
         return Ok(None);
     }
@@ -281,27 +282,25 @@ fn step_blaze_combat(
             let _ = select_or_swap(ctl, bb, &weapon);
         }
         if bdist <= 3.9 && has_los {
+            bb.set_shield(ctl, false);
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
             let _ = ctl.attack(&bid);
             let _ = ctl.run_raw(&["move", "back", "0.22"]);
             if shielded {
-                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["wait", "12"]);
-                let _ = ctl.run_raw(&["mouse", "right", "up"]);
             } else {
                 let _ = ctl.run_raw(&["wait", "11"]);
             }
         } else if close_blazes >= 3 && has_los {
-            // 3+ Blazes in LOS: back up behind cover with shield raised to funnel 1 Blaze at a time
-            // into our tunnel; if already backed against a tunnel wall and Blaze <= 6m, rush-hit it!
+            // 3+ Blazes in LOS: back up behind cover with shield raised continuously!
             let p0 = st.pos;
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
                 let _ = ctl.run_raw(&["key", "shift", "down"]);
-                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["move", "back", "0.65"]);
                 let _ = ctl.run_raw(&["wait", "10"]);
-                let _ = ctl.run_raw(&["mouse", "right", "up"]);
                 let _ = ctl.run_raw(&["key", "shift", "up"]);
             } else {
                 let _ = ctl.run_raw(&["move", "back", "0.75"]);
@@ -311,6 +310,7 @@ fn step_blaze_combat(
                     .state()
                     .is_ok_and(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) < 0.25)
             {
+                bb.set_shield(ctl, false);
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
                 let _ = ctl.run_raw(&["move", "forward", "0.45", "--sprint"]);
             }
@@ -319,21 +319,18 @@ fn step_blaze_combat(
             // closing straight into diamond_sword reach!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
-                let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["move", "forward", "1.0"]);
-                let _ = ctl.run_raw(&["mouse", "right", "up"]);
             } else {
                 let _ = ctl.run_raw(&["move", "forward", "0.6", "--sprint"]);
             }
         } else if has_los && bdist <= 14.0 && blazes.len() <= 2 {
-            // 1-2 Blazes: if hovering > 2.8m overhead, shield-wait for it to descend instead of
-            // routing into mid-air; otherwise close directly into sword reach!
+            // 1-2 Blazes: if hovering > 2.8m overhead, hold shield continuously for it to descend!
             if bpos.1 - st.pos.1 > 2.8 {
                 if shielded {
                     let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
-                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                    let _ = ctl.run_raw(&["wait", "12"]);
-                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                    bb.set_shield(ctl, true);
+                    let _ = ctl.run_raw(&["wait", "14"]);
                 } else {
                     let _ = ctl.run_raw(&["wait", "10"]);
                 }
@@ -341,11 +338,11 @@ fn step_blaze_combat(
                 if shielded && bdist > 5.5 {
                     let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
                     let _ = ctl.run_raw(&["key", "shift", "down"]);
-                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                    bb.set_shield(ctl, true);
                     let _ = ctl.run_raw(&["wait", "12"]);
-                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
                     let _ = ctl.run_raw(&["key", "shift", "up"]);
                 }
+                bb.set_shield(ctl, false);
                 let p0 = st.pos;
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
                 let _ = ctl.run_raw(&["move", "forward", "0.55", "--sprint"]);
@@ -358,18 +355,17 @@ fn step_blaze_combat(
                 }
             }
         } else if has_los && bdist > 5.5 && blazes.len() >= 3 {
-            // 3+ Blazes in the room: hold our doorway/cover with shield ready so Blazes funnel
-            // in 1-by-1 instead of walking out into 360-degree crossfire!
+            // 3+ Blazes in the room: hold doorway/cover with continuous shield so Blazes funnel in!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
-                let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                let _ = ctl.run_raw(&["wait", "12"]);
-                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                bb.set_shield(ctl, true);
+                let _ = ctl.run_raw(&["wait", "14"]);
             } else {
                 let _ = ctl.run_raw(&["wait", "10"]);
             }
         } else if !has_los && bdist <= 8.0 && (bpos.1 - st.pos.1).abs() <= 2.5 && blazes.len() <= 2
         {
+            bb.set_shield(ctl, false);
             // Open a one-block firing window on the same level: break the first solid block on
             // the line toward the Blaze, or route around if no reachable wall block is found.
             let (dx, dy, dz) = (bpos.0 - eye.0, bpos.1 + 1.1 - eye.1, bpos.2 - eye.2);
@@ -400,17 +396,16 @@ fn step_blaze_combat(
                 let _ = navigate_step_blocking(ctl, bb, bblock, 4, 6);
             }
         } else if bdist > 9.0 || blazes.len() <= 2 {
+            bb.set_shield(ctl, false);
             // Distant Blaze or <=2 Blazes behind walls: route to 6-block standoff so we stop in cover!
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
             let _ = navigate_step_blocking(ctl, bb, bblock, 6, 8);
         } else {
-            // 3+ Blazes right outside cover (<= 9m): hold peek-hole/cover with shield instead of
-            // breaking out into 360-degree crossfire!
+            // 3+ Blazes right outside cover (<= 9m): hold peek-hole/cover with continuous shield!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
-                let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                let _ = ctl.run_raw(&["wait", "10"]);
-                let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                bb.set_shield(ctl, true);
+                let _ = ctl.run_raw(&["wait", "14"]);
             } else {
                 let _ = ctl.run_raw(&["wait", "10"]);
             }

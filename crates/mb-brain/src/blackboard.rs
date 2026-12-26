@@ -130,6 +130,7 @@ pub struct Blackboard {
     pub damage_taken: Option<(f64, f64)>,
     pub last_dim: String,
     pub drowning_swimming: bool,
+    pub shield_held: bool,
     pub had_gear: bool,
     pub recover_attempts: u8,
     pub furnace_active_at: Option<(Vec<BlockPos>, Instant)>,
@@ -161,6 +162,7 @@ impl Blackboard {
             damage_taken: None,
             last_dim: String::new(),
             drowning_swimming: false,
+            shield_held: false,
             had_gear: false,
             recover_attempts: 0,
             furnace_active_at: None,
@@ -232,6 +234,17 @@ impl Blackboard {
         self.visited_cells
             .insert((bp.x.div_euclid(8), bp.z.div_euclid(8)));
         Ok(())
+    }
+
+    /// Hold or release the offhand shield without redundant mouse-up/down flicker.
+    pub fn set_shield(&mut self, ctl: &dyn HorizonClient, hold: bool) {
+        if hold && !self.shield_held {
+            let _ = ctl.run_raw(&["mouse", "right", "down"]);
+            self.shield_held = true;
+        } else if !hold && self.shield_held {
+            let _ = ctl.run_raw(&["mouse", "right", "up"]);
+            self.shield_held = false;
+        }
     }
 
     pub fn count(&self, item: &str) -> i32 {
