@@ -138,6 +138,11 @@ fn maybe_save_risk_checkpoint(
     let ckpt_dir = PathBuf::from(&home).join(".local/state/horizon-mine/checkpoints");
     let _ = std::fs::create_dir_all(&ckpt_dir);
     let dst = ckpt_dir.join(tag);
+    // Never degrade an existing pre-risk checkpoint on restart/restore.
+    if dst.is_dir() {
+        saved.insert(tag);
+        return;
+    }
     let tmp = ckpt_dir.join(format!(".tmp_{tag}"));
     let _ = ctl.run_raw(&["save-all"]);
     let _ = std::fs::remove_dir_all(&tmp);
