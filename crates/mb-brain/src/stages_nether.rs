@@ -362,6 +362,25 @@ pub fn step_nether_stage(
     }
     match stage {
         Stage::NetherFortress => {
+            // Never tunnel deeper into the Fortress below 17 HP: rest (regen needs food >= 18) first.
+            let hp = bb.snap.state.health;
+            let threat_near = bb
+                .nearest_entity(&["wither_skeleton", "blaze", "ghast", "skeleton"], 7.0)
+                .is_some();
+            if hp < 17.0 && !threat_near {
+                if bb.snap.state.food < 20 {
+                    if let Some(food) = bb.best_food() {
+                        return Ok(Some(ActiveAction::Eat {
+                            food,
+                            started: std::time::Instant::now(),
+                            hp0: hp,
+                            holding: false,
+                        }));
+                    }
+                }
+                let _ = ctl.run_raw(&["wait", "20"]);
+                return Ok(None);
+            }
             let bricks = ctl.find_block("nether_bricks", 48).unwrap_or_default();
             if bricks.is_empty() {
                 let reply = ctl.command("locate structure minecraft:fortress")?;
