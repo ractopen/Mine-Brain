@@ -327,15 +327,22 @@ pub fn surface_to_sky(
         if step_n % 3 == 0 {
             let _ = bb.world.sync_box(ctl, cur, 3, 5);
         }
-        // Fast path: 1x1 flick pillar-up (1 block break + jump-place = ~3-4x faster than 3-block stairs!).
-        let ceil = cur.offset(0, 2, 0);
-        let above3 = cur.offset(0, 3, 0);
-        let a3_name = bb.world.name_at(above3);
-        let safe_pillar = bb.world.is_safe_break(ceil)
-            && !is_liquid(a3_name)
-            && !is_hazard(a3_name)
-            && !matches!(a3_name, "gravel" | "sand" | "red_sand");
-        if safe_pillar {
+        // Fast path: reach-batched 1x1 pillar-up — break up to 3 ceiling blocks (y+2..y+4) in one
+        // upward look, then switch once to blocks and jump-place N blocks underfoot (3x fewer flicks!).
+        let mut break_batch = Vec::with_capacity(3);
+        for k in 2..=4 {
+            let p = cur.offset(0, k, 0);
+            let next_up = bb.world.name_at(cur.offset(0, k + 1, 0));
+            let safe = bb.world.is_safe_break(p)
+                && !is_liquid(next_up)
+                && !is_hazard(next_up)
+                && !matches!(next_up, "gravel" | "sand" | "red_sand");
+            if !safe {
+                break;
+            }
+            break_batch.push(p);
+        }
+        if !break_batch.is_empty() {
             if let Some(blk) = bb.throwaway_block() {
                 let (px, _, pz) = bb.snap.state.pos;
                 if (px - (cur.x as f64 + 0.5)).abs() > 0.22
@@ -343,19 +350,34 @@ pub fn surface_to_sky(
                 {
                     let _ = ctl.goto(cur, 0.2, false, 2);
                 }
-                if break_block_cached(ctl, bb, ceil, 5)
-                    && select_or_swap(ctl, bb, &blk).unwrap_or(false)
-                {
+                let mut cleared = 0usize;
+                for &bp in &break_batch {
+                    if break_block_cached(ctl, bb, bp, 5) {
+                        cleared += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if cleared > 0 && select_or_swap(ctl, bb, &blk).unwrap_or(false) {
+                    let mut climbed = 0usize;
                     let _ = ctl.look(bb.snap.state.yaw, 90.0);
-                    let _ = ctl.run_raw(&["key", "space", "down"]);
-                    let _ = ctl.run_raw(&["wait", "4"]);
-                    let placed = ctl
-                        .place(cur, Some(&blk), false)
-                        .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
-                    let _ = ctl.run_raw(&["key", "space", "up"]);
-                    if placed {
-                        bb.world.set_block(cur, format!("minecraft:{blk}"));
-                        step_n += 1;
+                    for j in 0..cleared {
+                        let place_at = cur.offset(0, j as i32, 0);
+                        let _ = ctl.run_raw(&["key", "space", "down"]);
+                        let _ = ctl.run_raw(&["wait", "4"]);
+                        let placed = ctl
+                            .place(place_at, Some(&blk), false)
+                            .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
+                        let _ = ctl.run_raw(&["key", "space", "up"]);
+                        if placed {
+                            bb.world.set_block(place_at, format!("minecraft:{blk}"));
+                            climbed += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if climbed > 0 {
+                        step_n += climbed as u32;
                         stuck = 0;
                         continue;
                     }

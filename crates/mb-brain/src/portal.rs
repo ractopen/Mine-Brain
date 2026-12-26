@@ -15,7 +15,9 @@ use mb_world::rules::{STONE_MATS, can_harvest};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-pub use crate::portal_build::{build_and_enter_nether_portal, find_existing_unlit_frame};
+pub use crate::portal_build::{
+    build_and_enter_nether_portal, find_existing_unlit_frame, try_repair_and_enter_ruined_portal,
+};
 
 /// Find exact `[level=0]` fluid source blocks via `WorldCache` + raw `blocks` fallback.
 pub fn find_fluid_sources(
@@ -355,6 +357,7 @@ pub fn gather_obsidian(
         .unwrap_or_default()
         .is_empty()
         || find_existing_unlit_frame(bb).is_some()
+        || try_repair_and_enter_ruined_portal(ctl, bb)?
     {
         return Ok(true);
     }
@@ -382,13 +385,22 @@ pub fn gather_obsidian(
             return Ok(true);
         }
         let cur = bb.snap.state.block_pos;
-        if let Some(opos) = bb
+        let nearby_obs = bb
             .world
             .find_named(&["obsidian"], cur, 18.0)
             .into_iter()
             .find(|&p| bb.world.is_safe_obsidian(p))
-        {
-            let _ = navigate_step_blocking(ctl, bb, opos, 2, 24)?;
+            .or_else(|| {
+                ctl.find_block("obsidian", 48)
+                    .ok()
+                    .and_then(|v| v.into_iter().next())
+            });
+        if let Some(opos) = nearby_obs {
+            let _ = navigate_step_blocking(ctl, bb, opos, 2, 28)?;
+            let _ = bb.world.sync_box(ctl, opos, 6, 4);
+            if try_repair_and_enter_ruined_portal(ctl, bb)? {
+                return Ok(true);
+            }
             let _ = mine_safe_local_obsidian(ctl, bb, target)?;
             continue;
         }

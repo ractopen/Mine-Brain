@@ -194,6 +194,36 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         }
     }
 
+    // 2.5. Suffocation escape (buried by falling sand/gravel or solid head block): dig head free immediately!
+    let foot_pos = st.block_pos;
+    let head_pos = foot_pos.offset(0, 1, 0);
+    let head_name = bb.world.name_at(head_pos).to_string();
+    if !is_air_like(&head_name)
+        && !mb_world::blocks::is_passable(&head_name)
+        && !mb_world::blocks::is_liquid(&head_name)
+    {
+        let live_h = ctl.block(head_pos).unwrap_or_else(|_| head_name.clone());
+        if !is_air_like(&live_h)
+            && !mb_world::blocks::is_passable(&live_h)
+            && !mb_world::blocks::is_liquid(&live_h)
+        {
+            close_gui(ctl, bb);
+            let _ = ctl.stop();
+            bb.world.set_block(head_pos, format!("minecraft:{live_h}"));
+            let _ = crate::action::break_block_cached(ctl, bb, head_pos, 4);
+            let foot_b = ctl.block(foot_pos).unwrap_or_default();
+            if !is_air_like(&foot_b)
+                && !mb_world::blocks::is_passable(&foot_b)
+                && !mb_world::blocks::is_liquid(&foot_b)
+            {
+                let _ = crate::action::break_block_cached(ctl, bb, foot_pos, 4);
+            }
+            return Ok(ReflexOutcome::Handled("suffocation_escape"));
+        } else {
+            bb.world.clear_block(head_pos);
+        }
+    }
+
     // 3. Live-verified, dry-shore-targeted Lava / Fire escape (never runs blind `move back` into lava!).
     let foot = bb.world.name_at(st.block_pos).to_string();
     let below = bb.world.name_at(st.block_pos.offset(0, -1, 0)).to_string();
@@ -251,8 +281,21 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         }
     }
 
-    // 4. Drowning escape (`air <= 120`): if roofed underground, scoop head water or carve ceiling air pocket!
-    if st.air <= 120 {
+    // 4. Depth-aware drowning escape: estimate ascent time (`depth * 22 + 90` air ticks) so we surface in time!
+    let water_depth: i32 = if foot.contains("water") || bb.world.name_at(head_pos).contains("water")
+    {
+        (1..=14)
+            .take_while(|&dy| {
+                bb.world
+                    .name_at(st.block_pos.offset(0, dy, 0))
+                    .contains("water")
+            })
+            .count() as i32
+    } else {
+        0
+    };
+    let air_threshold = (water_depth * 22 + 90).clamp(130, 270);
+    if st.air <= air_threshold {
         close_gui(ctl, bb);
         let _ = ctl.stop();
         let cur = st.block_pos;

@@ -94,6 +94,126 @@ fn ignite_and_enter(
     Ok(false)
 }
 
+/// Repair and ignite any nearby partial Ruined Portal (`>= 4` existing obsidian within 48m)
+/// whenever we already hold enough obsidian to fill its missing frame slots + `flint_and_steel`.
+pub fn try_repair_and_enter_ruined_portal(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+) -> CtlResult<bool> {
+    if bb.snap.state.is_nether() || bb.count("flint_and_steel") == 0 {
+        return Ok(false);
+    }
+    let hits = ctl.find_block("obsidian", 48).unwrap_or_default();
+    if hits.len() < 4 {
+        return Ok(false);
+    }
+    let anchor = hits[0];
+    let _ = navigate_step_blocking(ctl, bb, anchor, 3, 35)?;
+    bb.refresh(ctl)?;
+    let _ = bb.world.sync_box(ctl, anchor, 8, 6);
+
+    const FRAME: [(i32, i32); 10] = [
+        (0, 0),
+        (1, 0),
+        (-1, 1),
+        (-1, 2),
+        (-1, 3),
+        (2, 1),
+        (2, 2),
+        (2, 3),
+        (0, 4),
+        (1, 4),
+    ];
+    let have_obs = bb.count("obsidian") as usize;
+    let mut best: Option<(usize, BlockPos, bool, Vec<BlockPos>)> = None;
+    let local_obs = bb.world.find_named(&["obsidian"], anchor, 10.0);
+    for ob in &local_obs {
+        for is_z in [false, true] {
+            for &(fd, fdy) in &FRAME {
+                let origin = if is_z {
+                    ob.offset(0, -fdy, -fd)
+                } else {
+                    ob.offset(-fd, -fdy, 0)
+                };
+                let mut missing = Vec::new();
+                for &(d, dy) in &FRAME {
+                    let p = if is_z {
+                        origin.offset(0, dy, d)
+                    } else {
+                        origin.offset(d, dy, 0)
+                    };
+                    if bb.world.name_at(p) != "obsidian" {
+                        missing.push(p);
+                    }
+                }
+                let present = 10 - missing.len();
+                if present >= 4
+                    && missing.len() <= have_obs
+                    && best
+                        .as_ref()
+                        .is_none_or(|(bm, _, _, _)| missing.len() < *bm)
+                {
+                    best = Some((missing.len(), origin, is_z, missing));
+                }
+            }
+        }
+    }
+    let Some((miss_n, origin, is_z, mut missing)) = best else {
+        return Ok(false);
+    };
+    println!(
+        "[Portal] Repairing Ruined Portal at ({},{},{}) — placing {miss_n} obsidian!",
+        origin.x, origin.y, origin.z
+    );
+    for dy in 1..=3 {
+        for d in 0..=1 {
+            let p = if is_z {
+                origin.offset(0, dy, d)
+            } else {
+                origin.offset(d, dy, 0)
+            };
+            if !is_air_like(bb.world.name_at(p)) {
+                let _ = navigate_step_blocking(ctl, bb, p, 3, 12);
+                let _ = break_block_cached(ctl, bb, p, 10);
+            }
+        }
+    }
+    missing.sort_by_key(|p| p.y);
+    let scaff = bb
+        .throwaway_block()
+        .unwrap_or_else(|| "cobblestone".to_string());
+    for mpos in missing {
+        let _ = navigate_step_blocking(ctl, bb, mpos.offset(0, -1, 0), 3, 16);
+        let cur_b = bb.world.name_at(mpos).to_string();
+        if !is_air_like(&cur_b) && !is_passable(&cur_b) && cur_b != "obsidian" {
+            let _ = break_block_cached(ctl, bb, mpos, 18);
+        }
+        let has_adj = [
+            (1, 0, 0),
+            (-1, 0, 0),
+            (0, 1, 0),
+            (0, -1, 0),
+            (0, 0, 1),
+            (0, 0, -1),
+        ]
+        .iter()
+        .any(|&(dx, dy, dz)| !is_air_like(bb.world.name_at(mpos.offset(dx, dy, dz))));
+        if !has_adj {
+            let _ = place_verified(ctl, bb, mpos.offset(0, -1, 0), &scaff);
+        }
+        if !place_verified(ctl, bb, mpos, "obsidian") {
+            return Ok(false);
+        }
+    }
+    let interior = origin.offset(0, 1, 0);
+    let stand = if is_z {
+        origin.offset(-1, 1, 0)
+    } else {
+        origin.offset(0, 1, -1)
+    };
+    ignite_and_enter(ctl, bb, interior, stand, is_z, true)
+}
+
 /// Build, ignite via `interact up` on bottom obsidian, and enter a 4x5 portal to the Nether.
 pub fn build_and_enter_nether_portal(
     ctl: &dyn HorizonClient,
