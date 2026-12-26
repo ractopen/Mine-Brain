@@ -41,8 +41,13 @@ pub fn find_existing_unlit_frame(bb: &Blackboard) -> Option<(BlockPos, BlockPos,
 }
 
 fn place_verified(ctl: &dyn HorizonClient, bb: &mut Blackboard, pos: BlockPos, item: &str) -> bool {
-    if ctl.block(pos).ok().as_deref() == Some(item) {
-        return true;
+    if let Ok(existing) = ctl.block(pos) {
+        if existing == item {
+            return true;
+        }
+        if !is_air_like(&existing) && !is_passable(&existing) && !is_liquid(&existing) {
+            let _ = break_block_cached(ctl, bb, pos, 5);
+        }
     }
     for _ in 0..3 {
         if select_or_swap(ctl, bb, item).unwrap_or(false) {
