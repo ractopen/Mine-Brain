@@ -4,10 +4,12 @@
 use mb_protocol::types::clean_block_name;
 
 const PASSABLE_EXACT: &str = "air cave_air void_air leaf_litter wildflowers pink_petals \
-    short_grass tall_grass fern large_fern bush firefly_bush dead_bush torch wall_torch snow \
-    vine sugar_cane dandelion poppy azure_bluet oxeye_daisy cornflower lily_of_the_valley \
-    allium lilac rose_bush peony sunflower azalea flowering_azalea rail lever redstone_wire \
-    nether_portal end_portal";
+    short_grass tall_grass fern large_fern bush firefly_bush dead_bush torch wall_torch \
+    soul_torch soul_wall_torch snow vine weeping_vines weeping_vines_plant twisting_vines \
+    twisting_vines_plant crimson_roots warped_roots nether_sprouts crimson_fungus warped_fungus \
+    brown_mushroom red_mushroom glow_lichen hanging_roots sugar_cane dandelion poppy azure_bluet \
+    oxeye_daisy cornflower lily_of_the_valley allium lilac rose_bush peony sunflower azalea \
+    flowering_azalea rail lever redstone_wire nether_portal end_portal";
 
 pub fn is_air_like(raw: &str) -> bool {
     matches!(clean_block_name(raw), "" | "air" | "cave_air" | "void_air")
@@ -111,6 +113,10 @@ mod tests {
         assert!(!is_passable("minecraft:stone_pressure_plate"));
         assert!(is_hazard("tripwire_hook"));
         assert!(is_passable("minecraft:leaf_litter"));
+        assert!(is_passable("minecraft:crimson_roots"));
+        assert!(is_passable("minecraft:warped_roots"));
+        assert!(is_passable("minecraft:nether_portal"));
+        assert_eq!(block_height("minecraft:crimson_roots"), 0.0);
         assert_eq!(block_height("minecraft:nether_brick_stairs"), 0.5);
         assert_eq!(block_height("minecraft:stone_slab"), 0.5);
         assert_eq!(block_height("minecraft:stone"), 1.0);

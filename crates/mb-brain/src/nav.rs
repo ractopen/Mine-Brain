@@ -32,9 +32,10 @@ pub fn navigate_step_blocking(
             continue;
         }
         let cur = bb.snap.state.block_pos;
+        let y_tol = if radius >= 10 { radius.max(16) } else { 2 };
         if (cur.x - goal.x).abs() <= radius
             && (cur.z - goal.z).abs() <= radius
-            && (cur.y - goal.y).abs() <= 2
+            && (cur.y - goal.y).abs() <= y_tol
         {
             return Ok(true);
         }
@@ -81,6 +82,7 @@ pub fn navigate_step_blocking(
             }
         }
         let sub = coarse_next_waypoint(cur, goal, &bb.visited_cells);
+        let sub_radius = if sub == goal { radius.max(1) } else { 2 };
         let has_blk = bb.throwaway_block().is_some();
         let max_pick_tier = bb
             .snap
@@ -96,7 +98,7 @@ pub fn navigate_step_blocking(
             allow_pillar: has_blk && (goal.y - cur.y) > 2,
             allow_bridge: has_blk && (bb.snap.state.is_nether() || bb.snap.state.is_end()),
             max_nodes: 5_000,
-            goal_radius: radius.max(1),
+            goal_radius: sub_radius,
             max_pick_tier,
         };
         let Ok(path) = find_path(&bb.world, cur, sub, &cfg) else {
