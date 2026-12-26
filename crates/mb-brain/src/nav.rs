@@ -406,10 +406,22 @@ pub fn navigate_step_blocking(
             trace::nav_event(bb, "nav_oscillate", "no_progress", goal, best_dist2);
             let now = bb.snap.state.block_pos;
             let below_now = bb.world.name_at(now.offset(0, -1, 0));
+            let below2_now = bb.world.name_at(now.offset(0, -2, 0));
             let step_to = path.steps.first().map(|s| s.pos).unwrap_or(now);
             let step_has_safe_floor = (1..=3).any(|d| {
                 let b = bb.world.name_at(step_to.offset(0, -d, 0));
                 !is_air_like(b) && !is_hazard(b) && !is_liquid(b)
+            });
+            let fence_blocker = [
+                step_to,
+                step_to.offset(0, 1, 0),
+                step_to.offset(0, -1, 0),
+                now.offset(0, -2, 0),
+            ]
+            .into_iter()
+            .find(|&p| {
+                let n = bb.world.name_at(p);
+                n.ends_with("_fence") || n.ends_with("_wall")
             });
             if below_now.ends_with("_leaves")
                 && goal.y < now.y
@@ -417,6 +429,25 @@ pub fn navigate_step_blocking(
             {
                 // Perched on tree canopy trying to descend: cut through the leaves underfoot!
                 let _ = break_block_cached(ctl, bb, now.offset(0, -1, 0), 3);
+            } else if let Some(fb) = fence_blocker {
+                // Perched on or blocked by a 1.5-tall fence/wall (e.g. Nether Fortress bridge):
+                // break it with pickaxe so A* doesn't loop on the 1.5m hitbox.
+                let _ = break_block_cached(ctl, bb, fb, 5);
+            } else if is_air_like(below_now)
+                && (below2_now.ends_with("_fence") || below2_now.ends_with("_wall"))
+            {
+                if let Some(safe_adj) = [(0, 1), (0, -1), (1, 0), (-1, 0)]
+                    .into_iter()
+                    .map(|(dx, dz)| now.offset(dx, -1, dz))
+                    .find(|&p| {
+                        is_air_like(bb.world.name_at(p))
+                            && is_air_like(bb.world.name_at(p.offset(0, 1, 0)))
+                            && !is_air_like(bb.world.name_at(p.offset(0, -1, 0)))
+                            && !is_hazard(bb.world.name_at(p.offset(0, -1, 0)))
+                    })
+                {
+                    let _ = ctl.goto(safe_adj, 0.5, false, 3);
+                }
             } else if step_has_safe_floor
                 && (is_air_like(below_now)
                     || path
