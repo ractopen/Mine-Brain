@@ -211,6 +211,22 @@ pub(crate) fn place_station_spot(
             return Ok(p);
         }
     }
+    // Last-resort 1x1 vertical shaft (e.g. broken pickaxe): jump-pillar station under own feet!
+    if is_air_like(bb.world.name_at(cur.offset(0, 2, 0)))
+        && select_or_swap(ctl, bb, station).unwrap_or(false)
+    {
+        let _ = ctl.look(bb.snap.state.yaw, 90.0);
+        let _ = ctl.run_raw(&["key", "space", "down"]);
+        let _ = ctl.run_raw(&["wait", "4"]);
+        let placed = ctl
+            .place(cur, Some(station), false)
+            .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
+        let _ = ctl.run_raw(&["key", "space", "up"]);
+        if placed {
+            bb.world.set_block(cur, format!("minecraft:{station}"));
+            return Ok(cur);
+        }
+    }
     trace::action(bb, "place_fail", station);
     Err(CtlError(format!("No dry spot to place {station}")))
 }

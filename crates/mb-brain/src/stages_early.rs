@@ -304,6 +304,12 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::DiamondsAndObsidian => {
+            if bb.count("water_bucket") == 0
+                && bb.count("bucket") > 0
+                && bb.snap.state.block_pos.y >= 20
+            {
+                let _ = crate::portal::ensure_water_bucket(ctl, bb);
+            }
             let dia_goal = bb.params.diamond_count;
             if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") < dia_goal {
                 if bb.count("stone_pickaxe") == 0 && bb.count_any(STONE_MATS) >= 3 {

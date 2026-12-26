@@ -26,9 +26,9 @@ impl Default for Params {
             cheat_locate: true,
             min_hp: 8.0,
             creeper_dist: 6.5,
-            food_target: 16,
-            cooked_food_min: 12,
-            diamond_count: 13,
+            food_target: 12,
+            cooked_food_min: 8,
+            diamond_count: 5,
             max_fall: 3,
             loot_max_dist: 80,
         }
@@ -95,6 +95,6 @@ mod tests {
             .expect("partial params parse");
         assert_eq!(p.diamond_count, 5);
         assert_eq!(p.min_hp, 10.0);
-        assert_eq!(p.food_target, 16);
+        assert_eq!(p.food_target, 12);
     }
 }
