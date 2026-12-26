@@ -272,7 +272,10 @@ pub fn step_early_stage(
                     }
                 }
             }
-            if bb.count("torch") < 16 && bb.count_any(&["coal", "charcoal"]) >= 4 {
+            if bb.free_slots() >= 2
+                && bb.count("torch") < 16
+                && bb.count_any(&["coal", "charcoal"]) >= 4
+            {
                 for _ in 0..4 {
                     let _ = craft_recipe(ctl, bb, "torch");
                 }

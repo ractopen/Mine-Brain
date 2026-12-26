@@ -334,7 +334,6 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             let max_dy = if is_ranged { 8.0 } else { 4.0 };
             let visible = e.distance <= 2.5
                 || took_damage
-                || (st.health < 10.0 && e.distance <= 10.0)
                 || bb
                     .world
                     .has_line_of_sight(eye, (e.pos.0, e.pos.1 + 1.4, e.pos.2));
