@@ -391,6 +391,7 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::NetherPortal => {
+            let _ = organize_and_pin(ctl, bb);
             let _ = crate::loot::deposit_surplus_to_stash(ctl, bb);
             build_and_enter_nether_portal(ctl, bb)?;
         }

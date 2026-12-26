@@ -14,7 +14,8 @@ use std::collections::HashSet;
 
 const PURE_JUNK: &str = "tuff diorite granite andesite calcite deepslate leaf_litter wheat_seeds \
     rotten_flesh poisonous_potato spider_eye oak_sapling birch_sapling spruce_sapling \
-    dark_oak_sapling acacia_sapling jungle_sapling cherry_sapling wildflowers bush";
+    dark_oak_sapling acacia_sapling jungle_sapling cherry_sapling wildflowers bush \
+    raw_copper copper_ingot cinnabar";
 
 fn swap_slots(ctl: &dyn HorizonClient, a: i32, b: i32) -> CtlResult<()> {
     if a == b {
@@ -68,6 +69,46 @@ fn best_from_order(bb: &Blackboard, order: &[&str]) -> Option<String> {
         }
     }
     None
+}
+
+fn equip_armor_piece(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    src_slot: i32,
+    armor_slot: i32,
+    item: &str,
+) -> bool {
+    // Path 1: Shift-click inside inventory screen (works cleanly when armor slot is empty).
+    if ctl.open_inventory().is_ok() {
+        let _ = ctl.click_slot(src_slot, false, true);
+        let _ = ctl.close_screen();
+        let _ = bb.refresh(ctl);
+        if bb.has_equipped(item) {
+            return true;
+        }
+    }
+    // Path 2: Right-click armor while held on hotbar (swaps/equips in MC 1.19.4+ even if worn).
+    if select_or_swap(ctl, bb, item).unwrap_or(false) {
+        let _ = ctl.use_item();
+        let _ = ctl.run_raw(&["wait", "2"]);
+        let _ = bb.refresh(ctl);
+        if bb.has_equipped(item) {
+            return true;
+        }
+    }
+    // Path 3: Direct slot swap fallback if client maps 500..=503.
+    if let Some(cur_src) = bb
+        .snap
+        .slots
+        .iter()
+        .find(|s| (0..=35).contains(&s.slot) && s.item == item && s.count > 0)
+    {
+        if swap_slots(ctl, cur_src.slot, armor_slot).is_ok() {
+            let _ = bb.refresh(ctl);
+            return bb.has_equipped(item);
+        }
+    }
+    false
 }
 
 /// Pin all core tools together on the hotbar (`0..=8`) and auto-equip best armor + offhand shield.
@@ -211,9 +252,8 @@ pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResu
                 .iter()
                 .find(|s| (0..=35).contains(&s.slot) && s.item == cand && s.count > 0)
             {
-                if swap_slots(ctl, src.slot, armor_slot).is_ok() {
+                if equip_armor_piece(ctl, bb, src.slot, armor_slot, cand) {
                     moves += 1;
-                    let _ = bb.refresh(ctl);
                 }
                 break;
             }
@@ -229,6 +269,7 @@ pub fn choose_trash_slots(bb: &Blackboard) -> Vec<(i32, String)> {
         .iter()
         .filter_map(|(_, it)| it.as_deref())
         .collect();
+    let has_bed = bb.has_any_bed();
     let has_flint_kit = bb.count("flint_and_steel") > 0 || bb.count("flint") >= 2;
     let has_dia_pick = bb.count("diamond_pickaxe") > 0 || bb.count("netherite_pickaxe") > 0;
     let has_iron_pick = has_dia_pick || bb.count("iron_pickaxe") > 0;
@@ -243,6 +284,7 @@ pub fn choose_trash_slots(bb: &Blackboard) -> Vec<(i32, String)> {
         let it = s.item.as_str();
         let drop_it = match it {
             _ if PURE_JUNK.split_whitespace().any(|j| j == it) => true,
+            _ if has_bed && it.ends_with("_wool") => true,
             "gravel" => has_flint_kit,
             "cobblestone" | "cobbled_deepslate" | "netherrack" => {
                 stone_s += 1;
@@ -424,4 +466,48 @@ pub fn prune_clutter(
     }
     let _ = bb.refresh(ctl);
     Ok(dropped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::blackboard::Blackboard;
+    use mb_protocol::types::InventorySlot;
+
+    #[test]
+    fn prunes_excess_wool_after_bed_and_raw_copper() {
+        let mut bb = Blackboard::new(true, 10.0);
+        bb.snap.slots = vec![
+            InventorySlot {
+                slot: 10,
+                item: "white_bed".into(),
+                count: 1,
+                damage: 0,
+            },
+            InventorySlot {
+                slot: 11,
+                item: "white_wool".into(),
+                count: 19,
+                damage: 0,
+            },
+            InventorySlot {
+                slot: 12,
+                item: "raw_copper".into(),
+                count: 6,
+                damage: 0,
+            },
+            InventorySlot {
+                slot: 13,
+                item: "golden_boots".into(),
+                count: 1,
+                damage: 0,
+            },
+        ];
+        let trash = choose_trash_slots(&bb);
+        let names: Vec<&str> = trash.iter().map(|(_, n)| n.as_str()).collect();
+        assert!(names.contains(&"white_wool"));
+        assert!(names.contains(&"raw_copper"));
+        assert!(!names.contains(&"white_bed"));
+        assert!(!names.contains(&"golden_boots"));
+    }
 }
