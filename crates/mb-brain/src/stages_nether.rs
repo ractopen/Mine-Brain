@@ -411,9 +411,22 @@ fn step_blaze_combat(
                         && !bb.bad_targets.contains(&p))
                     .then_some(p)
                 });
-            if let Some(w) = wall.filter(|w| {
-                w.dist(st.block_pos) <= 4.2 && (close_blazes <= 2 || w.y == st.block_pos.y + 1)
-            }) {
+            let peek_target = wall.and_then(|w| {
+                if w.dist(st.block_pos) <= 4.2 && (close_blazes <= 2 || w.y == st.block_pos.y + 1) {
+                    Some(w)
+                } else {
+                    let eye_w = BlockPos::new(w.x, st.block_pos.y + 1, w.z);
+                    let n = bb.world.name_at(eye_w);
+                    (eye_w != st.block_pos.offset(0, 1, 0)
+                        && eye_w.dist(st.block_pos) <= 4.2
+                        && !is_air_like(n)
+                        && !mb_world::blocks::is_passable(n)
+                        && !matches!(n, "fire" | "soul_fire")
+                        && !bb.bad_targets.contains(&eye_w))
+                    .then_some(eye_w)
+                }
+            });
+            if let Some(w) = peek_target {
                 bb.set_shield(ctl, false);
                 if !break_block_cached(ctl, bb, w, 6) {
                     bb.bad_targets.insert(w);
@@ -437,9 +450,14 @@ fn step_blaze_combat(
                 let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
                 let _ = navigate_step_blocking(ctl, bb, bblock, 2, 6);
             } else if shielded {
+                let strafe = if ((bb.tick / 80) & 1) == 0 { "a" } else { "d" };
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
                 bb.set_shield(ctl, true);
-                let _ = ctl.run_raw(&["wait", "2"]);
+                let _ = ctl.run_raw(&["key", "s", "down"]);
+                let _ = ctl.run_raw(&["key", strafe, "down"]);
+                let _ = ctl.run_raw(&["wait", "4"]);
+                let _ = ctl.run_raw(&["key", strafe, "up"]);
+                let _ = ctl.run_raw(&["key", "s", "up"]);
             }
         } else if bdist > 9.0 || close_blazes <= 2 {
             bb.last_decision = format!("blaze:nav_standoff(d={bdist:.1},n={close_blazes})");
