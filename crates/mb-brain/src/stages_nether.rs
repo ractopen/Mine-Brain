@@ -375,13 +375,11 @@ fn step_blaze_combat(
             && (bpos.1 - st.pos.1).abs() <= if close_blazes <= 2 { 4.5 } else { 2.8 }
             && (close_blazes <= 2 || (st.health >= 15.0 && bdist <= 5.0))
         {
-            bb.set_shield(ctl, false);
-            // Open a one-block eye-level firing window: break the first solid block on the
-            // line toward the Blaze, or route around (only when <=2 Blazes) if blocked.
+            // Open a one-block eye-level firing window: step at 0.2m so we match has_line_of_sight.
             let (dx, dy, dz) = (bpos.0 - eye.0, bpos.1 + 1.1 - eye.1, bpos.2 - eye.2);
             let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.1);
-            let wall = (1..=((len * 2.0) as i32))
-                .map(|i| i as f64 * 0.5)
+            let wall = (1..=((len * 5.0) as i32))
+                .map(|i| i as f64 * 0.2)
                 .find_map(|t| {
                     let p = BlockPos::from_f64(
                         eye.0 + dx / len * t,
@@ -398,6 +396,7 @@ fn step_blaze_combat(
             if let Some(w) = wall.filter(|w| {
                 w.dist(st.block_pos) <= 4.2 && (close_blazes <= 2 || w.y > st.block_pos.y)
             }) {
+                bb.set_shield(ctl, false);
                 if !break_block_cached(ctl, bb, w, 6) {
                     bb.bad_targets.insert(w);
                     if close_blazes <= 2 {
@@ -405,7 +404,18 @@ fn step_blaze_combat(
                         let _ = navigate_step_blocking(ctl, bb, bblock, 2, 6);
                     }
                 }
+            } else if bdist <= 3.8 && wall.is_none() {
+                bb.set_shield(ctl, false);
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+                let _ = ctl.attack(&bid);
+                if shielded {
+                    bb.set_shield(ctl, true);
+                    let _ = ctl.run_raw(&["wait", "12"]);
+                } else {
+                    let _ = ctl.run_raw(&["wait", "11"]);
+                }
             } else if close_blazes <= 2 {
+                bb.set_shield(ctl, false);
                 let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
                 let _ = navigate_step_blocking(ctl, bb, bblock, 2, 6);
             } else if shielded {
