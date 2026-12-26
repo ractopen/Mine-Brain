@@ -259,10 +259,20 @@ pub fn navigate_step_blocking(
                         let _ = select_or_swap(ctl, bb, &blk);
                         let _ = ctl.look(bb.snap.state.yaw, 90.0);
                         let _ = ctl.run_raw(&["key", "space", "down"]);
-                        let _ = ctl.run_raw(&["wait", "4"]);
-                        let placed = ctl
+                        for _ in 0..7 {
+                            let _ = ctl.run_raw(&["wait", "1"]);
+                            if ctl.state().is_ok_and(|s| s.pos.1 >= prev.y as f64 + 1.02) {
+                                break;
+                            }
+                        }
+                        let mut placed = ctl
                             .place(prev, Some(&blk), false)
                             .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
+                        if !placed {
+                            let _ = ctl.look(bb.snap.state.yaw, 90.0);
+                            let _ = ctl.use_item();
+                            placed = ctl.block(prev).is_ok_and(|b| !is_air_like(&b));
+                        }
                         let _ = ctl.run_raw(&["key", "space", "up"]);
                         if placed {
                             bb.world.set_block(prev, format!("minecraft:{blk}"));
@@ -297,17 +307,29 @@ pub fn navigate_step_blocking(
             stalls += 1;
             trace::nav_event(bb, "nav_oscillate", "no_progress", goal, best_dist2);
             let now = bb.snap.state.block_pos;
-            if is_air_like(bb.world.name_at(now.offset(0, -1, 0))) {
+            let below_now = bb.world.name_at(now.offset(0, -1, 0));
+            if below_now.ends_with("_leaves")
+                && goal.y < now.y
+                && (1..=4).all(|d| !is_hazard(bb.world.name_at(now.offset(0, -d, 0))))
+            {
+                // Perched on tree canopy trying to descend: cut through the leaves underfoot!
+                let _ = break_block_cached(ctl, bb, now.offset(0, -1, 0), 3);
+            } else if is_air_like(below_now)
+                || path
+                    .steps
+                    .first()
+                    .is_some_and(|s| s.kind == MoveKind::Fall && s.pos.y < now.y)
+            {
                 let step_to = path.steps.first().map(|s| s.pos).unwrap_or(now);
                 let _ = ctl.look_at(
                     step_to.x as f64 + 0.5,
-                    step_to.y as f64,
+                    now.y as f64 + 1.0,
                     step_to.z as f64 + 0.5,
                 );
                 let _ = if step_to.y > now.y {
                     ctl.run_raw(&["move", "forward", "0.35", "--jump"])
                 } else {
-                    ctl.run_raw(&["move", "forward", "0.35"])
+                    ctl.run_raw(&["move", "forward", "0.45"])
                 };
             }
             if stalls >= 3 {
