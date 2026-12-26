@@ -240,12 +240,19 @@ fn step_blaze_combat(
         return Ok(None);
     }
 
-    // 2. Collect dropped Blaze Rods safely whenever no Blaze is within 4.5m.
-    let has_drop = bb
-        .snap
-        .entities
-        .iter()
-        .any(|e| e.kind == "item" && e.distance <= 10.0);
+    // 2. Collect dropped Blaze Rods safely (ignoring junk/pit drops below us or inside trash zones).
+    let has_drop = bb.snap.entities.iter().any(|e| {
+        if e.kind != "item" || e.distance > 10.0 || (e.pos.1 - st.pos.1).abs() > 2.2 {
+            return false;
+        }
+        let ipos = BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2);
+        !is_junk_drop(&e.mob_type)
+            && !bb.near_recent_trash(ipos, 4.5)
+            && (e.mob_type.contains("blaze")
+                || e.mob_type == "item"
+                || e.mob_type == "coal"
+                || e.mob_type == "bone")
+    });
     if has_drop && nearest_blaze.as_ref().is_none_or(|b| b.2 > 4.5) {
         let _ = ctl.collect(10);
         return Ok(None);
@@ -340,11 +347,8 @@ pub fn step_nether_stage(
     }
     match stage {
         Stage::NetherFortress => {
-            if ctl
-                .find_block("nether_bricks", 48)
-                .unwrap_or_default()
-                .is_empty()
-            {
+            let bricks = ctl.find_block("nether_bricks", 48).unwrap_or_default();
+            if bricks.is_empty() {
                 let reply = ctl.command("locate structure minecraft:fortress")?;
                 let Some((fx, fz)) = parse_locate_coords(&reply.to_string()) else {
                     return Err(CtlError("Failed to locate minecraft:fortress".into()));
@@ -354,6 +358,18 @@ pub fn step_nether_stage(
                 );
                 if !nether_highway_travel(ctl, bb, fx, 64, fz, 18, 240)? {
                     return Err(CtlError("Timed out routing to Nether Fortress".into()));
+                }
+            } else if let Some(&nb) = bricks.first() {
+                // Still on the Y=114 ceiling highway above the Fortress? Walk over the brick column
+                // and safely dig straight down onto the Fortress bridge!
+                let cur = bb.snap.state.block_pos;
+                if cur.y > nb.y + 8 {
+                    let over = BlockPos::new(nb.x, cur.y, nb.z);
+                    if cur.hdist(over) > 3.0 {
+                        let _ = navigate_step_blocking(ctl, bb, over, 2, 45);
+                    }
+                    let _ = safe_dig_down_to(ctl, bb, nb.y + 2, 90, false)?;
+                    bb.refresh(ctl)?;
                 }
             }
             if bb.count("blaze_rod") < 7 {

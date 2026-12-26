@@ -486,6 +486,7 @@ pub fn prune_clutter(
         }
     }
     if let Some((top, _, cap)) = pit_opt {
+        bb.record_trash_drop(top);
         let _ = ctl.run_raw(&["wait", "8"]);
         if select_or_swap(ctl, bb, &cap).unwrap_or(false) {
             let _ = ctl.place(top, Some(&cap), false);
