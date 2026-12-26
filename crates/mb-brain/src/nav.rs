@@ -321,7 +321,20 @@ pub fn navigate_step_blocking(
                     }
                     if placed {
                         bb.world.set_block(flr, format!("minecraft:{blk}"));
-                        let _ = ctl.goto(step.pos, 0.35, false, 4);
+                        // Step onto the newly placed bridge block while STILL sneaking so we can never fall!
+                        let _ = ctl.look_at(
+                            step.pos.x as f64 + 0.5,
+                            step.pos.y as f64 + 0.5,
+                            step.pos.z as f64 + 0.5,
+                        );
+                        let _ = ctl.run_raw(&["key", "w", "down"]);
+                        for _ in 0..10 {
+                            let _ = ctl.run_raw(&["wait", "1"]);
+                            if ctl.state().is_ok_and(|s| s.block_pos == step.pos) {
+                                break;
+                            }
+                        }
+                        let _ = ctl.run_raw(&["key", "w", "up"]);
                         let _ = ctl.run_raw(&["key", "shift", "up"]);
                         prev = step.pos;
                         i += 1;
@@ -343,19 +356,24 @@ pub fn navigate_step_blocking(
             trace::nav_event(bb, "nav_oscillate", "no_progress", goal, best_dist2);
             let now = bb.snap.state.block_pos;
             let below_now = bb.world.name_at(now.offset(0, -1, 0));
+            let step_to = path.steps.first().map(|s| s.pos).unwrap_or(now);
+            let step_has_safe_floor = (1..=3).any(|d| {
+                let b = bb.world.name_at(step_to.offset(0, -d, 0));
+                !is_air_like(b) && !is_hazard(b) && !is_liquid(b)
+            });
             if below_now.ends_with("_leaves")
                 && goal.y < now.y
                 && (1..=4).all(|d| !is_hazard(bb.world.name_at(now.offset(0, -d, 0))))
             {
                 // Perched on tree canopy trying to descend: cut through the leaves underfoot!
                 let _ = break_block_cached(ctl, bb, now.offset(0, -1, 0), 3);
-            } else if is_air_like(below_now)
-                || path
-                    .steps
-                    .first()
-                    .is_some_and(|s| s.kind == MoveKind::Fall && s.pos.y < now.y)
+            } else if step_has_safe_floor
+                && (is_air_like(below_now)
+                    || path
+                        .steps
+                        .first()
+                        .is_some_and(|s| s.kind == MoveKind::Fall && s.pos.y < now.y))
             {
-                let step_to = path.steps.first().map(|s| s.pos).unwrap_or(now);
                 let _ = ctl.look_at(
                     step_to.x as f64 + 0.5,
                     now.y as f64 + 1.0,

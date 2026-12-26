@@ -150,8 +150,17 @@ pub fn step_nether_stage(
                 let Some((fx, fz)) = parse_locate_coords(&reply.to_string()) else {
                     return Err(CtlError("Failed to locate minecraft:fortress".into()));
                 };
-                println!("[Nether] Located Fortress at ({fx}, {fz}); bridging natively...");
-                let target = BlockPos::new(fx, bb.snap.state.block_pos.y.clamp(48, 72), fz);
+                println!("[Nether] Located Fortress at ({fx}, {fz}); routing via high terrain...");
+                // Route along high Nether terrain/netherrack (Y=78..88, above lava oceans!) then drop
+                // onto the Fortress bridges (`Y=64`) once within horizontal range.
+                let cur = bb.snap.state.block_pos;
+                let hdist = ((fx - cur.x) as f64).hypot((fz - cur.z) as f64);
+                let target_y = if hdist > 40.0 {
+                    cur.y.clamp(76, 92)
+                } else {
+                    64
+                };
+                let target = BlockPos::new(fx, target_y, fz);
                 if !navigate_step_blocking(ctl, bb, target, 18, 240)? {
                     return Err(CtlError("Timed out routing to Nether Fortress".into()));
                 }
