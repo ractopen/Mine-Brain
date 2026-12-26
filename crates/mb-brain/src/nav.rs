@@ -514,14 +514,19 @@ pub fn mine_targets_until(
         if bb.free_slots() <= 2 {
             let _ = crate::inventory::prune_clutter(ctl, bb, 8);
         }
-        let mut cur = bb.snap.state.block_pos;
+        let cur = bb.snap.state.block_pos;
+        let eye_y = bb.snap.state.pos.1 + 1.62;
         let mut local: Vec<BlockPos> = bb
             .world
-            .find_named(blocks, cur, 4.0)
+            .find_named(blocks, cur, 4.5)
             .into_iter()
             .filter(|&p| {
+                let edx = (p.x as f64 + 0.5) - bb.snap.state.pos.0;
+                let edy = (p.y as f64 + 0.5) - eye_y;
+                let edz = (p.z as f64 + 0.5) - bb.snap.state.pos.2;
+                let eye_dist = (edx * edx + edy * edy + edz * edz).sqrt();
                 !bb.bad_targets.contains(&p)
-                    && p.dist(cur) <= 3.6
+                    && eye_dist <= 4.1
                     && bb.world.has_exposed_face(p)
                     && bb.world.is_safe_break(p)
                     && !is_utility_station(bb.world.name_at(p))
@@ -554,8 +559,8 @@ pub fn mine_targets_until(
                     if handle_nav_reflex(ctl, bb)? {
                         break;
                     }
-                    cur = bb.snap.state.block_pos;
-                    if cur.dist(p) > 4.2 {
+                    let cur_now = bb.snap.state.block_pos;
+                    if cur_now.dist(p) > 4.2 {
                         let _ = ctl.goto(p, 2.2, false, 4);
                     }
                     if break_block_cached(ctl, bb, p, 8) {
@@ -599,12 +604,18 @@ pub fn mine_targets_until(
         let Some(target) = bb.target_queue.pop_valid(&bb.bad_targets) else {
             return Ok(bb.count_any(count_items) >= target_count);
         };
+        let no_pillar = bb.throwaway_block().is_none();
+        let nav_goal = if no_pillar && target.y >= cur.y + 2 && target.y <= cur.y + 4 {
+            BlockPos::new(target.x, cur.y, target.z)
+        } else {
+            target
+        };
         let nav_r = if bb.world.has_exposed_face(target) {
             2
         } else {
             1
         };
-        if !navigate_step_blocking(ctl, bb, target, nav_r, 26)? {
+        if !navigate_step_blocking(ctl, bb, nav_goal, nav_r, 26)? {
             bb.bad_targets.insert(target);
         }
     }

@@ -437,7 +437,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         // Fight decisively when healthy (`HP >= 12`) against 1-2 mobs (including lone zombie/skeleton)
         // with accurate aim, full weapon cooldown, and knockback spacing!
         let lone_melee_unarmed = !RANGED_HOSTILES.contains(&mtype.as_str())
-            && mtype != "creeper"
+            && !matches!(mtype.as_str(), "creeper" | "spider" | "cave_spider")
             && st.health >= 12.0
             && mdist <= 5.0
             && hostiles_near <= 1;
