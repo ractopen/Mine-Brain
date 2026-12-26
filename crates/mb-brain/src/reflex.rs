@@ -582,13 +582,11 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             close_gui(ctl, bb);
             let _ = ctl.stop();
             let _ = ctl.look_at(mpos.0, mpos.1 + 1.2, mpos.2);
-            if mtype == "blaze" && !bb.shield_held {
+            if mtype == "blaze" && !bb.shield_held && st.on_ground {
                 let _ = ctl.run_raw(&["jump"]);
             }
-            let _ = ctl.run_raw(&["key", "shift", "down"]);
             bb.set_shield(ctl, true);
-            let _ = ctl.run_raw(&["wait", "16"]);
-            let _ = ctl.run_raw(&["key", "shift", "up"]);
+            let _ = ctl.run_raw(&["wait", "2"]);
             return Ok(ReflexOutcome::Handled("nether_shield_block"));
         }
         // Fight decisively when healthy (`HP >= 12`) against 1-2 mobs (including lone zombie/skeleton)

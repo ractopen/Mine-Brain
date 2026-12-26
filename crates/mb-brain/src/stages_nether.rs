@@ -325,14 +325,14 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["move", "forward", "0.6", "--sprint"]);
             }
         } else if has_los && bdist <= 14.0 && blazes.len() <= 2 {
-            // 1-2 Blazes: if hovering > 2.8m overhead, hold shield continuously for it to descend!
+            // 1-2 Blazes: if hovering > 2.8m overhead, hold shield continuously at 10 Hz!
             if bpos.1 - st.pos.1 > 2.8 {
                 if shielded {
                     let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
                     bb.set_shield(ctl, true);
-                    let _ = ctl.run_raw(&["wait", "14"]);
+                    let _ = ctl.run_raw(&["wait", "2"]);
                 } else {
-                    let _ = ctl.run_raw(&["wait", "10"]);
+                    let _ = ctl.run_raw(&["wait", "2"]);
                 }
             } else {
                 if shielded && bdist > 5.5 {
@@ -355,13 +355,13 @@ fn step_blaze_combat(
                 }
             }
         } else if has_los && bdist > 5.5 && blazes.len() >= 3 {
-            // 3+ Blazes in the room: hold doorway/cover with continuous shield so Blazes funnel in!
+            // 3+ Blazes in the room: hold doorway/cover with continuous shield at 10 Hz!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
                 bb.set_shield(ctl, true);
-                let _ = ctl.run_raw(&["wait", "14"]);
+                let _ = ctl.run_raw(&["wait", "2"]);
             } else {
-                let _ = ctl.run_raw(&["wait", "10"]);
+                let _ = ctl.run_raw(&["wait", "2"]);
             }
         } else if !has_los && bdist <= 8.0 && (bpos.1 - st.pos.1).abs() <= 2.5 && blazes.len() <= 2
         {
@@ -401,13 +401,13 @@ fn step_blaze_combat(
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
             let _ = navigate_step_blocking(ctl, bb, bblock, 6, 8);
         } else {
-            // 3+ Blazes right outside cover (<= 9m): hold peek-hole/cover with continuous shield!
+            // 3+ Blazes right outside cover (<= 9m): hold peek-hole/cover with continuous shield at 10 Hz!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
                 bb.set_shield(ctl, true);
-                let _ = ctl.run_raw(&["wait", "14"]);
+                let _ = ctl.run_raw(&["wait", "2"]);
             } else {
-                let _ = ctl.run_raw(&["wait", "10"]);
+                let _ = ctl.run_raw(&["wait", "2"]);
             }
         }
         return Ok(None);
