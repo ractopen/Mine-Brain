@@ -329,6 +329,12 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::DiamondsAndObsidian => {
+            if bb.count("diamond_pickaxe") == 0
+                && bb.count("stone_pickaxe") == 0
+                && bb.count_any(STONE_MATS) >= 3
+            {
+                let _ = craft_recipe(ctl, bb, "stone_pickaxe");
+            }
             if bb.count("water_bucket") == 0
                 && bb.count("bucket") > 0
                 && bb.snap.state.block_pos.y >= 20

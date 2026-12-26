@@ -121,10 +121,10 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
                 return Ok(true);
             }
         }
-        if bb.snap.state.block_pos.y < 58 && !surface_to_sky(ctl, bb, 62, 160)? {
+        if bb.snap.state.block_pos.y < 68 && !surface_to_sky(ctl, bb, 68, 120)? {
             break;
         }
-        // On surface with no nearby water source: route straight to nearest river biome (or explore +48m).
+        // On open surface with no nearby water source: sprint over hills (`cur2.y`) toward river!
         let cur2 = bb.snap.state.block_pos;
         if cur2.y >= 56 {
             let mut dest = cur2.offset(48, 0, 0);
@@ -136,12 +136,12 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
                             .filter_map(|l| l.as_str())
                             .find_map(parse_locate_coords)
                         {
-                            dest = BlockPos::new(rx, 63, rz);
+                            dest = BlockPos::new(rx, cur2.y.max(66), rz);
                         }
                     }
                 }
             }
-            let _ = navigate_step_blocking(ctl, bb, dest, 6, 45)?;
+            let _ = navigate_step_blocking(ctl, bb, dest, 8, 45)?;
         }
     }
     Ok(bb.count("water_bucket") >= 1)
