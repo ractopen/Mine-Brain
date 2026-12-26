@@ -321,16 +321,19 @@ pub fn navigate_step_blocking(
                     }
                     if placed {
                         bb.world.set_block(flr, format!("minecraft:{blk}"));
-                        // Step onto the newly placed bridge block while STILL sneaking so we can never fall!
+                        // Step onto the center of the newly placed bridge block while STILL sneaking!
                         let _ = ctl.look_at(
                             step.pos.x as f64 + 0.5,
                             step.pos.y as f64 + 0.5,
                             step.pos.z as f64 + 0.5,
                         );
                         let _ = ctl.run_raw(&["key", "w", "down"]);
-                        for _ in 0..10 {
+                        for _ in 0..14 {
                             let _ = ctl.run_raw(&["wait", "1"]);
-                            if ctl.state().is_ok_and(|s| s.block_pos == step.pos) {
+                            if ctl.state().is_ok_and(|s| {
+                                (s.pos.0 - (step.pos.x as f64 + 0.5)).abs() < 0.28
+                                    && (s.pos.2 - (step.pos.z as f64 + 0.5)).abs() < 0.28
+                            }) {
                                 break;
                             }
                         }
@@ -339,6 +342,16 @@ pub fn navigate_step_blocking(
                         prev = step.pos;
                         i += 1;
                     } else {
+                        // CRITICAL: walk back onto the center of `prev` BEFORE releasing shift so
+                        // overhanging feet never drop straight off the cliff into lava!
+                        let _ = ctl.look_at(
+                            prev.x as f64 + 0.5,
+                            prev.y as f64 + 0.5,
+                            prev.z as f64 + 0.5,
+                        );
+                        let _ = ctl.run_raw(&["key", "w", "down"]);
+                        let _ = ctl.run_raw(&["wait", "8"]);
+                        let _ = ctl.run_raw(&["key", "w", "up"]);
                         let _ = ctl.run_raw(&["key", "shift", "up"]);
                         let _ = bb.world.sync_box(ctl, cur, 6, 4);
                         break;

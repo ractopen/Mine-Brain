@@ -150,13 +150,23 @@ pub fn step_nether_stage(
                 let Some((fx, fz)) = parse_locate_coords(&reply.to_string()) else {
                     return Err(CtlError("Failed to locate minecraft:fortress".into()));
                 };
-                println!("[Nether] Located Fortress at ({fx}, {fz}); routing via high terrain...");
-                // Route along high Nether terrain/netherrack (Y=78..88, above lava oceans!) then drop
-                // onto the Fortress bridges (`Y=64`) once within horizontal range.
+                println!(
+                    "[Nether] Located Fortress at ({fx}, {fz}); climbing to safe Y=84 highway..."
+                );
+                // First climb up into solid high Netherrack (`Y=84`, above lava oceans!) BEFORE
+                // marching horizontally so A* insta-mines a Ghast-proof tunnel instead of bridging
+                // 250 blocks across open lava!
                 let cur = bb.snap.state.block_pos;
                 let hdist = ((fx - cur.x) as f64).hypot((fz - cur.z) as f64);
-                let target_y = if hdist > 40.0 {
-                    cur.y.clamp(76, 92)
+                if hdist > 45.0 && cur.y < 78 {
+                    let _ =
+                        navigate_step_blocking(ctl, bb, BlockPos::new(cur.x, 84, cur.z), 4, 60)?;
+                    bb.refresh(ctl)?;
+                }
+                let cur2 = bb.snap.state.block_pos;
+                let hdist2 = ((fx - cur2.x) as f64).hypot((fz - cur2.z) as f64);
+                let target_y = if hdist2 > 36.0 {
+                    cur2.y.clamp(80, 96)
                 } else {
                     64
                 };
