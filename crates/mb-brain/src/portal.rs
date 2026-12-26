@@ -1,7 +1,8 @@
 //! Horizon-Native water-bucket sourcing and dry shoreline obsidian casting.
 
 use crate::action::{
-    break_block_cached, handle_nav_reflex, navigate_step_blocking, surface_to_sky,
+    break_batch_continuous, break_block_cached, handle_nav_reflex, navigate_step_blocking,
+    surface_to_sky,
 };
 use crate::blackboard::Blackboard;
 use crate::craft::craft_recipe;
@@ -589,9 +590,29 @@ pub fn safe_dig_down_to(
                 step_n += 1;
                 continue;
             }
-            if break_block_cached(ctl, bb, below, 6) {
-                let _ = ctl.goto(below, 0.25, false, 1);
-                step_n += 1;
+            // Collect up to 4 safe consecutive blocks straight below feet and mine them in ONE
+            // continuous `mouse left down` hold (auto-switching shovel <-> pickaxe on the fly!).
+            let (px, _, pz) = bb.snap.state.pos;
+            if (px - (cur.x as f64 + 0.5)).abs() > 0.22 || (pz - (cur.z as f64 + 0.5)).abs() > 0.22
+            {
+                let _ = ctl.goto(cur, 0.2, false, 2);
+            }
+            let mut down_batch = Vec::with_capacity(4);
+            for d in 1..=4_i32 {
+                let p = cur.offset(0, -d, 0);
+                if p.y < target_y || !col_ok(bb, cur.offset(0, -(d - 1), 0)) {
+                    break;
+                }
+                let bn = bb.world.name_at(p);
+                if is_air_like(bn) || !can_harvest(bn, &bb.snap.slots) {
+                    break;
+                }
+                down_batch.push(p);
+            }
+            if !down_batch.is_empty()
+                && break_batch_continuous(ctl, bb, &down_batch, false, 4500) > 0
+            {
+                step_n += down_batch.len() as u32;
                 continue;
             }
         } else if !is_air_like(&bname) && !can_harvest(&bname, &bb.snap.slots) {

@@ -190,60 +190,49 @@ pub fn navigate_step_blocking(
                             return Ok(false);
                         }
                     }
-                    let mut ok = true;
-                    if step.pos.y > prev.y {
-                        ok &= break_block_cached(ctl, bb, prev.offset(0, 2, 0), 5);
-                    } else if step.pos.y < prev.y {
-                        for h in (step.pos.y + 2)..=(prev.y + 1) {
-                            ok &= break_block_cached(
-                                ctl,
-                                bb,
-                                BlockPos::new(step.pos.x, h, step.pos.z),
-                                5,
-                            );
-                        }
-                    }
-                    // Hold BOTH `mouse left` and `w` while sweeping flat horizontal tunnel blocks
-                    // continuously — zero stop-start pause between consecutive blocks!
+                    // Build one continuous `mouse left down` sweep for ALL blocks in this step
+                    // (flat tunnels also hold `w`; staircases up/down sweep 3-4 blocks with zero pause!).
                     let flr = step.pos.offset(0, -1, 0);
                     let hold_w = step.pos.y == prev.y
                         && bb.world.height_at(flr) >= 0.5
                         && !bb.world.is_hazard_at(flr)
                         && !bb.world.is_hazard_at(step.pos);
+                    let mut batch = Vec::with_capacity(6);
+                    if step.pos.y > prev.y {
+                        batch.push(prev.offset(0, 2, 0));
+                    } else if step.pos.y < prev.y {
+                        for h in (step.pos.y + 2)..=(prev.y + 1) {
+                            batch.push(BlockPos::new(step.pos.x, h, step.pos.z));
+                        }
+                    }
+                    batch.push(step.pos.offset(0, 1, 0));
+                    batch.push(step.pos);
+                    let step_need = batch.len();
                     let mut final_dst = step.pos;
                     let mut adv = 1usize;
-                    if hold_w {
-                        let mut batch = vec![step.pos.offset(0, 1, 0), step.pos];
-                        if i + 1 < max_steps {
-                            let next = path.steps[i + 1];
-                            let nflr = next.pos.offset(0, -1, 0);
-                            if next.kind == MoveKind::Mine
-                                && next.pos.y == step.pos.y
-                                && bb.world.height_at(nflr) >= 0.5
-                                && !bb.world.is_hazard_at(nflr)
-                                && cur.dist(next.pos) <= 3.5
-                            {
-                                batch.push(next.pos.offset(0, 1, 0));
-                                batch.push(next.pos);
-                                final_dst = next.pos;
-                                adv = 2;
-                            }
+                    if hold_w && i + 1 < max_steps {
+                        let next = path.steps[i + 1];
+                        let nflr = next.pos.offset(0, -1, 0);
+                        if next.kind == MoveKind::Mine
+                            && next.pos.y == step.pos.y
+                            && bb.world.height_at(nflr) >= 0.5
+                            && !bb.world.is_hazard_at(nflr)
+                            && cur.dist(next.pos) <= 3.5
+                        {
+                            batch.push(next.pos.offset(0, 1, 0));
+                            batch.push(next.pos);
+                            final_dst = next.pos;
+                            adv = 2;
                         }
-                        let need = batch.len();
-                        let got = break_batch_continuous(ctl, bb, &batch, true, 4500);
-                        if got < 2 {
-                            ok = false;
-                        } else if got < need {
-                            final_dst = step.pos;
-                            adv = 1;
-                        }
-                    } else {
-                        ok &= break_block_cached(ctl, bb, step.pos.offset(0, 1, 0), 5);
-                        ok &= break_block_cached(ctl, bb, step.pos, 5);
                     }
-                    if !ok {
+                    let got = break_batch_continuous(ctl, bb, &batch, hold_w, 4500);
+                    if got < step_need {
                         let _ = bb.world.sync_box(ctl, cur, 6, 4);
                         break;
+                    }
+                    if got < batch.len() {
+                        final_dst = step.pos;
+                        adv = 1;
                     }
                     let _ = ctl.goto(final_dst, 0.55, true, 3);
                     prev = final_dst;
