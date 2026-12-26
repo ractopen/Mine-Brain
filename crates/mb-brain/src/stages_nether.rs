@@ -244,7 +244,7 @@ fn step_blaze_combat(
     }
 
     // 2. Collect dropped Blaze Rods safely (ignoring junk/pit drops below us or inside trash zones).
-    let has_drop = bb.snap.entities.iter().any(|e| {
+    let is_valid_drop = |e: &mb_protocol::types::EntityInfo| {
         if e.kind != "item" || e.distance > 10.0 || (e.pos.1 - st.pos.1).abs() > 2.2 {
             return false;
         }
@@ -255,9 +255,15 @@ fn step_blaze_combat(
                 || e.mob_type == "item"
                 || e.mob_type == "coal"
                 || e.mob_type == "bone")
-    });
-    if has_drop && nearest_blaze.as_ref().is_none_or(|b| b.2 > 4.5) {
-        let _ = ctl.collect(10);
+    };
+    let has_drop = bb.snap.entities.iter().any(is_valid_drop);
+    let close_drop = bb
+        .snap
+        .entities
+        .iter()
+        .any(|e| e.distance <= 3.0 && is_valid_drop(e));
+    if has_drop && (close_drop || nearest_blaze.as_ref().is_none_or(|b| b.2 > 4.5)) {
+        let _ = ctl.collect(if close_drop { 4 } else { 10 });
         return Ok(None);
     }
 

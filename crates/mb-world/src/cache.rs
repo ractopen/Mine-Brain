@@ -184,7 +184,7 @@ impl WorldCache {
     /// Coarse DDA/raycheck against cached blocks so underground/walled-off mobs don't trigger false flees.
     pub fn has_line_of_sight(&self, a: (f64, f64, f64), b: (f64, f64, f64)) -> bool {
         let dist = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2) + (b.2 - a.2).powi(2)).sqrt();
-        let steps = (dist * 1.5).ceil().clamp(2.0, 28.0) as i32;
+        let steps = (dist * 4.0).ceil().clamp(4.0, 64.0) as i32;
         for i in 1..steps {
             let t = (i as f64) / (steps as f64);
             let p = BlockPos::from_f64(

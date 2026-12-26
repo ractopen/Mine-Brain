@@ -605,7 +605,18 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && bb.best_weapon().is_some()
             && mdist <= 3.2
             && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 };
-        let can_fight = mtype != "creeper"
+        if mdist <= 5.0 || took_damage {
+            let _ = bb.world.sync_box(ctl, st.block_pos, 3, 3);
+        }
+        let eye_hi = (st.pos.0, st.pos.1 + 1.62, st.pos.2);
+        let mob_has_los = bb
+            .world
+            .has_line_of_sight(eye_hi, (mpos.0, mpos.1 + 1.2, mpos.2))
+            || bb
+                .world
+                .has_line_of_sight(eye_hi, (mpos.0, mpos.1 + 0.7, mpos.2));
+        let can_fight = mob_has_los
+            && mtype != "creeper"
             && (wither_duel
                 || close_blaze_finish
                 || (bb.best_weapon().is_some()
