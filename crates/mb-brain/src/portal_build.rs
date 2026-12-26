@@ -352,16 +352,52 @@ pub fn build_and_enter_portal_to(
         .throwaway_block()
         .unwrap_or_else(|| "cobblestone".to_string());
     let bp = BlockPos::new;
+    bb.refresh(ctl)?;
+    let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 8, 6);
+    // If standing next to the flooded obsidian/lava lake, move 6 blocks into dry solid rock first
+    // so water never floods the portal chamber or washes the bot away mid-build!
+    let chamber_has_liquid = |b: &Blackboard, s: BlockPos| -> bool {
+        let (ox, oy, oz) = (s.x - 1, s.y, s.z + 2);
+        for x in (ox - 1)..=(ox + 4) {
+            for z in (oz - 2)..=(oz + 1) {
+                for y in (oy - 1)..=(oy + 4) {
+                    if is_liquid(b.world.name_at(bp(x, y, z))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    };
+    if chamber_has_liquid(bb, bb.snap.state.block_pos) {
+        let cur = bb.snap.state.block_pos;
+        let _ = bb.world.sync_box(ctl, cur, 12, 6);
+        let dry_goal = [(0, -8), (8, 0), (-8, 0), (0, 8), (6, -6), (-6, -6)]
+            .into_iter()
+            .map(|(dx, dz)| bp(cur.x + dx, cur.y.max(-53), cur.z + dz))
+            .find(|&cand| !chamber_has_liquid(bb, cand))
+            .unwrap_or_else(|| bp(cur.x, cur.y + 4, cur.z - 6));
+        let _ = navigate_step_blocking(ctl, bb, dry_goal, 1, 35)?;
+        bb.refresh(ctl)?;
+        let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 8, 6);
+    }
     let st = bb.snap.state.block_pos;
-    // Sync the full portal room box so cache matches live world (especially after obsidian mining).
-    let _ = bb.world.sync_box(ctl, st, 6, 6);
     let (ox, oy, oz) = (st.x - 1, st.y, st.z + 2);
-    // Carve the 4x3x5 portal chamber from nearest row (`oz-2`) outward to `oz`, stepping into each
-    // column so every block from `oy..=oy+4` is directly within reach with zero wall occlusion!
+    // Carve the 4x3x5 portal chamber from nearest row (`oz-2`) outward to `oz`, refreshing live
+    // position & reflexes on every column so water flow or knockback can never disorient the bot!
     let x_order = [ox + 1, ox + 2, ox, ox + 3];
     for z in (oz - 2)..=oz {
         for &x in &x_order {
+            bb.refresh(ctl)?;
+            if crate::action::handle_nav_reflex(ctl, bb)? {
+                return Ok(false);
+            }
             let col_base = bp(x, oy, z);
+            if bb.snap.state.block_pos.y != oy || bb.snap.state.block_pos.dist(col_base) > 3.5 {
+                let stand_pre = bp(x, oy, (z - 1).max(oz - 2));
+                let _ = navigate_step_blocking(ctl, bb, stand_pre, 1, 14)?;
+                bb.refresh(ctl)?;
+            }
             // Plug floor hazards/liquids before stepping onto this column.
             let flr = bp(x, oy - 1, z);
             if is_air_like(bb.world.name_at(flr)) || is_liquid(bb.world.name_at(flr)) {
@@ -385,13 +421,11 @@ pub fn build_and_enter_portal_to(
                 }
             }
             if !body.is_empty() {
-                if bb.snap.state.block_pos.dist(col_base) > 3.2 {
-                    let _ = ctl.goto(bp(x, oy, (z - 1).max(oz - 2)), 0.5, false, 4);
-                }
                 let _ = break_batch_continuous(ctl, bb, &body, false, 4500);
             }
-            // Step into `(x, oy, z)` and clear ceiling (`oy+2..=oy+4`) in one continuous upward sweep.
-            let _ = ctl.goto(col_base, 0.5, false, 4);
+            // Step into `(x, oy, z)` and verify we are on `oy` before clearing overhead (`oy+2..=oy+4`).
+            let _ = navigate_step_blocking(ctl, bb, col_base, 0, 8);
+            bb.refresh(ctl)?;
             let mut overhead = Vec::with_capacity(3);
             for y in (oy + 2)..=(oy + 4) {
                 let p = bp(x, y, z);
