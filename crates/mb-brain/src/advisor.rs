@@ -134,8 +134,9 @@ pub fn consult_on_stall(bb: &mut Blackboard, last_call: &mut Option<Instant>) ->
     })
     .to_string();
 
+    let start = KEY_IDX.fetch_add(1, Ordering::Relaxed);
     for offset in 0..keys.len() {
-        let idx = (KEY_IDX.load(Ordering::Relaxed) + offset) % keys.len();
+        let idx = (start + offset) % keys.len();
         let url = format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={}",
             keys[idx]
