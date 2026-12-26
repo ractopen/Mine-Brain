@@ -581,11 +581,20 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         {
             close_gui(ctl, bb);
             let _ = ctl.stop();
+            if st.health < 12.0 && st.food < 19 {
+                if let Some(food) = bb.best_food() {
+                    bb.set_shield(ctl, false);
+                    return Ok(ReflexOutcome::RequestEat(food));
+                }
+            }
             let _ = ctl.look_at(mpos.0, mpos.1 + 1.2, mpos.2);
             if mtype == "blaze" && !bb.shield_held && st.on_ground {
                 let _ = ctl.run_raw(&["jump"]);
             }
             bb.set_shield(ctl, true);
+            if ranged_near >= 2 && mdist < 5.0 {
+                let _ = ctl.run_raw(&["move", "back", "0.45"]);
+            }
             let _ = ctl.run_raw(&["wait", "2"]);
             return Ok(ReflexOutcome::Handled("nether_shield_block"));
         }
