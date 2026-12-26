@@ -500,12 +500,16 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                             let db = (b.x as f64 + 0.5 - mpos.0).hypot(b.z as f64 + 0.5 - mpos.2);
                             da.total_cmp(&db)
                         });
+                        let mut placed = 0usize;
                         for p in open {
                             if ctl.place(p, Some(&blk), false).is_ok() {
                                 bb.world.set_block(p, format!("minecraft:{blk}"));
+                                placed += 1;
                             }
                         }
-                        return Ok(ReflexOutcome::Handled("pillbox_seal"));
+                        if placed > 0 {
+                            return Ok(ReflexOutcome::Handled("pillbox_seal"));
+                        }
                     }
                 }
             } else if open.is_empty()
