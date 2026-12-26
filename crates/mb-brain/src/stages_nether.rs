@@ -206,7 +206,14 @@ fn step_blaze_combat(
         .filter(|e| e.mob_type == "blaze" && e.distance <= 24.0)
         .map(|e| (e.id.clone(), e.pos, e.distance))
         .collect();
-    let nearest_blaze = blazes.iter().min_by(|a, b| a.2.total_cmp(&b.2)).cloned();
+    let nearest_blaze = blazes
+        .iter()
+        .min_by(|a, b| {
+            let ka = a.2 + if a.1.1 < st.pos.1 - 4.0 { 20.0 } else { 0.0 };
+            let kb = b.2 + if b.1.1 < st.pos.1 - 4.0 { 20.0 } else { 0.0 };
+            ka.total_cmp(&kb)
+        })
+        .cloned();
 
     // 1. HP regen gate: never rush Blazes at very low HP, and eat if hungry; scale threshold
     // with armor so full diamond armor doesn't stall forever at 11.7 HP when food is already 20.
@@ -353,6 +360,16 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["wait", "2"]);
             } else {
                 let _ = ctl.run_raw(&["wait", "2"]);
+            }
+        } else if !has_los && bpos.1 < st.pos.1 - 3.5 {
+            // Never dig a vertical pit down into Netherrack after a Blaze below the Fortress;
+            // route toward the spawner or Fortress bricks on our level instead.
+            if let Some(&spawner) = ctl.find_block("spawner", 64).unwrap_or_default().first() {
+                if st.block_pos.dist(spawner) > 9.0 {
+                    let _ = navigate_step_blocking(ctl, bb, spawner.offset(4, 0, 4), 4, 15);
+                } else {
+                    let _ = ctl.run_raw(&["wait", "10"]);
+                }
             }
         } else if !has_los
             && bdist <= 8.0

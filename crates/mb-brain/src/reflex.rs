@@ -576,7 +576,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && shielded
             && st.health >= min_block_hp
             && RANGED_HOSTILES.contains(&mtype.as_str())
-            && ((st.health < 11.0 && mdist >= 2.2) || mdist > 4.2)
+            && (st.health < 11.0 || mdist > 4.2)
             && mdist <= 16.0
         {
             close_gui(ctl, bb);
