@@ -550,7 +550,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         // During Stage 06 Blaze farming, hand off mid-range Blazes to tactical `step_blaze_combat`
         // when healthy and not actively taking volley hits so we don't passively shield-loop forever!
         let handoff_hp = if armor_pieces >= 3 { 11.5 } else { 14.0 };
-        if hunting_blazes && st.health >= handoff_hp && !took_damage {
+        if hunting_blazes && st.health >= handoff_hp {
             return Ok(ReflexOutcome::Clear);
         }
         let can_rush_ranged = (!nether_or_end || mdist <= 5.5)
