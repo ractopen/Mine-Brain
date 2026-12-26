@@ -478,10 +478,18 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             .entities
             .iter()
             .any(|e| e.mob_type == "wither_skeleton" && e.distance <= 8.0);
-        let want_pillbox = (crowd >= 2 && st.health < 15.0)
-            || (wither_near && st.health < 12.0)
-            || (ranged_near >= 2 && st.health < 12.0);
-        if (want_pillbox || (crowd >= 1 && st.health < 18.0)) && bb.throwaway_block().is_some() {
+        let want_pillbox = if armor_pieces >= 3 {
+            (crowd >= 2 && st.health < 11.0)
+                || (wither_near && st.health < 8.5)
+                || (ranged_near >= 2 && st.health < 8.5)
+        } else {
+            (crowd >= 2 && st.health < 15.0)
+                || (wither_near && st.health < 12.0)
+                || (ranged_near >= 2 && st.health < 12.0)
+        };
+        if (want_pillbox || (crowd >= 1 && st.health < if armor_pieces >= 3 { 11.0 } else { 18.0 }))
+            && bb.throwaway_block().is_some()
+        {
             let me = st.block_pos;
             let _ = bb.world.sync_box(ctl, me, 2, 3);
             let mut open: Vec<BlockPos> = [(1, 0), (-1, 0), (0, 1), (0, -1)]

@@ -208,10 +208,11 @@ fn step_blaze_combat(
         .collect();
     let nearest_blaze = blazes.iter().min_by(|a, b| a.2.total_cmp(&b.2)).cloned();
 
-    // 1. HP regen gate: never rush Blazes at low HP — ONLY wait when natural regen is possible
-    // (`food >= 18` or carrying food), so we never soft-lock forever when food <= 17 and empty!
-    let can_regen = st.food >= 18 || bb.best_food().is_some();
-    if st.health < 15.5 && can_regen {
+    // 1. HP regen gate: never rush Blazes at very low HP, and eat if hungry; scale threshold
+    // with armor so full diamond armor doesn't stall forever at 11.7 HP when food is already 20.
+    let armor_pieces = bb.snap.armor.iter().filter(|(_, a)| a.is_some()).count();
+    let blaze_hp_gate = if armor_pieces >= 3 { 8.5 } else { 14.5 };
+    if st.health < blaze_hp_gate && (st.food < 19 || bb.best_food().is_some()) {
         if st.food < 20 {
             if let Some(food) = bb.best_food() {
                 return Ok(Some(ActiveAction::Eat {
@@ -222,26 +223,24 @@ fn step_blaze_combat(
                 }));
             }
         }
-        if let Some((_, bpos, bdist)) = nearest_blaze {
-            if bdist <= 14.0 {
-                let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
-                if shielded {
-                    let _ = ctl.run_raw(&["key", "shift", "down"]);
-                    let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                    let _ = ctl.run_raw(&["move", "back", "0.5"]);
-                    let _ = ctl.run_raw(&["wait", "16"]);
-                    let _ = ctl.run_raw(&["mouse", "right", "up"]);
-                    let _ = ctl.run_raw(&["key", "shift", "up"]);
-                } else {
-                    let _ = ctl.run_raw(&["move", "back", "0.8"]);
+        if st.food >= 18 {
+            if let Some((_, bpos, bdist)) = nearest_blaze {
+                if bdist <= 14.0 {
+                    let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+                    if shielded {
+                        let _ = ctl.run_raw(&["key", "shift", "down"]);
+                        let _ = ctl.run_raw(&["mouse", "right", "down"]);
+                        let _ = ctl.run_raw(&["move", "back", "0.5"]);
+                        let _ = ctl.run_raw(&["wait", "16"]);
+                        let _ = ctl.run_raw(&["mouse", "right", "up"]);
+                        let _ = ctl.run_raw(&["key", "shift", "up"]);
+                    } else {
+                        let _ = ctl.run_raw(&["move", "back", "0.8"]);
+                    }
+                    return Ok(None);
                 }
-            } else {
-                let _ = ctl.run_raw(&["wait", "15"]);
             }
-        } else {
-            let _ = ctl.run_raw(&["wait", "15"]);
         }
-        return Ok(None);
     }
 
     // 2. Collect dropped Blaze Rods safely (ignoring junk/pit drops below us or inside trash zones).
@@ -406,25 +405,22 @@ pub fn step_nether_stage(
     }
     match stage {
         Stage::NetherFortress => {
-            // Never tunnel deeper into the Fortress below 17 HP if regeneration is possible.
+            // Eat/rest before tunneling deeper if hurt and hungry; scale threshold with armor.
             let hp = bb.snap.state.health;
-            let can_regen = bb.snap.state.food >= 18 || bb.best_food().is_some();
+            let armor_pieces = bb.snap.armor.iter().filter(|(_, a)| a.is_some()).count();
+            let tunnel_hp_gate = if armor_pieces >= 3 { 9.5 } else { 15.5 };
             let threat_near = bb
                 .nearest_entity(&["wither_skeleton", "blaze", "ghast", "skeleton"], 7.0)
                 .is_some();
-            if hp < 17.0 && can_regen && !threat_near {
-                if bb.snap.state.food < 20 {
-                    if let Some(food) = bb.best_food() {
-                        return Ok(Some(ActiveAction::Eat {
-                            food,
-                            started: std::time::Instant::now(),
-                            hp0: hp,
-                            holding: false,
-                        }));
-                    }
+            if hp < tunnel_hp_gate && bb.snap.state.food < 20 && !threat_near {
+                if let Some(food) = bb.best_food() {
+                    return Ok(Some(ActiveAction::Eat {
+                        food,
+                        started: std::time::Instant::now(),
+                        hp0: hp,
+                        holding: false,
+                    }));
                 }
-                let _ = ctl.run_raw(&["wait", "20"]);
-                return Ok(None);
             }
             let bricks = ctl.find_block("nether_bricks", 48).unwrap_or_default();
             if bricks.is_empty() {
