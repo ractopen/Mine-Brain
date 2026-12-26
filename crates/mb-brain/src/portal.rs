@@ -171,9 +171,10 @@ fn mine_safe_local_obsidian(
     reclaim_nearby_water(ctl, bb);
     bb.refresh(ctl)?;
     let cur = bb.snap.state.block_pos;
+    let _ = bb.world.sync_box(ctl, cur, 8, 4);
     let obs: Vec<BlockPos> = bb
         .world
-        .find_named(&["obsidian"], cur, 6.0)
+        .find_named(&["obsidian"], cur, 8.0)
         .into_iter()
         .filter(|&p| bb.world.is_safe_obsidian(p))
         .collect();
@@ -195,7 +196,7 @@ fn mine_safe_local_obsidian(
             break;
         }
         if bb.snap.state.block_pos.dist(pos) > 3.8 {
-            let _ = ctl.goto(pos, 1.8, false, 5);
+            let _ = navigate_step_blocking(ctl, bb, pos.offset(0, 1, 0), 2, 14);
         }
         let _ = ctl.select("diamond_pickaxe");
         if ctl.break_block(pos, 18).is_ok() {
@@ -392,20 +393,23 @@ pub fn gather_obsidian(
             let _ = safe_dig_down_to(ctl, bb, stand.y + 1, 90, false)?;
             let _ = bb.world.sync_box(ctl, stand, 10, 6);
         }
-        if !navigate_step_blocking(ctl, bb, stand, 0, 45)? {
+        let pour_at = stand.offset(0, -1, 0);
+        let _ = navigate_step_blocking(ctl, bb, stand, 1, 35)?;
+        bb.refresh(ctl)?;
+        if bb.snap.state.block_pos.dist(pour_at) > 3.6 {
             bad_lava.insert(lpos);
             continue;
         }
         if select_or_swap(ctl, bb, "water_bucket")? {
-            let pour_at = stand.offset(0, -1, 0);
             let _ = ctl.look_at(
                 pour_at.x as f64 + 0.5,
                 pour_at.y as f64 + 1.0,
                 pour_at.z as f64 + 0.5,
             );
             let _ = ctl.use_item();
-            let _ = ctl.run_raw(&["wait", "5"]);
-            let _ = bb.world.sync_box(ctl, stand, 8, 5);
+            // Let water spread 4-5 blocks across the lava lake before scooping back up.
+            let _ = ctl.run_raw(&["wait", "24"]);
+            let _ = bb.world.sync_box(ctl, stand, 10, 5);
         }
         let mined = mine_safe_local_obsidian(ctl, bb, target)?;
         if mined == 0 {
