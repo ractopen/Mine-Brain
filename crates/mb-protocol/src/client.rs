@@ -129,8 +129,13 @@ pub trait HorizonClient: Send + Sync {
         let mut args = vec!["goto", &x, &y, &z, "--near", &n, "--timeout", &t];
         if sprint {
             args.push("--sprint");
+            let _ = self.run_raw(&["key", "ctrl", "down"]);
         }
-        self.run_raw(&args)
+        let res = self.run_raw(&args);
+        if sprint {
+            let _ = self.run_raw(&["key", "ctrl", "up"]);
+        }
+        res
     }
 
     fn stop(&self) -> CtlResult<()> {

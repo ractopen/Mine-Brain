@@ -147,22 +147,37 @@ pub fn navigate_step_blocking(
             }
             match step.kind {
                 MoveKind::Walk | MoveKind::Diagonal | MoveKind::StepUp | MoveKind::Fall => {
-                    let dir = (
-                        (step.pos.x - prev.x).signum(),
-                        (step.pos.z - prev.z).signum(),
-                    );
+                    // String-pull consecutive walk steps along a clear straight/diagonal chord
+                    // so we sprint smoothly on true diagonals instead of swerving every 1-2 blocks!
                     let mut j = i;
-                    while j + 1 < max_steps
-                        && (j - i) < 14
-                        && is_walk(path.steps[j + 1].kind)
-                        && (path.steps[j + 1].pos.x - path.steps[j].pos.x).signum() == dir.0
-                        && (path.steps[j + 1].pos.z - path.steps[j].pos.z).signum() == dir.1
-                    {
+                    while j + 1 < max_steps && (j - i) < 14 && is_walk(path.steps[j + 1].kind) {
+                        let cand = path.steps[j + 1].pos;
+                        if (cand.y - prev.y).abs() > 3 {
+                            break;
+                        }
+                        let chord_ok = (1..=3).all(|k| {
+                            let t = (k as f64) / 4.0;
+                            let p = BlockPos::new(
+                                prev.x + ((cand.x - prev.x) as f64 * t).round() as i32,
+                                prev.y + ((cand.y - prev.y) as f64 * t).round() as i32,
+                                prev.z + ((cand.z - prev.z) as f64 * t).round() as i32,
+                            );
+                            !bb.world.is_hazard_at(p)
+                                && bb.world.height_at(p) <= 0.5
+                                && bb.world.height_at(p.offset(0, 1, 0)) <= 0.0
+                                && (1..=3).any(|d| {
+                                    let b = bb.world.name_at(p.offset(0, -d, 0));
+                                    !is_air_like(b) && !is_hazard(b)
+                                })
+                        });
+                        if !chord_ok {
+                            break;
+                        }
                         j += 1;
                     }
                     let dst = path.steps[j].pos;
                     let next_is_walk = j + 1 < max_steps && is_walk(path.steps[j + 1].kind);
-                    let _ = ctl.goto(dst, if next_is_walk { 0.8 } else { 0.25 }, sprint, 6);
+                    let _ = ctl.goto(dst, if next_is_walk { 1.1 } else { 0.35 }, sprint, 6);
                     prev = dst;
                     i = j + 1;
                 }
