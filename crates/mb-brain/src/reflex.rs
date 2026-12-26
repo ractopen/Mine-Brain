@@ -440,8 +440,8 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             let _ = ctl.run_raw(&["move", "forward", "1.1", "--sprint", "--jump"]);
             return Ok(ReflexOutcome::Handled("creeper_reflex"));
         }
-        // If critically low HP and food < 18 with enough spacing, eat to trigger regen!
-        if st.health <= 10.0 && st.food < 18 && mdist >= 5.5 {
+        // If hurt and food < 19 with enough spacing, eat to keep saturation + fast regen active!
+        if st.health <= 12.0 && st.food < 19 && mdist >= 5.5 {
             if let Some(food) = bb.best_food() {
                 close_gui(ctl, bb);
                 return Ok(ReflexOutcome::RequestEat(food));
@@ -545,8 +545,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let can_rush_ranged = (!nether_or_end || mdist <= 5.5)
             && (ranged_near <= 1 || (armor_pieces >= 2 && st.health >= 14.0));
         // On Nether/End cliffs, block incoming arrows/fireballs from distant shooters instead of
-        // blindly sprinting across open drops toward them (retreat/barricade instead if HP < 15 on Blazes or < 13)!
-        let min_block_hp = if mtype == "blaze" { 15.0 } else { 13.0 };
+        // blindly sprinting into fire/drops via hostile_flee!
+        let min_block_hp = if mtype == "blaze" && mdist >= 6.5 {
+            6.0
+        } else if mtype == "blaze" {
+            14.0
+        } else {
+            12.0
+        };
         if nether_or_end
             && shielded
             && st.health >= min_block_hp
