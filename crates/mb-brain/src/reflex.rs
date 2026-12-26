@@ -652,7 +652,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && shielded
             && st.health >= min_block_hp
             && RANGED_HOSTILES.contains(&mtype.as_str())
-            && (mob_has_los || took_damage)
+            && mob_has_los
             && (st.health < 11.0 || mdist > 4.2)
             && mdist <= 16.0
             && !point_blank_blaze_duel
@@ -674,8 +674,11 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             bb.set_shield(ctl, true);
             if ranged_near >= 2 && mdist < 5.0 {
                 let _ = ctl.run_raw(&["move", "back", "0.45"]);
+            } else if hunting_blazes && st.health >= 11.0 && mdist > 3.5 {
+                let _ = ctl.run_raw(&["move", "forward", "0.7"]);
+            } else {
+                let _ = ctl.run_raw(&["wait", "6"]);
             }
-            let _ = ctl.run_raw(&["wait", "6"]);
             return Ok(ReflexOutcome::Handled("nether_shield_block"));
         }
         // Fight decisively when healthy (`HP >= 12`) against 1-2 mobs (including lone zombie/skeleton)

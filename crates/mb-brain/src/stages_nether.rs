@@ -456,9 +456,10 @@ fn step_blaze_combat(
                 let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
                 let _ = navigate_step_blocking(ctl, bb, bblock, 2, 6);
             } else if shielded {
+                // No LOS behind cover: drop shield and step diagonally to pull Blazes into slit.
+                bb.set_shield(ctl, false);
                 let strafe = if ((bb.tick / 80) & 1) == 0 { "a" } else { "d" };
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
-                bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["key", "s", "down"]);
                 let _ = ctl.run_raw(&["key", strafe, "down"]);
                 let _ = ctl.run_raw(&["wait", "4"]);
