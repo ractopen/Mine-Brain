@@ -333,21 +333,19 @@ fn step_blaze_combat(
                     let _ = ctl.run_raw(&["wait", "2"]);
                 }
             } else {
-                if shielded && bdist > 5.5 {
-                    let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
-                    let _ = ctl.run_raw(&["key", "shift", "down"]);
-                    bb.set_shield(ctl, true);
-                    let _ = ctl.run_raw(&["wait", "12"]);
-                    let _ = ctl.run_raw(&["key", "shift", "up"]);
-                }
-                bb.set_shield(ctl, false);
                 let p0 = st.pos;
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
-                let _ = ctl.run_raw(&["move", "forward", "0.55", "--sprint"]);
+                if shielded {
+                    bb.set_shield(ctl, true);
+                    let _ = ctl.run_raw(&["move", "forward", "0.75"]);
+                } else {
+                    let _ = ctl.run_raw(&["move", "forward", "0.55", "--sprint"]);
+                }
                 if ctl
                     .state()
                     .is_ok_and(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) < 0.25)
                 {
+                    bb.set_shield(ctl, false);
                     let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
                     let _ = navigate_step_blocking(ctl, bb, bblock, 2, 4);
                 }

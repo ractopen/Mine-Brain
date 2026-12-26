@@ -572,12 +572,18 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         } else {
             12.0
         };
+        let point_blank_blaze_duel = hunting_blazes
+            && mdist <= 2.8
+            && crowd <= 2
+            && bb.best_weapon().is_some()
+            && st.health >= 5.5;
         if nether_or_end
             && shielded
             && st.health >= min_block_hp
             && RANGED_HOSTILES.contains(&mtype.as_str())
             && (st.health < 11.0 || mdist > 4.2)
             && mdist <= 16.0
+            && !point_blank_blaze_duel
         {
             close_gui(ctl, bb);
             let _ = ctl.stop();
@@ -619,10 +625,11 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && mdist <= 6.5;
         let close_blaze_finish = bb.current_stage == "06_nether_fortress_and_blazes"
             && mtype == "blaze"
-            && crowd <= 1
             && bb.best_weapon().is_some()
-            && mdist <= 3.2
-            && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 };
+            && ((crowd <= 1
+                && mdist <= 3.2
+                && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 })
+                || (crowd <= 2 && mdist <= 2.8 && st.health >= 5.5));
         if mdist <= 5.0 || took_damage {
             let _ = bb.world.sync_box(ctl, st.block_pos, 3, 3);
         }
