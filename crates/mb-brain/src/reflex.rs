@@ -413,8 +413,8 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             let _ = ctl.run_raw(&["move", "forward", "1.1", "--sprint", "--jump"]);
             return Ok(ReflexOutcome::Handled("creeper_reflex"));
         }
-        // If critically low HP and food < 18 with no immediate close hostile, eat to trigger regen!
-        if st.health <= 10.0 && st.food < 18 && mdist >= 9.0 {
+        // If critically low HP and food < 18 with enough spacing, eat to trigger regen!
+        if st.health <= 10.0 && st.food < 18 && mdist >= 5.5 {
             if let Some(food) = bb.best_food() {
                 close_gui(ctl, bb);
                 return Ok(ReflexOutcome::RequestEat(food));
@@ -441,6 +441,12 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && st.health >= 12.0
             && mdist <= 5.0
             && hostiles_near <= 1;
+        let cornered_lone_zombie = bb.best_weapon().is_some()
+            && matches!(mtype.as_str(), "zombie" | "husk" | "drowned")
+            && st.health >= 5.0
+            && mdist <= 4.0
+            && hostiles_near <= 1
+            && ranged_near == 0;
         let can_fight = mtype != "creeper"
             && ((bb.best_weapon().is_some()
                 && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged)
@@ -448,7 +454,8 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                         && mdist <= 10.0
                         && hostiles_near <= 2
                         && ranged_near <= 1)))
-                || lone_melee_unarmed);
+                || lone_melee_unarmed
+                || cornered_lone_zombie);
         if can_fight {
             close_gui(ctl, bb);
             let _ = ctl.stop();

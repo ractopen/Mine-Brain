@@ -294,6 +294,10 @@ pub(crate) fn craft_recipe_direct(
     bb: &mut Blackboard,
     name: &str,
 ) -> CtlResult<()> {
+    bb.refresh(ctl)?;
+    if crate::action::handle_nav_reflex(ctl, bb)? {
+        return Err(CtlError("interrupted_by_reflex".into()));
+    }
     let Some((is_3x3, grid)) = recipe_grid(name) else {
         return Err(CtlError(format!("Unknown recipe '{name}'")));
     };

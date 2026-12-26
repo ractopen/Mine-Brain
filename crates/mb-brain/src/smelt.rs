@@ -37,6 +37,10 @@ pub fn start_smelt(
     bb: &mut Blackboard,
     input_item: &str,
 ) -> CtlResult<(Vec<BlockPos>, Instant)> {
+    bb.refresh(ctl)?;
+    if crate::action::handle_nav_reflex(ctl, bb)? {
+        return Err(CtlError("interrupted_by_reflex".into()));
+    }
     if find_slot_any(bb, &[input_item], 1).is_none() {
         return Err(CtlError(format!("No {input_item} to smelt")));
     }
