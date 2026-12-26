@@ -554,11 +554,11 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             return Ok(ReflexOutcome::Clear);
         }
         let can_rush_ranged = (!nether_or_end || mdist <= 5.5)
-            && (ranged_near <= 1 || (armor_pieces >= 2 && st.health >= 14.0));
+            && (ranged_near <= 1 || (!hunting_blazes && armor_pieces >= 2 && st.health >= 14.0));
         // On Nether/End cliffs, block incoming arrows/fireballs from distant shooters instead of
         // blindly sprinting into fire/drops via hostile_flee!
-        let min_block_hp = if mtype == "blaze" && mdist >= 6.5 {
-            6.0
+        let min_block_hp = if mtype == "blaze" && (mdist >= 6.5 || st.health < 11.0) {
+            0.0
         } else if mtype == "blaze" {
             14.0
         } else {
@@ -568,7 +568,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && shielded
             && st.health >= min_block_hp
             && RANGED_HOSTILES.contains(&mtype.as_str())
-            && mdist > 4.2
+            && ((st.health < 11.0 && mdist >= 2.2) || mdist > 4.2)
             && mdist <= 16.0
         {
             close_gui(ctl, bb);
