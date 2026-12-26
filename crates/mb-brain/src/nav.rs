@@ -72,6 +72,43 @@ pub fn navigate_step_blocking(
             } else {
                 2.0
             };
+            // Open-ground sprint-jump chain (bunny hop): holding jump while sprinting re-jumps the
+            // instant we land, reaching top speed with no ground friction. Only on a clear, flat,
+            // hazard-free lane with 3-block headroom and enough food (hop costs 4x hunger).
+            let hop_dist = cur.hdist(hop);
+            if line_ok && hop_dist >= 8.0 && bb.snap.state.food >= 10 {
+                let lane_open = (1..=6).all(|k| {
+                    let t = (k as f64) / 6.0;
+                    let p = BlockPos::new(
+                        cur.x + ((hop.x - cur.x) as f64 * t).round() as i32,
+                        cur.y,
+                        cur.z + ((hop.z - cur.z) as f64 * t).round() as i32,
+                    );
+                    !bb.world.is_hazard_at(p)
+                        && (0..=2).all(|dy| bb.world.height_at(p.offset(0, dy, 0)) <= 0.0)
+                        && is_air_like(bb.world.name_at(p.offset(0, 2, 0)))
+                        && (1..=2).any(|d| {
+                            let b = bb.world.name_at(p.offset(0, -d, 0));
+                            !is_air_like(b) && !is_hazard(b)
+                        })
+                });
+                if lane_open {
+                    let _ = ctl.look_at(hop.x as f64 + 0.5, cur.y as f64 + 1.6, hop.z as f64 + 0.5);
+                    let secs = ((hop_dist - 2.0) / 7.0).clamp(0.6, 1.6);
+                    let _ = ctl.run_raw(&[
+                        "move",
+                        "forward",
+                        &format!("{secs:.1}"),
+                        "--sprint",
+                        "--jump",
+                    ]);
+                    bb.refresh(ctl)?;
+                    if bb.snap.state.block_pos.dist2(goal) + 4.0 < cur.dist2(goal) {
+                        stalls = 0;
+                        continue;
+                    }
+                }
+            }
             if line_ok && ctl.goto(hop, near, sprint, 6).is_ok() {
                 bb.refresh(ctl)?;
                 if bb.snap.state.block_pos.dist2(goal) + 2.0 < cur.dist2(goal) {
