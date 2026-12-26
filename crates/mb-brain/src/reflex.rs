@@ -587,7 +587,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         {
             close_gui(ctl, bb);
             let _ = ctl.stop();
-            if st.health < 12.0 && st.food < 19 {
+            if st.health < 12.0 && st.food < 19 && (ranged_near <= 1 || mdist > 7.0) {
                 if let Some(food) = bb.best_food() {
                     bb.set_shield(ctl, false);
                     return Ok(ReflexOutcome::RequestEat(food));

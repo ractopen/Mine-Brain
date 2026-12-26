@@ -323,14 +323,15 @@ fn step_blaze_combat(
                 let _ = ctl.run_raw(&["move", "forward", "0.6", "--sprint"]);
             }
         } else if has_los && bdist <= 14.0 && close_blazes <= 2 {
-            // 1-2 Blazes: if hovering > 2.8m overhead, hold shield continuously at 10 Hz!
-            if bpos.1 - st.pos.1 > 2.8 {
+            // 1-2 Blazes: if hovering > 3.6m overhead, back up with shield raised to pull them down!
+            if bpos.1 - st.pos.1 > 3.6 {
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
                 if shielded {
-                    let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
                     bb.set_shield(ctl, true);
+                    let _ = ctl.run_raw(&["move", "back", "0.5"]);
                     let _ = ctl.run_raw(&["wait", "2"]);
                 } else {
-                    let _ = ctl.run_raw(&["wait", "2"]);
+                    let _ = ctl.run_raw(&["move", "back", "0.6"]);
                 }
             } else {
                 let p0 = st.pos;
@@ -419,13 +420,14 @@ fn step_blaze_combat(
             let near = if bdist > 9.0 { 6 } else { 2 };
             let _ = navigate_step_blocking(ctl, bb, bblock, near, 8);
         } else {
-            // 3+ Blazes right outside cover (<= 9m): hold peek-hole/cover with continuous shield at 10 Hz!
+            // 3+ Blazes right outside cover (<= 9m): back up into cover with shield raised!
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
             if shielded {
                 bb.set_shield(ctl, true);
+                let _ = ctl.run_raw(&["move", "back", "0.5"]);
                 let _ = ctl.run_raw(&["wait", "2"]);
             } else {
-                let _ = ctl.run_raw(&["wait", "2"]);
+                let _ = ctl.run_raw(&["move", "back", "0.6"]);
             }
         }
         return Ok(None);
