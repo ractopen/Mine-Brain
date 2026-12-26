@@ -146,6 +146,19 @@ pub fn recipe_grid(name: &str) -> Option<RecipeGrid> {
                 (107, &["iron_ingot"]),
             ],
         ),
+        "chest" => (
+            true,
+            vec![
+                (100, ALL_PLANKS),
+                (101, ALL_PLANKS),
+                (102, ALL_PLANKS),
+                (103, ALL_PLANKS),
+                (105, ALL_PLANKS),
+                (106, ALL_PLANKS),
+                (107, ALL_PLANKS),
+                (108, ALL_PLANKS),
+            ],
+        ),
         "shield" => (
             true,
             vec![

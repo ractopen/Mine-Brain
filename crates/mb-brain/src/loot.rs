@@ -85,7 +85,7 @@ fn is_chest_low_risk(bb: &Blackboard, chest: BlockPos) -> bool {
     bad_mobs == 0
 }
 
-fn read_container_slots(ctl: &dyn HorizonClient) -> Vec<(i32, String)> {
+pub(crate) fn read_container_slots(ctl: &dyn HorizonClient) -> Vec<(i32, String)> {
     let mut out = Vec::new();
     let v = ctl.run_raw(&["menu"]).ok();
     if let Some(arr) = v.and_then(|x| x.get("slots").and_then(Value::as_array).cloned()) {
@@ -143,6 +143,167 @@ fn loot_chest(ctl: &dyn HorizonClient, bb: &mut Blackboard, chest: BlockPos) -> 
             chest.x, chest.y, chest.z
         );
     }
+    Ok(taken)
+}
+
+/// Deposit surplus backup tools/materials into a protected base stash chest (never stashes active kit).
+pub fn deposit_surplus_to_stash(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<usize> {
+    if bb.snap.state.is_nether() || bb.snap.state.is_end() {
+        return Ok(0);
+    }
+    let has_dia_pick = bb.count("diamond_pickaxe") > 0;
+    let has_dia_sword = bb.count("diamond_sword") > 0;
+    let mut surplus: Vec<(i32, String, i32)> = Vec::new();
+    let mut kept_cooked = 0i32;
+    for s in &bb.snap.slots {
+        if !(0..=35).contains(&s.slot) || s.count <= 0 {
+            continue;
+        }
+        let it = s.item.as_str();
+        let is_surplus = (has_dia_pick && matches!(it, "iron_pickaxe" | "stone_pickaxe"))
+            || (has_dia_sword && matches!(it, "iron_sword" | "stone_sword"))
+            || (it == "diamond" && has_dia_pick && has_dia_sword && s.count >= 1)
+            || (it == "iron_ingot" && bb.count("iron_ingot") >= 6)
+            || (it == "gold_ingot" && bb.has_item_or_equipped("golden_boots") && s.count >= 4)
+            || (it == "obsidian"
+                && bb.count("obsidian") >= 16
+                && s.count <= bb.count("obsidian") - 10)
+            || (COOKED_FOODS.contains(&it) && {
+                kept_cooked += s.count;
+                kept_cooked > 16 && s.count <= kept_cooked - 16
+            });
+        if is_surplus {
+            surplus.push((s.slot, s.item.clone(), s.count));
+        }
+    }
+    if surplus.is_empty() {
+        return Ok(0);
+    }
+    let wid = bb.world_id().to_string();
+    let cur = bb.snap.state.block_pos;
+    let dim = bb.snap.state.dimension.clone();
+    let existing = bb
+        .run_state
+        .world(&wid)
+        .chests
+        .iter()
+        .filter(|c| c.label == "stash" && c.dimension == dim)
+        .map(|c| BlockPos::from_array(c.pos))
+        .find(|p| p.dist(cur) <= 24.0);
+    let cpos = if let Some(p) = existing {
+        if !navigate_step_blocking(ctl, bb, p, 2, 16)? {
+            return Ok(0);
+        }
+        p
+    } else {
+        if bb.count("chest") == 0 {
+            if bb.wood_plank_equivalents() < 8 {
+                return Ok(0);
+            }
+            if crate::craft::craft_recipe(ctl, bb, "chest").is_err() {
+                return Ok(0);
+            }
+            let _ = bb.refresh(ctl);
+        }
+        let Ok(p) = crate::craft::place_station_spot(ctl, bb, "chest") else {
+            return Ok(0);
+        };
+        p
+    };
+    let _ = bb.refresh(ctl);
+    if ctl.interact(cpos, None).is_err() {
+        return Ok(0);
+    }
+    let mut stored = std::collections::BTreeMap::new();
+    let mut moved = 0usize;
+    for (slot, item, cnt) in surplus {
+        if ctl.click_slot(slot, false, true).is_ok() {
+            *stored.entry(item).or_insert(0) += cnt;
+            moved += 1;
+        }
+    }
+    let _ = ctl.close_screen();
+    if moved > 0 {
+        let w = bb.run_state.world_mut(&wid);
+        if let Some(rec) = w
+            .chests
+            .iter_mut()
+            .find(|c| c.label == "stash" && c.pos == cpos.as_array() && c.dimension == dim)
+        {
+            for (k, v) in stored {
+                *rec.items.entry(k).or_insert(0) += v;
+            }
+        } else {
+            w.chests.push(mb_protocol::run_state::ChestRecord {
+                pos: cpos.as_array(),
+                dimension: dim,
+                label: "stash".into(),
+                items: stored,
+            });
+        }
+        bb.run_state.mark_chest_looted(&wid, cpos);
+        bb.save_run_state();
+        let _ = bb.refresh(ctl);
+        println!(
+            "[Stash] Stored {moved} backup stack(s) in chest at ({},{},{})",
+            cpos.x, cpos.y, cpos.z
+        );
+    }
+    Ok(moved)
+}
+
+/// Withdraw protected backup items from the nearest non-empty stash chest after an expired/lava death.
+pub fn withdraw_from_stash(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<usize> {
+    let wid = bb.world_id().to_string();
+    let cur = bb.snap.state.block_pos;
+    let dim = bb.snap.state.dimension.clone();
+    let target = bb
+        .run_state
+        .world(&wid)
+        .chests
+        .iter()
+        .filter(|c| c.label == "stash" && !c.items.is_empty() && c.dimension == dim)
+        .map(|c| BlockPos::from_array(c.pos))
+        .filter(|p| p.dist(cur) <= 300.0)
+        .min_by(|a, b| a.dist2(cur).total_cmp(&b.dist2(cur)));
+    let Some(cpos) = target else {
+        return Ok(0);
+    };
+    let nav_s = ((cur.dist(cpos) * 0.75) as u64).clamp(30, 120);
+    println!(
+        "[Stash] Retrieving protected backup gear from chest at ({},{},{})",
+        cpos.x, cpos.y, cpos.z
+    );
+    if !navigate_step_blocking(ctl, bb, cpos, 2, nav_s)? {
+        return Ok(0);
+    }
+    let above = cpos.offset(0, 1, 0);
+    if !is_air_like(bb.world.name_at(above)) && !is_liquid(bb.world.name_at(above)) {
+        let _ = break_block_cached(ctl, bb, above, 4);
+    }
+    if ctl.interact(cpos, None).is_err() {
+        return Ok(0);
+    }
+    let mut taken = 0usize;
+    for (sid, _) in read_container_slots(ctl) {
+        if ctl.click_slot(sid, false, true).is_ok() {
+            taken += 1;
+        }
+    }
+    let _ = ctl.close_screen();
+    if let Some(rec) = bb
+        .run_state
+        .world_mut(&wid)
+        .chests
+        .iter_mut()
+        .find(|c| c.label == "stash" && c.pos == cpos.as_array() && c.dimension == dim)
+    {
+        rec.items.clear();
+    }
+    bb.save_run_state();
+    let _ = bb.refresh(ctl);
+    let _ = organize_and_pin(ctl, bb);
+    println!("[Stash] Withdrew {taken} backup stack(s)");
     Ok(taken)
 }
 

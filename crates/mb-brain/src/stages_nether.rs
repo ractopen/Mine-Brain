@@ -39,68 +39,74 @@ fn is_junk_drop(item: &str) -> bool {
     )
 }
 
-/// Native sprint-avoidance death loot recovery using `run_state.json::last_death`.
-/// Sweeps ALL valuable dropped items around `dpos` (including ledges/slopes) before clearing `last_death`.
+/// Native sprint-avoidance death loot recovery using `run_state.json::last_death` (< 5m despawn)
+/// and fallback withdrawal from a protected `stash` chest when drops expired or burned.
 pub fn step_recover_loot(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<()> {
     let wid = bb.world_id().to_string();
-    let Some((darr, dim)) = bb.run_state.world(&wid).last_death else {
-        return Ok(());
-    };
-    if !bb.snap.state.dimension.contains(&dim) && dim != bb.snap.state.dimension {
+    let w = bb.run_state.world(&wid);
+    if w.last_death.is_some() && !w.is_death_fresh(285) {
+        println!("[Recover] Skipping expired death pile (>= 5m despawn limit)");
         bb.run_state.clear_last_death(&wid);
         bb.save_run_state();
-        return Ok(());
     }
-    let dpos = BlockPos::from_array(darr);
-    let nav_s = ((bb.snap.state.block_pos.dist(dpos) * 0.75) as u64).clamp(60, 150);
-    println!(
-        "[Recover] Native sprint recovery to death pos ({},{},{})",
-        dpos.x, dpos.y, dpos.z
-    );
-    let _ = navigate_step_blocking(ctl, bb, dpos, 2, nav_s);
-    bb.refresh(ctl)?;
-    let arrived = bb.snap.state.block_pos.dist(dpos) <= 8.0;
-    let mut cleared_valuable = false;
-    if arrived {
-        if bb.free_slots() <= 4 {
-            let _ = prune_clutter(ctl, bb, 10);
-        }
-        let _ = ctl.collect(12);
-        // Actively collect every remaining non-junk dropped item within 16m of `dpos` (e.g. ledges/hillsides).
-        for _ in 0..14 {
+    if let Some((darr, dim)) = bb.run_state.world(&wid).last_death {
+        if !bb.snap.state.dimension.contains(&dim) && dim != bb.snap.state.dimension {
+            bb.run_state.clear_last_death(&wid);
+            bb.save_run_state();
+        } else {
+            let dpos = BlockPos::from_array(darr);
+            let nav_s = ((bb.snap.state.block_pos.dist(dpos) * 0.75) as u64).clamp(60, 150);
+            println!(
+                "[Recover] Native sprint recovery to death pos ({},{},{})",
+                dpos.x, dpos.y, dpos.z
+            );
+            let _ = navigate_step_blocking(ctl, bb, dpos, 2, nav_s);
             bb.refresh(ctl)?;
-            if handle_nav_reflex(ctl, bb)? {
-                break;
+            let arrived = bb.snap.state.block_pos.dist(dpos) <= 8.0;
+            let mut cleared_valuable = false;
+            if arrived {
+                if bb.free_slots() <= 4 {
+                    let _ = prune_clutter(ctl, bb, 10);
+                }
+                let _ = ctl.collect(12);
+                for _ in 0..14 {
+                    bb.refresh(ctl)?;
+                    if handle_nav_reflex(ctl, bb)? {
+                        break;
+                    }
+                    if bb.free_slots() <= 2 {
+                        let _ = prune_clutter(ctl, bb, 10);
+                    }
+                    let Ok(ents) = ctl.entities(20) else { break };
+                    let next_drop = ents
+                        .into_iter()
+                        .filter(|e| {
+                            e.kind == "item"
+                                && !is_junk_drop(&e.mob_type)
+                                && BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2).dist(dpos) <= 16.0
+                        })
+                        .min_by(|a, b| a.distance.total_cmp(&b.distance));
+                    let Some(it) = next_drop else {
+                        cleared_valuable = true;
+                        break;
+                    };
+                    let ipos = BlockPos::from_f64(it.pos.0, it.pos.1, it.pos.2);
+                    let _ = navigate_step_blocking(ctl, bb, ipos, 0, 10);
+                    let _ = ctl.collect(4);
+                }
+                bb.refresh(ctl)?;
+                let _ = organize_and_pin(ctl, bb);
             }
-            if bb.free_slots() <= 2 {
-                let _ = prune_clutter(ctl, bb, 10);
+            bb.recover_attempts = bb.recover_attempts.saturating_add(1);
+            if (arrived && cleared_valuable) || bb.recover_attempts >= 3 {
+                bb.recover_attempts = 0;
+                bb.run_state.clear_last_death(&wid);
+                bb.save_run_state();
             }
-            let Ok(ents) = ctl.entities(20) else { break };
-            let next_drop = ents
-                .into_iter()
-                .filter(|e| {
-                    e.kind == "item"
-                        && !is_junk_drop(&e.mob_type)
-                        && BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2).dist(dpos) <= 16.0
-                })
-                .min_by(|a, b| a.distance.total_cmp(&b.distance));
-            let Some(it) = next_drop else {
-                cleared_valuable = true;
-                break;
-            };
-            let ipos = BlockPos::from_f64(it.pos.0, it.pos.1, it.pos.2);
-            let _ = navigate_step_blocking(ctl, bb, ipos, 0, 10);
-            let _ = ctl.collect(4);
+            return Ok(());
         }
-        bb.refresh(ctl)?;
-        let _ = organize_and_pin(ctl, bb);
     }
-    bb.recover_attempts = bb.recover_attempts.saturating_add(1);
-    if (arrived && cleared_valuable) || bb.recover_attempts >= 3 {
-        bb.recover_attempts = 0;
-        bb.run_state.clear_last_death(&wid);
-        bb.save_run_state();
-    }
+    let _ = crate::loot::withdraw_from_stash(ctl, bb)?;
     Ok(())
 }
 

@@ -47,14 +47,29 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
         .max()
         .unwrap_or(0);
     if best_pick < 3 {
-        if let Some((dpos, dim)) = bb.run_state.world(bb.world_id()).last_death {
-            let dp = mb_protocol::types::BlockPos::from_array(dpos);
-            if dim.contains("overworld")
-                && (dp.y >= 40 || (st.block_pos.y - dp.y).abs() <= 25)
-                && st.block_pos.dist(dp) <= 500.0
-            {
-                return Stage::RecoverLoot;
+        let w = bb.run_state.world(bb.world_id());
+        if w.is_death_fresh(285) {
+            if let Some((dpos, dim)) = w.last_death {
+                let dp = mb_protocol::types::BlockPos::from_array(dpos);
+                if dim.contains("overworld")
+                    && (dp.y >= 40 || (st.block_pos.y - dp.y).abs() <= 25)
+                    && st.block_pos.dist(dp) <= 500.0
+                {
+                    return Stage::RecoverLoot;
+                }
             }
+        }
+        let has_stash = w.chests.iter().any(|c| {
+            c.label == "stash"
+                && !c.items.is_empty()
+                && c.dimension == st.dimension
+                && st
+                    .block_pos
+                    .dist(mb_protocol::types::BlockPos::from_array(c.pos))
+                    <= 300.0
+        });
+        if has_stash {
+            return Stage::RecoverLoot;
         }
     }
     if best_pick == 0 {
@@ -359,6 +374,7 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::NetherPortal => {
+            let _ = crate::loot::deposit_surplus_to_stash(ctl, bb);
             build_and_enter_nether_portal(ctl, bb)?;
         }
         _ => {}
