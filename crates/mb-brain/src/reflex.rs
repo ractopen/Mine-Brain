@@ -490,6 +490,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 || (ranged_near >= 2 && st.health < 12.0)
         };
         if (want_pillbox || (crowd >= 1 && st.health < if armor_pieces >= 3 { 11.0 } else { 18.0 }))
+            && mdist >= 2.2
             && bb.throwaway_block().is_some()
         {
             let me = st.block_pos;
@@ -601,6 +602,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             && mdist <= 6.5;
         let close_blaze_finish = bb.current_stage == "06_nether_fortress_and_blazes"
             && mtype == "blaze"
+            && crowd <= 1
             && bb.best_weapon().is_some()
             && mdist <= 3.2
             && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 };
