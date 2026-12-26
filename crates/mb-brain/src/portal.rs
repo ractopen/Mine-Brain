@@ -204,6 +204,22 @@ pub(crate) fn is_on_edge(bb: &Blackboard, cur: BlockPos) -> bool {
 pub(crate) fn dam_nearby_water(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> bool {
     let cur = bb.snap.state.block_pos;
     let _ = bb.world.sync_box(ctl, cur, 5, 3);
+    let any_water_near = bb.world.name_at(cur).contains("water")
+        || bb.world.name_at(cur.offset(0, 1, 0)).contains("water")
+        || [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
+            bb.world.name_at(cur.offset(dx, 0, dz)).contains("water")
+                || bb.world.name_at(cur.offset(dx, 1, dz)).contains("water")
+        })
+        || !bb
+            .world
+            .find_raw_state("minecraft:water[level=0]", cur, 3.6)
+            .is_empty();
+    if !any_water_near {
+        let foot_live = ctl.block(cur).unwrap_or_default();
+        if !foot_live.contains("water") && bb.snap.state.on_ground {
+            return true;
+        }
+    }
     reclaim_nearby_water(ctl, bb);
     let _ = bb.refresh(ctl);
     let cur = bb.snap.state.block_pos;
@@ -567,6 +583,7 @@ pub fn gather_obsidian(
     let start = Instant::now();
     let deadline = Duration::from_secs(timeout_s.max(60));
     let mut bad_lava: HashSet<BlockPos> = HashSet::new();
+    let mut bad_obs: HashSet<BlockPos> = HashSet::new();
     let mut explore_dir = 0usize;
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
@@ -592,11 +609,14 @@ pub fn gather_obsidian(
             .world
             .find_named(&["obsidian"], cur, 18.0)
             .into_iter()
-            .find(|&p| bb.world.is_safe_obsidian(p))
+            .find(|&p| !bad_obs.contains(&p) && bb.world.is_safe_obsidian(p))
             .or_else(|| {
-                ctl.find_block("obsidian", 48)
-                    .ok()
-                    .and_then(|v| v.into_iter().next())
+                ctl.find_block("obsidian", 48).ok().and_then(|v| {
+                    v.into_iter().find(|p| {
+                        !bad_obs.contains(p)
+                            && (bb.world.name_at(*p) != "obsidian" || bb.world.is_safe_obsidian(*p))
+                    })
+                })
             });
         if let Some(opos) = nearby_obs {
             let _ = navigate_step_blocking(ctl, bb, opos, 2, 28)?;
@@ -604,7 +624,9 @@ pub fn gather_obsidian(
             if try_repair_and_enter_ruined_portal(ctl, bb)? {
                 return Ok(true);
             }
-            let _ = mine_safe_local_obsidian(ctl, bb, target)?;
+            if mine_safe_local_obsidian(ctl, bb, target)? == 0 {
+                bad_obs.insert(opos);
+            }
             continue;
         }
         if !ensure_water_bucket(ctl, bb)? {
