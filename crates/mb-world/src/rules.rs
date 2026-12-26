@@ -188,7 +188,10 @@ pub fn tool_kind_for_block(block: &str) -> Option<&'static str> {
     }
 }
 
-/// Pick the fastest/strongest matching tool in `slots` for `block` (`diamond_pickaxe` has 1,561 durability — lasts 3x a full 1h run).
+/// Pick the optimal tool in `slots` for `block`:
+/// - Always uses `netherite`/`diamond` pickaxe on everything (1,561 durability = 3x a full 1h run).
+/// - Before diamonds, preserves `iron_pickaxe` (only 250 durability) for tier-3 ores (`diamond`/`gold`)
+///   when a `stone_pickaxe` is available so `iron_pickaxe` never breaks mid-dive!
 pub fn best_tool_for_block(block: &str, slots: &[InventorySlot]) -> Option<String> {
     let kind = tool_kind_for_block(block)?;
     let req = required_pickaxe_tier(block);
@@ -198,14 +201,14 @@ pub fn best_tool_for_block(block: &str, slots: &[InventorySlot]) -> Option<Strin
         "pickaxe" if req == 2 => &[
             "netherite_pickaxe",
             "diamond_pickaxe",
-            "iron_pickaxe",
             "stone_pickaxe",
+            "iron_pickaxe",
         ],
         "pickaxe" => &[
             "netherite_pickaxe",
             "diamond_pickaxe",
-            "iron_pickaxe",
             "stone_pickaxe",
+            "iron_pickaxe",
             "wooden_pickaxe",
         ],
         "axe" => &[
