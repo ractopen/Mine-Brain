@@ -402,8 +402,16 @@ pub fn prune_clutter(
     };
     let aim_target = if let Some(lp) = lava_opt {
         Some((lp.x as f64 + 0.5, lp.y as f64 + 0.7, lp.z as f64 + 0.5))
-    } else if let Some((_, bot, _)) = &pit_opt {
-        Some((bot.x as f64 + 0.5, bot.y as f64 + 0.2, bot.z as f64 + 0.5))
+    } else if let Some((top, _, _)) = &pit_opt {
+        // Aim at the far inner lip of the pit (~38 deg pitch) so dropped items arc cleanly into
+        // the hole center instead of falling at +77 deg onto our own feet and getting re-picked up!
+        let dx = (top.x - cur.x).signum() as f64;
+        let dz = (top.z - cur.z).signum() as f64;
+        Some((
+            top.x as f64 + 0.5 + 0.38 * dx,
+            top.y as f64 + 0.85,
+            top.z as f64 + 0.5 + 0.38 * dz,
+        ))
     } else {
         [(1, 0), (-1, 0), (0, 1), (0, -1)]
             .into_iter()
@@ -445,8 +453,8 @@ pub fn prune_clutter(
         if ctl.run_raw(&["drop", "all"]).is_ok() {
             dropped += 1;
             println!("[Inventory] Pruned {name} (slot {slot})");
-            if dropped == 1 && pit_opt.is_none() {
-                let _ = ctl.run_raw(&["wait", "4"]);
+            if dropped == 1 {
+                let _ = ctl.run_raw(&["wait", if pit_opt.is_some() { "10" } else { "4" }]);
                 let _ = bb.refresh(ctl);
                 if bb.free_slots() <= before_free {
                     break;
