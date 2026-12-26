@@ -607,13 +607,12 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         if mdist <= 5.0 || took_damage {
             let _ = bb.world.sync_box(ctl, st.block_pos, 3, 3);
         }
-        let eye_hi = (st.pos.0, st.pos.1 + 1.62, st.pos.2);
         let mob_has_los = bb
             .world
-            .has_line_of_sight(eye_hi, (mpos.0, mpos.1 + 1.2, mpos.2))
+            .has_line_of_sight(eye, (mpos.0, mpos.1 + 1.4, mpos.2))
             || bb
                 .world
-                .has_line_of_sight(eye_hi, (mpos.0, mpos.1 + 0.7, mpos.2));
+                .has_line_of_sight(eye, (mpos.0, mpos.1 + 0.6, mpos.2));
         let can_fight = mob_has_los
             && mtype != "creeper"
             && (wither_duel
