@@ -353,7 +353,10 @@ pub fn gather_obsidian(
         }
         let Some((lpos, stand)) = pour_spot else {
             if let Some(lake) = find_deep_lava_lake(ctl, cur, &bad_lava) {
-                if cur.dist(lake) > 10.0 {
+                if cur.y > lake.y + 6 {
+                    let _ = safe_dig_down_to(ctl, bb, lake.y + 2, 90, false)?;
+                }
+                if bb.snap.state.block_pos.dist(lake) > 10.0 {
                     let _ = navigate_step_blocking(ctl, bb, lake.offset(0, 2, 0), 5, 60)?;
                     let _ = bb.world.sync_box(ctl, lake, 14, 6);
                 } else {
@@ -365,7 +368,10 @@ pub fn gather_obsidian(
                 v.into_iter()
                     .find(|p| !bad_lava.iter().any(|b| b.dist(*p) < 16.0))
             }) {
-                if cur.dist(far_lava) > 10.0 {
+                if cur.y > far_lava.y + 6 {
+                    let _ = safe_dig_down_to(ctl, bb, far_lava.y + 2, 90, false)?;
+                }
+                if bb.snap.state.block_pos.dist(far_lava) > 10.0 {
                     let _ = navigate_step_blocking(ctl, bb, far_lava.offset(0, 2, 0), 6, 40)?;
                     let _ = bb.world.sync_box(ctl, far_lava, 12, 8);
                 } else {
@@ -382,6 +388,10 @@ pub fn gather_obsidian(
             let _ = navigate_step_blocking(ctl, bb, cur.offset(dx, 0, dz), 3, 45)?;
             continue;
         };
+        if cur.y > stand.y + 6 {
+            let _ = safe_dig_down_to(ctl, bb, stand.y + 1, 90, false)?;
+            let _ = bb.world.sync_box(ctl, stand, 10, 6);
+        }
         if !navigate_step_blocking(ctl, bb, stand, 0, 45)? {
             bad_lava.insert(lpos);
             continue;
