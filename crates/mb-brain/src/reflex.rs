@@ -664,10 +664,10 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 }
                 if shielded && matches!(mtype.as_str(), "wither_skeleton" | "blaze") {
                     let _ = ctl.run_raw(&["mouse", "right", "down"]);
-                    let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "11" }]);
+                    let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "13" }]);
                     let _ = ctl.run_raw(&["mouse", "right", "up"]);
                 } else {
-                    let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "10" }]);
+                    let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "13" }]);
                 }
             } else if !took_damage {
                 return Ok(ReflexOutcome::Clear);
