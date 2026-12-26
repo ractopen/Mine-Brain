@@ -328,12 +328,35 @@ pub(crate) fn mine_obsidian_watched(
     let t0 = Instant::now();
     let limit = Duration::from_millis(13_500);
     let mut broken = false;
+    let mut occluded_ticks = 0u8;
     while t0.elapsed() < limit {
         if let Ok(live) = ctl.block(pos) {
             if is_air_like(&live) || is_passable(&live) {
                 broken = true;
                 break;
             }
+        }
+        // Abort if a cobblestone generator / intervening block occludes our crosshair from `pos`.
+        let wrong_target = ctl.run_raw(&["state"]).ok().is_some_and(|v| {
+            let bp = v
+                .get("looking_at")
+                .and_then(|la| la.get("block"))
+                .and_then(|b| b.get("pos"))
+                .and_then(|p| p.as_array());
+            bp.is_some_and(|a| {
+                a.len() == 3
+                    && (a[0].as_i64() != Some(pos.x as i64)
+                        || a[1].as_i64() != Some(pos.y as i64)
+                        || a[2].as_i64() != Some(pos.z as i64))
+            })
+        });
+        if wrong_target {
+            occluded_ticks += 1;
+            if occluded_ticks >= 4 {
+                break;
+            }
+        } else {
+            occluded_ticks = 0;
         }
         bb.refresh(ctl)?;
         let now = bb.snap.state.block_pos;
