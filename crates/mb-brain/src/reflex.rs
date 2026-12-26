@@ -631,10 +631,9 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 .world
                 .has_line_of_sight(eye, (mpos.0, mpos.1 + 0.6, mpos.2));
         let point_blank_blaze_duel = hunting_blazes
-            && mdist <= 2.8
-            && crowd <= 2
             && bb.best_weapon().is_some()
-            && st.health >= 5.5;
+            && ((mdist <= 1.8 && st.health >= 1.5)
+                || (mdist <= 2.8 && crowd <= 2 && st.health >= 5.5));
         if nether_or_end
             && shielded
             && st.health >= min_block_hp
@@ -687,9 +686,10 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let close_blaze_finish = bb.current_stage == "06_nether_fortress_and_blazes"
             && mtype == "blaze"
             && bb.best_weapon().is_some()
-            && ((crowd <= 1
-                && mdist <= 3.2
-                && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 })
+            && ((mdist <= 1.8 && st.health >= 1.5)
+                || (crowd <= 1
+                    && mdist <= 3.2
+                    && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 })
                 || (crowd <= 2 && mdist <= 2.8 && st.health >= 5.5));
         let can_fight = mob_has_los
             && mtype != "creeper"

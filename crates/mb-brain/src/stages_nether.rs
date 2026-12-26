@@ -447,17 +447,35 @@ fn step_blaze_combat(
             let bblock = BlockPos::from_f64(bpos.0, bpos.1, bpos.2);
             let near = if bdist > 9.0 { 6 } else { 2 };
             let _ = navigate_step_blocking(ctl, bb, bblock, near, 2);
+        } else if bdist <= 2.5 {
+            bb.last_decision = format!("blaze:point_blank(d={bdist:.1},n={close_blazes})");
+            bb.set_shield(ctl, false);
+            let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+            let _ = ctl.attack(&bid);
+            if shielded {
+                bb.set_shield(ctl, true);
+                let _ = ctl.run_raw(&["wait", "10"]);
+            } else {
+                let _ = ctl.run_raw(&["wait", "10"]);
+            }
         } else {
-            // 3+ Blazes right outside cover (<= 9m): back up into cover with shield raised!
+            // 3+ Blazes right outside cover (<= 9m): back up + strafe with shield raised!
             bb.last_decision =
                 format!("blaze:3_cover_back(d={bdist:.1},n={close_blazes},los={has_los})");
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+            let side = if ((bb.tick / 8) & 1) == 0 {
+                "left"
+            } else {
+                "right"
+            };
             if shielded {
                 bb.set_shield(ctl, true);
                 let _ = ctl.run_raw(&["move", "back", "0.5"]);
+                let _ = ctl.run_raw(&["move", side, "0.4"]);
                 let _ = ctl.run_raw(&["wait", "2"]);
             } else {
                 let _ = ctl.run_raw(&["move", "back", "0.6"]);
+                let _ = ctl.run_raw(&["move", side, "0.4"]);
             }
         }
         return Ok(None);
