@@ -169,7 +169,7 @@ pub fn step_early_stage(
             if bb.count_any(STONE_MATS) < 15 {
                 mine_targets_until(ctl, bb, &ST, STONE_MATS, 15, 120)?;
             }
-            for item in ["stone_axe", "stone_shovel", "stone_sword", "furnace"] {
+            for item in ["stone_sword", "stone_axe", "stone_shovel", "furnace"] {
                 if bb.count(item) == 0 {
                     craft_recipe(ctl, bb, item)?;
                 }

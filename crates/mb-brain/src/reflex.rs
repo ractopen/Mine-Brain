@@ -428,34 +428,63 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             .count();
         let armor_pieces = bb.snap.armor.iter().filter(|(_, a)| a.is_some()).count();
         let can_rush_ranged = ranged_near <= 1 || (armor_pieces >= 2 && st.health >= 14.0);
-        // Fight decisively when healthy (`HP >= 12`) with a weapon against 1-2 mobs (including lone skeleton)
-        // instead of panicking in circles burning hunger!
+        // Fight decisively when healthy (`HP >= 12`) against 1-2 mobs (including lone zombie/skeleton)
+        // with accurate aim, full weapon cooldown, and knockback spacing!
+        let lone_melee_unarmed = !RANGED_HOSTILES.contains(&mtype.as_str())
+            && mtype != "creeper"
+            && st.health >= 12.0
+            && mdist <= 5.0
+            && hostiles_near <= 1;
         let can_fight = mtype != "creeper"
-            && bb.best_weapon().is_some()
-            && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged)
-                || (st.health >= 12.0 && mdist <= 10.0 && hostiles_near <= 2 && ranged_near <= 1));
+            && ((bb.best_weapon().is_some()
+                && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged)
+                    || (st.health >= 12.0
+                        && mdist <= 10.0
+                        && hostiles_near <= 2
+                        && ranged_near <= 1)))
+                || lone_melee_unarmed);
         if can_fight {
             close_gui(ctl, bb);
             let _ = ctl.stop();
-            if let Some(weapon) = bb.best_weapon() {
-                let _ = select_or_swap(ctl, bb, &weapon);
+            let weapon = bb.best_weapon().or_else(|| {
+                [
+                    "diamond_pickaxe",
+                    "iron_pickaxe",
+                    "stone_pickaxe",
+                    "wooden_pickaxe",
+                ]
+                .into_iter()
+                .find(|w| bb.count(w) > 0)
+                .map(str::to_string)
+            });
+            if let Some(ref w) = weapon {
+                let _ = select_or_swap(ctl, bb, w);
             }
+            let mut target_pos = mpos;
             let mut in_reach = mdist <= 2.9;
             if !in_reach {
                 let goto_ok = ctl
-                    .goto(BlockPos::from_f64(mpos.0, mpos.1, mpos.2), 2.0, true, 2)
+                    .goto(BlockPos::from_f64(mpos.0, mpos.1, mpos.2), 2.2, true, 2)
                     .is_ok();
                 if !goto_ok && !took_damage {
                     return Ok(ReflexOutcome::Clear);
                 }
-                in_reach = ctl
-                    .entities(6)
-                    .map(|es| es.iter().any(|e| e.id == mid && e.distance <= 3.0))
-                    .unwrap_or(false);
+                if let Ok(es) = ctl.entities(6) {
+                    if let Some(live) = es.into_iter().find(|e| e.id == mid) {
+                        target_pos = live.pos;
+                        in_reach = live.distance <= 3.0;
+                    }
+                }
             }
             if in_reach {
+                let _ = ctl.look_at(target_pos.0, target_pos.1 + 1.0, target_pos.2);
                 let _ = ctl.attack(&mid);
-                let _ = ctl.run_raw(&["wait", "8"]);
+                // Knockback spacing: step slightly back out of 1.5m zombie bite reach during full cooldown!
+                let is_axe = weapon.as_deref().is_some_and(|w| w.ends_with("_axe"));
+                if !RANGED_HOSTILES.contains(&mtype.as_str()) {
+                    let _ = ctl.run_raw(&["move", "back", "0.22"]);
+                }
+                let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "10" }]);
             } else if !took_damage {
                 return Ok(ReflexOutcome::Clear);
             }
