@@ -32,13 +32,19 @@ pub fn is_useful_loot(raw: &str) -> bool {
 }
 
 pub fn parse_locate_coords(raw: &str) -> Option<(i32, i32)> {
-    let open = raw.find('[')?;
-    let close = raw[open + 1..].find(']')? + open + 1;
-    let parts: Vec<&str> = raw[open + 1..close].split(',').map(str::trim).collect();
-    if parts.len() != 3 {
-        return None;
+    let mut rest = raw;
+    while let Some(open) = rest.find('[') {
+        rest = &rest[open + 1..];
+        if let Some(close) = rest.find(']') {
+            let parts: Vec<&str> = rest[..close].split(',').map(str::trim).collect();
+            if parts.len() == 3 {
+                if let (Ok(x), Ok(z)) = (parts[0].parse::<i32>(), parts[2].parse::<i32>()) {
+                    return Some((x, z));
+                }
+            }
+        }
     }
-    Some((parts[0].parse().ok()?, parts[2].parse().ok()?))
+    None
 }
 
 fn is_chest_low_risk(bb: &Blackboard, chest: BlockPos) -> bool {
@@ -372,4 +378,21 @@ pub fn prescan_and_loot(
         .push((cur.x, cur.z));
     bb.save_run_state();
     Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_locate_coords_inside_json_chat_array() {
+        let json = r#"{"chat":["The nearest minecraft:fortress is at [320, ~, 144] (347 blocks away)"],"ok":true}"#;
+        assert_eq!(parse_locate_coords(json), Some((320, 144)));
+        assert_eq!(
+            parse_locate_coords(
+                "The nearest minecraft:river is at [-14, 70, 109] (101 blocks away)"
+            ),
+            Some((-14, 109))
+        );
+    }
 }
