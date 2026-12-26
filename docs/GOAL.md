@@ -1,29 +1,32 @@
-# Project Goal & Vision (`GOAL.md`)
+# Project Goal & Roadmap (`GOAL.md`)
 
 ## Objective
-Build a modular, 100% pure-Rust, MIT-licensed autonomous Minecraft player for **Horizon (Minecraft: Java Edition 26.3 / 1.21.11)** on **Linux** that combines **native Baritone (`baritone-rs`)**, optional external MCP HTTP, and a clean-room pure-Rust pathfinder (`mb-physics` + `mb-pathfinder`) to play Survival **from a fresh spawn to killing the Ender Dragon and entering the Exit Portal**.
+
+Build a lean, 100% pure-Rust, MIT-licensed autonomous Minecraft player for **vanilla Horizon (Minecraft: Java Edition 26.3 / 1.21.11)** on **Linux** that plays Survival **from an empty-handed spawn to defeating the Ender Dragon and entering the Exit Portal** — with zero Baritone or third-party pathing mods.
 
 ---
 
-## Core Architecture
+## End-to-End Stage Pipeline
 
-1. **Multi-Backend Motor Layer (`crates/mb-transport/`, `crates/mb-physics/`, `crates/mb-pathfinder/`):**
-   - Drives Horizon via persistent NDJSON socket, `horizon-ctl` CLI (`HORIZON_SOCKET` for isolated instances), optional external MCP HTTP, or `--backend native` (`NativePhysicsController`).
-2. **Declarative JSON Task Engine (`tasks/*.json` + `crates/mb-ai/src/ai/task_engine.rs`):**
-   - Editable JSON workflows (`00_get_wood.json` .. `09_end_crystals_and_dragon.json`, plus `recover_loot.json`) with `skip_if`, `if`/`else`, and `"next"` chaining (`minebrain run-task`, `minebrain run-chain`).
-3. **Smart Survival Decision Systems (`crates/mb-ai/`):**
-   - **Tactical Combat, Aim & MLG:** 16m threat scoring, headroom jump-crits, directional offhand shield blocking, WindMouse smooth aiming, bow/pearl ballistics, and water/pearl fall clutches.
-   - **Tool & Gear Economics:** Fast bootstrap, speed-vs-scarcity pickaxe selection, verified portal framing, and automatic hotbar/armor inventory hygiene.
-   - **Smart Death & Loop Recovery:** Evaluates loot recovery vs clean re-gear, clears Baritone + Mors waypoints, and detects repeated non-progressing phase loops.
-4. **Incident-Only Telemetry Loop (`crates/mb-core/src/runlog.rs`):**
-   - Supports `MINEBRAIN_LOG_MODE=incidents` so automated testing writes compact failure/death records with 5-step breadcrumbs instead of multi-megabyte logs.
+| Stage | Goal | Key Capabilities |
+| :--- | :--- | :--- |
+| `00_get_wood` | Wood bootstrap | Direct tree chopping, plank/stick/table crafting, wooden pickaxe. |
+| `01_stone_bootstrap` | Stone kit & loot | Nearest-first stone mining, full stone kit + furnace, risk-gated structure chest scan. |
+| `02_food_coal_bed` | Food, coal & bed | Dual-furnace smelting with productive side-tasks, same-color bed crafting, Overworld night sleep. |
+| `03_iron_age` | Fast iron kit | Iron pickaxe, offhand shield, bucket, flint & steel, clustered hotbar (`0..8`). |
+| `04_diamonds_and_obsidian` | Diamond gear & obsidian | Safe `Y=-50` dive, diamond pickaxe/sword, `golden_boots`, dry-shore water-quenched 10 obsidian (or quench-first Ruined Portal repair). |
+| `05_nether_portal` | Nether entry | Surplus backup stash chest, 4x5 cornerless portal builder (X/Z axis), verified ignition & entry. |
+| `06_nether_fortress_and_blazes` | Blaze rods | Fortress locate, lava-safe bridging, Ghast fireball deflect, 7 Blaze Rods. |
+| `07_ender_pearls_and_eyes` | Pearls & Eyes | Warped Forest 3x3 canopy Enderman farm / Piglin bartering, return portal, 14 Eyes of Ender + bow/arrows. |
+| `08_stronghold_and_end_portal` | End entry | Stronghold locate, spiral descent, flat-floor spawn bed, End Portal filling. |
+| `09_end_crystals_and_dragon` | Victory | Ballistic End Crystal sniping + caged pillar blast-shielding, breath dodge, perch melee, Exit Portal. |
 
 ---
 
-## Target Milestones
+## Milestones
 
-- [x] Pure-Rust 8-crate Cargo workspace (`v0.4.0`), MIT licensed, zero Python files
-- [x] Clean-room `mb-physics`, `mb-pathfinder` (3D A* + mine/pillar/bridge), WindMouse aim/ballistics/MLG, and `--backend native`
-- [x] Pure-Rust Linux `minebrain-gui` (`eframe`/`egui` + JSON themes) and GitHub Actions CI + Release workflow
-- [x] Stateless low-RAM Linux testing protocol (`docs/TESTING_RULES.md`) with incident-only logging
-- [ ] Full uninterrupted Survival -> Nether Portal -> Fortress Blaze Rods -> Ender Pearls -> Stronghold -> End Crystals -> **Ender Dragon Kill** verified live
+- [x] Lean 4-crate pure-Rust workspace (`v0.5.0`), MIT licensed, zero Baritone
+- [x] Persistent Unix/TCP NDJSON socket, incremental `WorldCache`, slab/stair 3D A\*, ballistics & MLG clutch
+- [x] 20 Hz priority reflex layer, interruptible actions, flight-recorder telemetry, and hot-reloadable `params.json`
+- [x] Offline regression test suite (`21+` unit tests) & GitHub Actions CI/Release pipelines
+- [ ] Full uninterrupted Spawn -> Nether -> Stronghold -> **Ender Dragon Kill** verified live on WS2
