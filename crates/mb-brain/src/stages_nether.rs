@@ -3,17 +3,44 @@
 //! - `06_NetherFortress`: `/locate structure minecraft:fortress` -> lava-safe bridging -> Blaze spawner cover -> 7 Blaze Rods.
 //! - `07_PearlsAndEyes`: Warped Forest 3x3 2-high cobblestone canopy Enderman farm (with Piglin gold bartering fallback) -> native portal return -> 14 Eyes of Ender + Bow & Arrows.
 
-use crate::action::{ActiveAction, mine_targets_until, navigate_step_blocking};
+use crate::action::{ActiveAction, handle_nav_reflex, mine_targets_until, navigate_step_blocking};
 use crate::blackboard::{Blackboard, Stage};
 use crate::craft::{craft_recipe, start_smelt};
-use crate::inventory::{organize_and_pin, select_or_swap};
+use crate::inventory::{organize_and_pin, prune_clutter, select_or_swap};
 use crate::loot::parse_locate_coords;
 use crate::portal_build::build_and_enter_portal_to;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
 use mb_world::blocks::is_air_like;
 
+fn is_junk_drop(item: &str) -> bool {
+    matches!(
+        item,
+        "dirt"
+            | "cobblestone"
+            | "cobbled_deepslate"
+            | "tuff"
+            | "diorite"
+            | "granite"
+            | "andesite"
+            | "calcite"
+            | "gravel"
+            | "sand"
+            | "netherrack"
+            | "leaf_litter"
+            | "wheat_seeds"
+            | "rotten_flesh"
+            | "oak_sapling"
+            | "birch_sapling"
+            | "spruce_sapling"
+            | "dark_oak_sapling"
+            | "wildflowers"
+            | "bush"
+    )
+}
+
 /// Native sprint-avoidance death loot recovery using `run_state.json::last_death`.
+/// Sweeps ALL valuable dropped items around `dpos` (including ledges/slopes) before clearing `last_death`.
 pub fn step_recover_loot(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<()> {
     let wid = bb.world_id().to_string();
     let Some((darr, dim)) = bb.run_state.world(&wid).last_death else {
@@ -30,16 +57,46 @@ pub fn step_recover_loot(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         "[Recover] Native sprint recovery to death pos ({},{},{})",
         dpos.x, dpos.y, dpos.z
     );
-    let _ = navigate_step_blocking(ctl, bb, dpos, 3, nav_s);
+    let _ = navigate_step_blocking(ctl, bb, dpos, 2, nav_s);
     bb.refresh(ctl)?;
-    let arrived = bb.snap.state.block_pos.dist(dpos) <= 16.0;
+    let arrived = bb.snap.state.block_pos.dist(dpos) <= 8.0;
+    let mut cleared_valuable = false;
     if arrived {
+        if bb.free_slots() <= 4 {
+            let _ = prune_clutter(ctl, bb, 10);
+        }
         let _ = ctl.collect(12);
+        // Actively collect every remaining non-junk dropped item within 16m of `dpos` (e.g. ledges/hillsides).
+        for _ in 0..14 {
+            bb.refresh(ctl)?;
+            if handle_nav_reflex(ctl, bb)? {
+                break;
+            }
+            if bb.free_slots() <= 2 {
+                let _ = prune_clutter(ctl, bb, 10);
+            }
+            let Ok(ents) = ctl.entities(20) else { break };
+            let next_drop = ents
+                .into_iter()
+                .filter(|e| {
+                    e.kind == "item"
+                        && !is_junk_drop(&e.mob_type)
+                        && BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2).dist(dpos) <= 16.0
+                })
+                .min_by(|a, b| a.distance.total_cmp(&b.distance));
+            let Some(it) = next_drop else {
+                cleared_valuable = true;
+                break;
+            };
+            let ipos = BlockPos::from_f64(it.pos.0, it.pos.1, it.pos.2);
+            let _ = navigate_step_blocking(ctl, bb, ipos, 0, 10);
+            let _ = ctl.collect(4);
+        }
         bb.refresh(ctl)?;
         let _ = organize_and_pin(ctl, bb);
     }
     bb.recover_attempts = bb.recover_attempts.saturating_add(1);
-    if arrived || bb.recover_attempts >= 3 {
+    if (arrived && cleared_valuable) || bb.recover_attempts >= 3 {
         bb.recover_attempts = 0;
         bb.run_state.clear_last_death(&wid);
         bb.save_run_state();

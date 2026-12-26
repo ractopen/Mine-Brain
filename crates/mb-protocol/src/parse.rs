@@ -175,8 +175,16 @@ pub fn parse_entities(v: &Value) -> CtlResult<Vec<EntityInfo>> {
                 .and_then(Value::as_str)
                 .unwrap_or("mob")
                 .to_string();
-            let mob_type =
-                strip_mc_prefix(e.get("type").and_then(Value::as_str).unwrap_or("")).to_string();
+            let raw_type = if kind == "item" {
+                e.get("item")
+                    .and_then(|o| o.get("item"))
+                    .and_then(Value::as_str)
+                    .or_else(|| e.get("type").and_then(Value::as_str))
+                    .unwrap_or("item")
+            } else {
+                e.get("type").and_then(Value::as_str).unwrap_or("")
+            };
+            let mob_type = strip_mc_prefix(raw_type).to_string();
             let pos = e
                 .get("pos")
                 .and_then(Value::as_array)
