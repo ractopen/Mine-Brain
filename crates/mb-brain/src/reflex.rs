@@ -536,9 +536,15 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         return Ok(ReflexOutcome::Handled("damage_evade"));
     }
 
-    // 7. Ranked cooked-first interruptible auto-eat (`food <= 14` or regen needed).
+    // 7. Ranked cooked-first interruptible auto-eat (save RAW meats to cook unless starving/low HP!).
     if st.food <= 14 || (st.health < 18.0 && st.food < 18) {
-        if let Some(food) = bb.best_food() {
+        let emergency = st.food <= 8 || st.health <= 8.0;
+        let food_opt = if emergency {
+            bb.best_food()
+        } else {
+            bb.best_cooked_food()
+        };
+        if let Some(food) = food_opt {
             close_gui(ctl, bb);
             return Ok(ReflexOutcome::RequestEat(food));
         }
@@ -652,6 +658,31 @@ mod tests {
         let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
         assert_eq!(out, ReflexOutcome::Handled("respawn"));
         assert!(bb.run_state.world(bb.world_id()).last_death.is_some());
+    }
+
+    #[test]
+    fn saves_raw_meat_for_cooking_unless_starving() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.state.health = 16.0;
+        bb.last_hp = 16.0;
+        bb.snap.state.food = 13;
+        bb.snap.state.air = 300;
+        bb.snap.slots.push(mb_protocol::types::InventorySlot {
+            slot: 8,
+            item: "mutton".into(),
+            count: 5,
+            damage: 0,
+        });
+        assert_eq!(
+            evaluate_reflexes(&mock, &mut bb).expect("reflex ok"),
+            ReflexOutcome::Clear
+        );
+        bb.snap.state.food = 7;
+        assert_eq!(
+            evaluate_reflexes(&mock, &mut bb).expect("reflex ok"),
+            ReflexOutcome::RequestEat("mutton".into())
+        );
     }
 
     #[test]

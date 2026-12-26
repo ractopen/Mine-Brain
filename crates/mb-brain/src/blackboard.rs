@@ -311,11 +311,18 @@ impl Blackboard {
         None
     }
 
-    pub fn best_food(&self) -> Option<String> {
+    pub fn best_cooked_food(&self) -> Option<String> {
         for &f in COOKED_FOODS {
             if self.count(f) > 0 {
                 return Some(f.to_string());
             }
+        }
+        None
+    }
+
+    pub fn best_food(&self) -> Option<String> {
+        if let Some(c) = self.best_cooked_food() {
+            return Some(c);
         }
         for &f in RAW_MEATS {
             if self.count(f) > 0 {

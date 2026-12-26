@@ -413,39 +413,46 @@ pub fn try_sleep_through_night(
     };
     *last_try = Some(Instant::now());
     let base = bb.snap.state.block_pos;
-    let _ = bb.world.sync_box(ctl, base, 3, 2);
+    let _ = bb.world.sync_box(ctl, base, 4, 2);
     let mut placed = None;
-    'scan: for dx in -2_i32..=2 {
-        for dz in -2_i32..=2 {
-            let p1 = base.offset(dx, 0, dz);
-            let b1_air = is_air_like(bb.world.name_at(p1));
-            if p1 == base
-                || !(b1_air || is_passable(bb.world.name_at(p1)))
-                || bb.world.height_at(p1.offset(0, -1, 0)) < 1.0
-                || bb.world.is_hazard_at(p1.offset(0, -1, 0))
-            {
-                continue;
-            }
-            for (ox, oz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let p2 = p1.offset(ox, 0, oz);
-                let b2_air = is_air_like(bb.world.name_at(p2));
-                if p2 != base
-                    && (b2_air || is_passable(bb.world.name_at(p2)))
-                    && bb.world.height_at(p2.offset(0, -1, 0)) >= 1.0
-                    && !bb.world.is_hazard_at(p2.offset(0, -1, 0))
+    'scan: for dy in [0_i32, 1, -1] {
+        for dx in -3_i32..=3 {
+            for dz in -3_i32..=3 {
+                let p1 = base.offset(dx, dy, dz);
+                let b1_air = is_air_like(bb.world.name_at(p1));
+                if p1 == base
+                    || !(b1_air || is_passable(bb.world.name_at(p1)))
+                    || bb.world.height_at(p1.offset(0, -1, 0)) < 1.0
+                    || bb.world.is_hazard_at(p1.offset(0, -1, 0))
                 {
-                    if !b1_air {
-                        let _ = ctl.break_block(p1, 2);
-                    }
-                    if !b2_air {
-                        let _ = ctl.break_block(p2, 2);
-                    }
-                    let _ = ctl.look_at(p2.x as f64 + 0.5, p2.y as f64 + 0.5, p2.z as f64 + 0.5);
-                    if select_or_swap(ctl, bb, bed).unwrap_or(false)
-                        && ctl.place(p1, Some(bed), false).is_ok()
+                    continue;
+                }
+                for (ox, oz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let p2 = p1.offset(ox, 0, oz);
+                    let b2_air = is_air_like(bb.world.name_at(p2));
+                    if p2 != base
+                        && (b2_air || is_passable(bb.world.name_at(p2)))
+                        && bb.world.height_at(p2.offset(0, -1, 0)) >= 1.0
+                        && !bb.world.is_hazard_at(p2.offset(0, -1, 0))
                     {
-                        placed = Some(p1);
-                        break 'scan;
+                        if p1.dist(base) > 3.2 {
+                            let _ = ctl.goto(p1, 2.2, false, 3);
+                        }
+                        if !b1_air {
+                            let _ = ctl.break_block(p1, 2);
+                        }
+                        if !b2_air {
+                            let _ = ctl.break_block(p2, 2);
+                        }
+                        let _ =
+                            ctl.look_at(p2.x as f64 + 0.5, p2.y as f64 + 0.5, p2.z as f64 + 0.5);
+                        if select_or_swap(ctl, bb, bed).unwrap_or(false)
+                            && ctl.place(p1, Some(bed), false).is_ok()
+                            && ctl.block(p1).is_ok_and(|b| b.ends_with("_bed"))
+                        {
+                            placed = Some(p1);
+                            break 'scan;
+                        }
                     }
                 }
             }

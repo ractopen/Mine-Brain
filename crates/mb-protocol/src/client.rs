@@ -255,37 +255,54 @@ pub trait HorizonClient: Send + Sync {
         };
         let hp0 = target.health;
         let tp = BlockPos::from_f64(target.pos.0, target.pos.1, target.pos.2);
-        let _ = self.goto(tp, 2.6, true, 6);
+        let goto_ok = self.goto(tp, 2.6, true, 6).is_ok();
+        let scan_r = radius.max(24);
         let mut dealt = false;
+        let mut swung = false;
         for _ in 0..5 {
             let cur = self
-                .entities(16)
+                .entities(scan_r)
                 .ok()
                 .and_then(|list| list.into_iter().find(|e| e.id == target.id));
             let Some(m) = cur else {
-                dealt = true;
+                if swung {
+                    dealt = true;
+                }
                 break;
             };
             if m.health + 0.1 < hp0 {
                 dealt = true;
             }
-            if m.distance > 4.2 {
+            if m.distance > 3.2 {
+                if !goto_ok && !swung {
+                    break;
+                }
                 let mp = BlockPos::from_f64(m.pos.0, m.pos.1, m.pos.2);
-                if self.goto(mp, 2.4, true, 3).is_err() {
+                if self.goto(mp, 2.2, true, 3).is_err() {
                     break;
                 }
             }
-            let _ = self.attack(&target.id);
+            let _ = self.look_at(m.pos.0, m.pos.1 + 0.8, m.pos.2);
+            if self.attack(&target.id).is_ok() {
+                swung = true;
+                let _ = self.run_raw(&["wait", "9"]);
+            }
         }
-        let still_full = self
-            .entities(16)
-            .ok()
-            .and_then(|list| list.into_iter().find(|e| e.id == target.id))
-            .is_some_and(|m| m.health + 0.1 >= hp0);
-        if !dealt && still_full {
-            return Err(crate::types::CtlError(format!(
-                "'{mob}' unreachable or took no damage"
-            )));
+        if !dealt {
+            let still_alive = self
+                .entities(scan_r)
+                .ok()
+                .and_then(|list| list.into_iter().find(|e| e.id == target.id));
+            if still_alive.as_ref().is_none_or(|m| m.health + 0.1 >= hp0) && !swung {
+                return Err(crate::types::CtlError(format!(
+                    "'{mob}' unreachable or took no damage"
+                )));
+            }
+            if let Some(m) = still_alive {
+                if m.health + 0.1 >= hp0 {
+                    return Err(crate::types::CtlError(format!("'{mob}' took no damage")));
+                }
+            }
         }
         Ok(serde_json::json!({ "ok": true, "mob": mob }))
     }
