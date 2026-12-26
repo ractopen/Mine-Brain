@@ -105,6 +105,10 @@ pub struct PlayerState {
     pub selected: i32,
     pub busy: Option<String>,
     pub mining: bool,
+    pub using_slot: Option<i32>,
+    pub using_ticks: u32,
+    pub shield_cooldown: u32,
+    pub has_night_vision: bool,
     pub time_of_day: i64,
 }
 

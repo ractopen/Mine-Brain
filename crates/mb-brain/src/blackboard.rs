@@ -236,12 +236,13 @@ impl Blackboard {
         Ok(())
     }
 
-    /// Hold or release the offhand shield without redundant mouse-up/down flicker.
+    /// Hold or release the offhand shield, syncing against live `using_slot` to prevent desync.
     pub fn set_shield(&mut self, ctl: &dyn HorizonClient, hold: bool) {
-        if hold && !self.shield_held {
+        let live_shield = self.snap.state.using_slot == Some(40);
+        if hold && (!self.shield_held || !live_shield) {
             let _ = ctl.run_raw(&["mouse", "right", "down"]);
             self.shield_held = true;
-        } else if !hold && self.shield_held {
+        } else if !hold && (self.shield_held || live_shield) {
             let _ = ctl.run_raw(&["mouse", "right", "up"]);
             self.shield_held = false;
         }

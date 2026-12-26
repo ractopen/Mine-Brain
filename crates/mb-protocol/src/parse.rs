@@ -86,6 +86,30 @@ pub fn parse_state(v: &Value) -> CtlResult<PlayerState> {
         selected: v.get("selected").and_then(Value::as_i64).unwrap_or(0) as i32,
         busy: v.get("busy").and_then(Value::as_str).map(str::to_string),
         mining: v.get("mining").is_some_and(|m| !m.is_null()),
+        using_slot: v
+            .get("using")
+            .and_then(|u| u.get("slot"))
+            .and_then(Value::as_i64)
+            .map(|s| s as i32),
+        using_ticks: v
+            .get("using")
+            .and_then(|u| u.get("ticks"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32,
+        shield_cooldown: p
+            .get("shield_cooldown")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32,
+        has_night_vision: p
+            .get("effects")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| {
+                arr.iter().any(|e| {
+                    e.get("id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| id.contains("night_vision"))
+                })
+            }),
         time_of_day: v
             .get("time")
             .and_then(|t| {
