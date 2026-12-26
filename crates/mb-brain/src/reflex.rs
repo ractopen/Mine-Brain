@@ -295,6 +295,21 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             let _ = ctl.run_raw(&["move", "forward", "1.1", "--sprint", "--jump"]);
             return Ok(ReflexOutcome::Handled("creeper_reflex"));
         }
+        // If critically low HP and food < 18 with no immediate close hostile, eat to trigger regen!
+        if st.health <= 10.0 && st.food < 18 && mdist >= 9.0 {
+            if let Some(food) = bb.best_food() {
+                close_gui(ctl, bb);
+                return Ok(ReflexOutcome::RequestEat(food));
+            }
+        }
+        let ranged_near = bb
+            .snap
+            .entities
+            .iter()
+            .filter(|e| RANGED_HOSTILES.contains(&e.mob_type.as_str()) && e.distance <= 16.0)
+            .count();
+        let armor_pieces = bb.snap.armor.iter().filter(|(_, a)| a.is_some()).count();
+        let can_rush_ranged = ranged_near <= 1 || (armor_pieces >= 2 && st.health >= 14.0);
         let lone_melee = !RANGED_HOSTILES.contains(&mtype.as_str())
             && mtype != "creeper"
             && st.health >= 14.0
@@ -307,27 +322,30 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 .filter(|e| HOSTILES.contains(&e.mob_type.as_str()) && e.distance <= 9.0)
                 .count()
                 <= 1;
-        if mtype != "creeper" && ((shielded && st.health >= 10.0 && mdist <= 14.0) || lone_melee) {
+        if mtype != "creeper"
+            && ((shielded && st.health >= 10.0 && mdist <= 14.0 && can_rush_ranged) || lone_melee)
+        {
             close_gui(ctl, bb);
             let _ = ctl.stop();
             if let Some(weapon) = bb.best_weapon() {
                 let _ = select_or_swap(ctl, bb, &weapon);
             }
-            let mut in_reach = mdist <= 4.2;
+            let mut in_reach = mdist <= 2.9;
             if !in_reach {
                 let goto_ok = ctl
-                    .goto(BlockPos::from_f64(mpos.0, mpos.1, mpos.2), 2.5, true, 3)
+                    .goto(BlockPos::from_f64(mpos.0, mpos.1, mpos.2), 2.0, true, 2)
                     .is_ok();
                 if !goto_ok && !took_damage {
                     return Ok(ReflexOutcome::Clear);
                 }
                 in_reach = ctl
                     .entities(6)
-                    .map(|es| es.iter().any(|e| e.id == mid && e.distance <= 4.2))
+                    .map(|es| es.iter().any(|e| e.id == mid && e.distance <= 3.0))
                     .unwrap_or(false);
             }
             if in_reach {
                 let _ = ctl.attack(&mid);
+                let _ = ctl.run_raw(&["wait", "8"]);
             } else if !took_damage {
                 return Ok(ReflexOutcome::Clear);
             }
@@ -337,17 +355,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let _ = ctl.stop();
         let (ax, az) = pick_safe_escape_bearing(bb, mpos);
         let p0 = st.pos;
-        let goto_ok = ctl
-            .goto(BlockPos::from_f64(ax, p0.1, az), 1.8, true, 2)
-            .is_ok();
-        let moved = goto_ok
-            && ctl
-                .state()
-                .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 1.5)
-                .unwrap_or(false);
+        let _ = ctl.look_at(ax, p0.1 + 1.0, az);
+        let _ = ctl.run_raw(&["move", "forward", "1.4", "--sprint", "--jump"]);
+        let moved = ctl
+            .state()
+            .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 2.0)
+            .unwrap_or(false);
         if !moved {
-            let _ = ctl.look_at(ax, p0.1 + 1.0, az);
-            let _ = ctl.run_raw(&["move", "forward", "1.2", "--sprint", "--jump"]);
+            let _ = ctl.goto(BlockPos::from_f64(ax, p0.1, az), 1.8, true, 2);
         }
         return Ok(ReflexOutcome::Handled("hostile_flee"));
     } else if took_damage && st.health < 18.0 {

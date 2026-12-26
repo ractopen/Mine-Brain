@@ -352,6 +352,7 @@ pub fn step_early_stage(
                     craft_recipe(ctl, bb, "golden_boots")?;
                 }
             }
+            organize_and_pin(ctl, bb)?;
             if bb.count("obsidian") < 10 {
                 gather_obsidian(ctl, bb, 10, 360)?;
             }
