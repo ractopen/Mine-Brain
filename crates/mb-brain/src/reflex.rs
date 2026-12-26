@@ -101,33 +101,6 @@ fn is_unrecoverable_death(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> Optio
     if has_fatal_hazard_nearby(bb, bp) {
         return Some("near_lava_fire_or_cactus");
     }
-    if let Ok(v) = ctl.run_raw(&["chat-log"]) {
-        if let Some(lines) = v
-            .get("messages")
-            .or(v.get("chat"))
-            .and_then(|x| x.as_array())
-        {
-            for line in lines.iter().rev().take(5) {
-                let msg = line.as_str().unwrap_or("").to_ascii_lowercase();
-                if [
-                    "lava",
-                    "flames",
-                    "burned",
-                    "burnt",
-                    "fell out of the world",
-                    "void",
-                    "cactus",
-                    "blew up",
-                    "blown up",
-                ]
-                .iter()
-                .any(|k| msg.contains(k))
-                {
-                    return Some("fatal_death_cause");
-                }
-            }
-        }
-    }
     None
 }
 
@@ -494,9 +467,14 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let _ = ctl.stop();
         let (ax, az) = pick_safe_escape_bearing(bb, mpos);
         let p0 = st.pos;
-        // Run FAR without spam-jumping (saves hunger and stops bouncing on cave ceilings).
+        // Run FAR without spam-jumping (2.4s vs ranged breaks 16m aggro in one hop!).
         let _ = ctl.look_at(ax, p0.1 + 1.0, az);
-        let _ = ctl.run_raw(&["move", "forward", "1.6", "--sprint"]);
+        let flee_secs = if RANGED_HOSTILES.contains(&mtype.as_str()) {
+            "2.4"
+        } else {
+            "1.6"
+        };
+        let _ = ctl.run_raw(&["move", "forward", flee_secs, "--sprint"]);
         let moved = ctl
             .state()
             .map(|s| (s.pos.0 - p0.0).hypot(s.pos.2 - p0.2) >= 2.5)
@@ -644,6 +622,25 @@ mod tests {
         let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
         assert_eq!(out, ReflexOutcome::Handled("respawn"));
         assert!(bb.run_state.world(bb.world_id()).last_death.is_none());
+    }
+
+    #[test]
+    fn stale_lava_chat_never_blocks_grass_death_recovery() {
+        let mock = MockClient::default();
+        mock.set_response(
+            "chat-log",
+            serde_json::json!({"chat": ["Player tried to swim in lava"]}),
+        );
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.had_gear = true;
+        bb.snap.state.health = 0.0;
+        bb.snap.state.dimension = "minecraft:overworld".into();
+        bb.snap.state.block_pos = BlockPos::new(10, 72, 10);
+        bb.world
+            .set_block(BlockPos::new(10, 71, 10), "minecraft:grass_block");
+        let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
+        assert_eq!(out, ReflexOutcome::Handled("respawn"));
+        assert!(bb.run_state.world(bb.world_id()).last_death.is_some());
     }
 
     #[test]

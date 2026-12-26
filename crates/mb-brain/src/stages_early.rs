@@ -196,8 +196,9 @@ pub fn step_early_stage(
             ];
             let has_wool_set = |b: &Blackboard| WOOL_BEDS.iter().any(|(w, _)| b.count(w) >= 3);
             let food_goal = bb.params.cooked_food_min.max(10);
-            let safe_surface =
-                bb.snap.state.is_daytime() || bb.has_shield_equipped() || bb.snap.state.food <= 8;
+            let safe_surface = bb.snap.state.is_daytime()
+                || (bb.has_shield_equipped() && bb.snap.state.health >= 12.0)
+                || (bb.snap.state.food <= 8 && bb.any_food_count() == 0);
             if safe_surface
                 && (bb.any_food_count() < food_goal || (!bb.has_any_bed() && !has_wool_set(bb)))
             {
