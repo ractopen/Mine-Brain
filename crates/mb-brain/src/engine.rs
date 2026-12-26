@@ -186,6 +186,8 @@ pub struct BrainEngine {
     last_stage: Option<Stage>,
     last_sleep_try: Option<Instant>,
     last_crumb: (Instant, BlockPos),
+    last_progress: (Instant, BlockPos),
+    last_advisor_call: Option<Instant>,
     saved_checkpoints: HashSet<&'static str>,
 }
 
@@ -204,6 +206,8 @@ impl BrainEngine {
             last_stage: None,
             last_sleep_try: None,
             last_crumb: (Instant::now(), BlockPos::default()),
+            last_progress: (Instant::now(), BlockPos::default()),
+            last_advisor_call: None,
             saved_checkpoints: HashSet::new(),
         }
     }
@@ -233,6 +237,23 @@ impl BrainEngine {
             }
         }
         let cur_bp = self.bb.snap.state.block_pos;
+        if cur_bp.dist(self.last_progress.1) >= 2.0 {
+            self.last_progress = (Instant::now(), cur_bp);
+        } else if self.last_progress.0.elapsed() >= Duration::from_secs(16) {
+            let adv = crate::advisor::consult_on_stall(&mut self.bb, &mut self.last_advisor_call);
+            match adv {
+                crate::advisor::Advice::Reposition | crate::advisor::Advice::BreakPeek => {
+                    self.bb.bad_targets.clear();
+                    self.last_progress = (Instant::now(), cur_bp);
+                }
+                crate::advisor::Advice::RetreatHeal => {
+                    self.bb.set_shield(ctl, true);
+                    let _ = ctl.run_raw(&["move", "back", "0.8"]);
+                    self.last_progress = (Instant::now(), cur_bp);
+                }
+                crate::advisor::Advice::Continue => {}
+            }
+        }
         if self.last_crumb.0.elapsed() >= Duration::from_secs(2)
             || cur_bp.dist(self.last_crumb.1) >= 2.0
         {

@@ -3,6 +3,7 @@
 //! + sealed trash burial pit, and unified Stage 00-09 Reactive FSM (100% Horizon-Native).
 
 pub mod action;
+pub mod advisor;
 pub mod blackboard;
 pub mod craft;
 pub mod engine;
