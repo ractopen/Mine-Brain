@@ -322,10 +322,18 @@ fn step_blaze_combat(
                         eye.2 + dz / len * t,
                     );
                     let n = bb.world.name_at(p);
-                    (!is_air_like(n) && !mb_world::blocks::is_passable(n)).then_some(p)
+                    (!is_air_like(n)
+                        && !mb_world::blocks::is_passable(n)
+                        && !matches!(n, "fire" | "soul_fire")
+                        && !bb.bad_targets.contains(&p))
+                    .then_some(p)
                 });
             if let Some(w) = wall.filter(|w| w.dist(st.block_pos) <= 4.5) {
-                let _ = break_block_cached(ctl, bb, w, 6);
+                if !break_block_cached(ctl, bb, w, 6) {
+                    bb.bad_targets.insert(w);
+                    let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
+                    let _ = ctl.run_raw(&["move", "forward", "0.45"]);
+                }
             } else {
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
                 let _ = ctl.run_raw(&["move", "forward", "0.35"]);
