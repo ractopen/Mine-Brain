@@ -411,7 +411,7 @@ fn step_blaze_combat(
                     .then_some(p)
                 });
             if let Some(w) = wall.filter(|w| {
-                w.dist(st.block_pos) <= 4.2 && (close_blazes <= 2 || w.y > st.block_pos.y)
+                w.dist(st.block_pos) <= 4.2 && (close_blazes <= 2 || w.y == st.block_pos.y + 1)
             }) {
                 bb.set_shield(ctl, false);
                 if !break_block_cached(ctl, bb, w, 6) {
