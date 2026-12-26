@@ -184,6 +184,9 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::FoodAndCoal => {
+            if bb.free_slots() <= 4 {
+                let _ = crate::inventory::prune_clutter(ctl, bb, 8);
+            }
             const WOOL_BEDS: [(&str, &str); 5] = [
                 ("white_wool", "white_bed"),
                 ("light_gray_wool", "light_gray_bed"),
@@ -199,6 +202,9 @@ pub fn step_early_stage(
                 && (bb.any_food_count() < food_goal || (!bb.has_any_bed() && !has_wool_set(bb)))
             {
                 surface_to_sky(ctl, bb, 63, 180)?;
+                if bb.free_slots() <= 4 {
+                    let _ = crate::inventory::prune_clutter(ctl, bb, 8);
+                }
                 for attempt in 0..16 {
                     bb.refresh(ctl)?;
                     if handle_nav_reflex(ctl, bb)? {
