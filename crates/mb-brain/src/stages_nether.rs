@@ -350,13 +350,17 @@ fn step_blaze_combat(
     } else if let Some(&brick) = ctl
         .find_block("nether_bricks", 48)
         .unwrap_or_default()
-        .into_iter()
+        .iter()
+        .filter(|b| b.hdist(st.block_pos) >= 8.0)
         .max_by(|a, b| a.dist(st.block_pos).total_cmp(&b.dist(st.block_pos)))
-        .as_ref()
     {
         let _ = navigate_step_blocking(ctl, bb, brick.offset(0, 1, 0), 4, 20);
     } else {
-        let _ = ctl.goto(st.block_pos.offset(8, 0, 0), 2.5, false, 6);
+        // All returned bricks are right underfoot (find-block cap): patrol 16m along Fortress
+        // axes via A* so we break out of any pillbox and discover the Blaze spawner!
+        const PATROL: [(i32, i32); 4] = [(16, 0), (0, -16), (-16, 0), (0, 16)];
+        let (dx, dz) = PATROL[((bb.tick / 40) as usize) % PATROL.len()];
+        let _ = navigate_step_blocking(ctl, bb, st.block_pos.offset(dx, 0, dz), 3, 20);
     }
     Ok(None)
 }
