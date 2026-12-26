@@ -542,7 +542,8 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             bb.current_stage == "06_nether_fortress_and_blazes" && mtype == "blaze";
         // During Stage 06 Blaze farming, hand off mid-range Blazes to tactical `step_blaze_combat`
         // when healthy and not actively taking volley hits so we don't passively shield-loop forever!
-        if hunting_blazes && st.health >= 14.0 && mdist > 4.2 && !took_damage {
+        let handoff_hp = if armor_pieces >= 3 { 11.5 } else { 14.0 };
+        if hunting_blazes && st.health >= handoff_hp && mdist > 4.2 && !took_damage {
             return Ok(ReflexOutcome::Clear);
         }
         let can_rush_ranged = (!nether_or_end || mdist <= 5.5)
@@ -595,7 +596,7 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let close_blaze_finish = bb.current_stage == "06_nether_fortress_and_blazes"
             && mtype == "blaze"
             && bb.best_weapon().is_some()
-            && mdist <= 4.0
+            && mdist <= 5.5
             && st.health >= if armor_pieces >= 3 { 7.5 } else { 11.0 };
         let can_fight = mtype != "creeper"
             && (wither_duel
