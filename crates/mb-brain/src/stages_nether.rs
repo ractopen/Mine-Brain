@@ -264,6 +264,9 @@ fn step_blaze_combat(
     // 3. Engage nearest Blaze tactically (never mining straight into a multi-Blaze stack!).
     if let Some((bid, bpos, bdist)) = nearest_blaze {
         let close_blazes = blazes.iter().filter(|b| b.2 <= 8.5).count();
+        if bdist <= 8.0 {
+            let _ = bb.world.sync_box(ctl, st.block_pos, 4, 3);
+        }
         let eye = (st.pos.0, st.pos.1 + 1.62, st.pos.2);
         let has_los = bb
             .world
@@ -271,7 +274,7 @@ fn step_blaze_combat(
         if let Some(weapon) = bb.best_weapon() {
             let _ = select_or_swap(ctl, bb, &weapon);
         }
-        if bdist <= 3.9 {
+        if bdist <= 3.9 && has_los {
             let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
             let _ = ctl.attack(&bid);
             let _ = ctl.run_raw(&["move", "back", "0.22"]);
