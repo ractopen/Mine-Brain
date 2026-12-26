@@ -141,6 +141,20 @@ pub fn step_nether_stage(
     bb: &mut Blackboard,
     stage: Stage,
 ) -> CtlResult<Option<ActiveAction>> {
+    // Preserve a low-durability diamond_pickaxe (<= 260 uses left) by crafting a cheap stone_pickaxe
+    // for Netherrack tunneling whenever we have cobbled_deepslate/cobblestone + wood on hand.
+    let dia_low = bb
+        .snap
+        .slots
+        .iter()
+        .any(|s| s.count > 0 && s.item == "diamond_pickaxe" && s.damage >= 1300);
+    if dia_low
+        && bb.count("stone_pickaxe") == 0
+        && bb.count_any(mb_world::rules::STONE_MATS) >= 3
+        && bb.wood_plank_equivalents() >= 2
+    {
+        let _ = craft_recipe(ctl, bb, "stone_pickaxe");
+    }
     match stage {
         Stage::NetherFortress => {
             if ctl

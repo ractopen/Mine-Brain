@@ -189,20 +189,37 @@ pub fn tool_kind_for_block(block: &str) -> Option<&'static str> {
 }
 
 /// Pick the optimal tool in `slots` for `block`:
-/// - Always uses `netherite`/`diamond` pickaxe on everything (1,561 durability = 3x a full 1h run).
-/// - Before diamonds, preserves `iron_pickaxe` (only 250 durability) for tier-3 ores (`diamond`/`gold`)
-///   when a `stone_pickaxe` is available so `iron_pickaxe` never breaks mid-dive!
+/// - Uses `netherite`/`diamond` pickaxe on everything while healthy; once `diamond_pickaxe` drops
+///   below ~210 durability (`damage >= 1350`), switches to `stone_pickaxe`/`iron_pickaxe` on
+///   tier <= 2 blocks (`netherrack`, `stone`) so `diamond_pickaxe` never breaks mid-run!
+/// - Before diamonds, preserves `iron_pickaxe` (250 durability) for tier-3 ores when `stone_pickaxe` exists.
 pub fn best_tool_for_block(block: &str, slots: &[InventorySlot]) -> Option<String> {
     let kind = tool_kind_for_block(block)?;
     let req = required_pickaxe_tier(block);
+    let dia_low = slots
+        .iter()
+        .any(|s| s.count > 0 && s.item == "diamond_pickaxe" && s.damage >= 1350);
     let order: &[&str] = match kind {
         "pickaxe" if req >= 4 => &["netherite_pickaxe", "diamond_pickaxe"],
         "pickaxe" if req == 3 => &["netherite_pickaxe", "diamond_pickaxe", "iron_pickaxe"],
+        "pickaxe" if req == 2 && dia_low => &[
+            "netherite_pickaxe",
+            "stone_pickaxe",
+            "iron_pickaxe",
+            "diamond_pickaxe",
+        ],
         "pickaxe" if req == 2 => &[
             "netherite_pickaxe",
             "diamond_pickaxe",
             "stone_pickaxe",
             "iron_pickaxe",
+        ],
+        "pickaxe" if dia_low => &[
+            "netherite_pickaxe",
+            "stone_pickaxe",
+            "iron_pickaxe",
+            "wooden_pickaxe",
+            "diamond_pickaxe",
         ],
         "pickaxe" => &[
             "netherite_pickaxe",
@@ -272,6 +289,28 @@ mod tests {
         ];
         assert_eq!(
             best_tool_for_block("deepslate", &slots).as_deref(),
+            Some("diamond_pickaxe")
+        );
+        let low_dia = vec![
+            InventorySlot {
+                slot: 0,
+                item: "diamond_pickaxe".into(),
+                count: 1,
+                damage: 1360,
+            },
+            InventorySlot {
+                slot: 1,
+                item: "stone_pickaxe".into(),
+                count: 1,
+                damage: 0,
+            },
+        ];
+        assert_eq!(
+            best_tool_for_block("minecraft:netherrack", &low_dia).as_deref(),
+            Some("stone_pickaxe")
+        );
+        assert_eq!(
+            best_tool_for_block("minecraft:obsidian", &low_dia).as_deref(),
             Some("diamond_pickaxe")
         );
         assert!(FUELS.contains(&"oak_log"));

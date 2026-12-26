@@ -271,7 +271,10 @@ pub fn choose_trash_slots(bb: &Blackboard) -> Vec<(i32, String)> {
         .collect();
     let has_bed = bb.has_any_bed();
     let has_flint_kit = bb.count("flint_and_steel") > 0 || bb.count("flint") >= 2;
-    let has_dia_pick = bb.count("diamond_pickaxe") > 0 || bb.count("netherite_pickaxe") > 0;
+    let has_dia_pick = bb.snap.slots.iter().any(|s| {
+        s.count > 0
+            && (s.item == "netherite_pickaxe" || (s.item == "diamond_pickaxe" && s.damage < 1200))
+    });
     let has_iron_pick = has_dia_pick || bb.count("iron_pickaxe") > 0;
     let has_dia_sword = bb.count("diamond_sword") > 0 || bb.count("netherite_sword") > 0;
     let has_iron_sword = has_dia_sword || bb.count("iron_sword") > 0;
