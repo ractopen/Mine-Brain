@@ -250,4 +250,27 @@ mod tests {
         assert!(!can_harvest("iron_ore", &wood));
         assert!(can_harvest("stone", &wood));
     }
+
+    #[test]
+    fn strongest_tool_picks_diamond_over_iron_and_logs_are_fuel() {
+        let slots = vec![
+            InventorySlot {
+                slot: 0,
+                item: "iron_pickaxe".into(),
+                count: 1,
+                damage: 0,
+            },
+            InventorySlot {
+                slot: 1,
+                item: "diamond_pickaxe".into(),
+                count: 1,
+                damage: 0,
+            },
+        ];
+        assert_eq!(
+            best_tool_for_block("deepslate", &slots).as_deref(),
+            Some("diamond_pickaxe")
+        );
+        assert!(FUELS.contains(&"oak_log"));
+    }
 }

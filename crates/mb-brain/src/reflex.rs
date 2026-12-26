@@ -645,4 +645,91 @@ mod tests {
         assert_eq!(out, ReflexOutcome::Handled("respawn"));
         assert!(bb.run_state.world(bb.world_id()).last_death.is_none());
     }
+
+    #[test]
+    fn lone_zombie_triggers_aimed_melee_not_panic() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.state.health = 18.0;
+        bb.snap.state.food = 20;
+        bb.snap.state.air = 300;
+        bb.snap.state.pos = (0.0, 64.0, 0.0);
+        bb.snap.state.block_pos = BlockPos::new(0, 64, 0);
+        bb.snap.entities.push(EntityInfo {
+            id: "7".into(),
+            kind: "mob".into(),
+            mob_type: "zombie".into(),
+            pos: (2.2, 64.0, 0.0),
+            distance: 2.2,
+            health: 20.0,
+        });
+        let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
+        assert_eq!(out, ReflexOutcome::Handled("melee_defense"));
+        assert!(mock.recorded_commands().iter().any(|c| c == "attack 7"));
+        assert!(
+            mock.recorded_commands()
+                .iter()
+                .any(|c| c.starts_with("move back"))
+        );
+    }
+
+    #[test]
+    fn buried_head_triggers_suffocation_escape() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.state.health = 18.0;
+        bb.snap.state.food = 20;
+        bb.snap.state.air = 300;
+        bb.snap.state.block_pos = BlockPos::new(0, 60, 0);
+        bb.world
+            .set_block(BlockPos::new(0, 61, 0), "minecraft:sand");
+        mock.set_response(
+            "getblock 0 61 0",
+            serde_json::json!({"block": "minecraft:sand"}),
+        );
+        let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
+        assert_eq!(out, ReflexOutcome::Handled("suffocation_escape"));
+    }
+
+    #[test]
+    fn deep_water_triggers_early_drowning_ascent() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.state.health = 20.0;
+        bb.snap.state.food = 20;
+        bb.snap.state.air = 220;
+        bb.snap.state.block_pos = BlockPos::new(0, 50, 0);
+        for dy in 0..=8 {
+            bb.world
+                .set_block(BlockPos::new(0, 50 + dy, 0), "minecraft:water[level=0]");
+        }
+        let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
+        assert_eq!(out, ReflexOutcome::Handled("drowning_escape"));
+    }
+
+    #[test]
+    fn walled_skeleton_at_low_hp_does_not_pin_tunnel() {
+        let mock = MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.state.health = 4.7;
+        bb.last_hp = 4.7;
+        bb.snap.state.food = 20;
+        bb.snap.state.air = 300;
+        bb.snap.state.pos = (0.5, 10.0, 0.5);
+        bb.snap.state.block_pos = BlockPos::new(0, 10, 0);
+        for x in 1..=3 {
+            bb.world
+                .set_block(BlockPos::new(x, 11, 0), "minecraft:stone");
+        }
+        bb.snap.entities.push(EntityInfo {
+            id: "9".into(),
+            kind: "mob".into(),
+            mob_type: "skeleton".into(),
+            pos: (5.5, 10.0, 0.5),
+            distance: 5.0,
+            health: 20.0,
+        });
+        let out = evaluate_reflexes(&mock, &mut bb).expect("reflex ok");
+        assert_eq!(out, ReflexOutcome::Clear);
+    }
 }
