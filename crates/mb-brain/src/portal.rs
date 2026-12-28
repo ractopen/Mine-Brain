@@ -992,9 +992,10 @@ pub fn safe_dig_down_to(
             let (dx, dz) = if dx == 0 && dz == 0 { (1, 0) } else { (dx, dz) };
             for dy in [1_i32, 0] {
                 let p = cur.offset(dx, dy, dz);
-                let b = bb.world.name_at(p);
-                if !is_air_like(b) && !is_liquid(b) && bb.world.is_safe_break(p) {
-                    let _ = break_block_cached(ctl, bb, p, 6);
+                if let Ok(b) = ctl.block(p) {
+                    if !is_air_like(&b) && !is_liquid(&b) && !is_unbreakable(&b) {
+                        let _ = break_block_cached(ctl, bb, p, 6);
+                    }
                 }
             }
             let _ = ctl.goto(cur.offset(dx, 0, dz), 0.4, false, 3);

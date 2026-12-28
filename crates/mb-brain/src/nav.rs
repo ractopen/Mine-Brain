@@ -866,7 +866,8 @@ fn steer_chord_20hz(
             false,
         );
         input.apply(ctl, &desired)?;
-        if stuck_ticks >= 18 {
+        if stuck_ticks >= 12 {
+            let _ = bb.world.sync_box(ctl, st.block_pos, 4, 3);
             break;
         }
         std::thread::sleep(Duration::from_millis(25));
