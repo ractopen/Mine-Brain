@@ -1,10 +1,10 @@
 //! Self-update & background auto-update for `minebrain` (`minebrain update [--check]`).
 //!
-//! Checks GitHub Releases (`ractopen/Mine-Brain`) for a newer `v*` tag than `CARGO_PKG_VERSION`,
-//! downloads the prebuilt Linux binary via `gh` (or `curl` + `tar`), and atomically hot-swaps
-//! `~/.local/bin/minebrain`.
+//! Prefers pulling directly from the local GitHub clone (`git pull --ff-only` + rebuild)
+//! so branch updates apply immediately without waiting for `v*` release tags; falls back
+//! to GitHub Releases (`gh release download`) when not running from a git clone.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const REPO: &str = "ractopen/Mine-Brain";
@@ -24,6 +24,90 @@ fn bin_path() -> PathBuf {
     PathBuf::from(home).join(".local/bin/minebrain")
 }
 
+fn find_git_repo() -> Option<PathBuf> {
+    let compile_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent);
+    if let Some(r) = compile_root {
+        if r.join(".git").exists() {
+            return Some(r.to_path_buf());
+        }
+    }
+    let home = std::env::var("HOME").ok()?;
+    let fallback = PathBuf::from(home).join("Personal/Mine-Brain");
+    fallback.join(".git").exists().then_some(fallback)
+}
+
+fn git_has_upstream_updates(repo: &Path) -> Option<String> {
+    let fetch = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["fetch", "--quiet", "origin"])
+        .status()
+        .ok()?;
+    if !fetch.success() {
+        return None;
+    }
+    let local = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()?;
+    let remote = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["rev-parse", "@{u}"])
+        .output()
+        .ok()?;
+    if !local.status.success() || !remote.status.success() {
+        return None;
+    }
+    let l = String::from_utf8_lossy(&local.stdout).trim().to_string();
+    let r = String::from_utf8_lossy(&remote.stdout).trim().to_string();
+    if l != r && !r.is_empty() {
+        Some(r[..r.len().min(7)].to_string())
+    } else {
+        None
+    }
+}
+
+fn git_pull_and_swap(repo: &Path) -> Result<String, String> {
+    let pull = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["pull", "--ff-only"])
+        .status()
+        .map_err(|e| format!("git pull failed: {e}"))?;
+    if !pull.success() {
+        return Err("git pull --ff-only failed (local changes?)".into());
+    }
+    let build = Command::new("cargo")
+        .current_dir(repo)
+        .args(["build", "-p", "mb-cli"])
+        .status()
+        .map_err(|e| format!("cargo build failed: {e}"))?;
+    if !build.success() {
+        return Err("cargo build -p mb-cli failed".into());
+    }
+    let built = repo.join("target/debug/minebrain");
+    let dst = bin_path();
+    if let Some(parent) = dst.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let stage = dst.with_extension("new");
+    std::fs::copy(&built, &stage).map_err(|e| format!("copy failed: {e}"))?;
+    let _ = Command::new("chmod").arg("+x").arg(&stage).status();
+    std::fs::rename(&stage, &dst).map_err(|e| format!("swap failed: {e}"))?;
+    let sha_out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&sha_out.stdout).trim().to_string())
+}
+
 fn parse_ver(tag: &str) -> (u64, u64, u64) {
     let clean = tag.trim().trim_start_matches('v');
     let mut parts = clean.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
@@ -35,17 +119,16 @@ fn parse_ver(tag: &str) -> (u64, u64, u64) {
 }
 
 fn latest_release_tag() -> Option<String> {
-    if let Ok(out) = Command::new("gh")
+    let out = Command::new("gh")
         .args([
             "release", "view", "--repo", REPO, "--json", "tagName", "-q", ".tagName",
         ])
         .output()
-    {
-        if out.status.success() {
-            let tag = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !tag.is_empty() {
-                return Some(tag);
-            }
+        .ok()?;
+    if out.status.success() {
+        let tag = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !tag.is_empty() {
+            return Some(tag);
         }
     }
     None
@@ -117,13 +200,22 @@ fn download_and_swap(tag: &str) -> Result<PathBuf, String> {
     Ok(dst)
 }
 
-/// Check for a newer GitHub Release; if `check_only` is false, download and hot-swap it.
+/// Check for updates (git upstream first, then GitHub Releases); if `check_only` is false, apply it.
 pub fn run_update(check_only: bool) -> Result<Option<String>, String> {
-    let Some(tag) = latest_release_tag() else {
-        if check_only {
-            return Ok(None);
+    if let Some(repo) = find_git_repo() {
+        if let Some(sha) = git_has_upstream_updates(&repo) {
+            if check_only {
+                return Ok(Some(sha));
+            }
+            let new_sha = git_pull_and_swap(&repo)?;
+            println!("[Update] Pulled & rebuilt minebrain ({new_sha})");
+            return Ok(Some(new_sha));
         }
-        return Err("No GitHub Release found (or `gh` not authenticated)".into());
+        return Ok(None);
+    }
+
+    let Some(tag) = latest_release_tag() else {
+        return Ok(None);
     };
     if parse_ver(&tag) <= parse_ver(CURRENT_VER) {
         return Ok(None);
@@ -142,8 +234,8 @@ pub fn spawn_background_auto_update() {
         return;
     }
     std::thread::spawn(|| {
-        if let Ok(Some(tag)) = run_update(false) {
-            eprintln!("[Auto-Update] Staged {tag} for next launch.");
+        if let Ok(Some(ver)) = run_update(false) {
+            eprintln!("[Auto-Update] Staged {ver} for next launch.");
         }
     });
 }

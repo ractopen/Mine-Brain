@@ -20,11 +20,22 @@ pub fn resolve_world(sock: &HorizonSocket, arg: Option<&str>) -> Result<String, 
     if let Some(w) = arg.map(str::trim).filter(|w| !w.is_empty()) {
         return Ok(w.to_string());
     }
-    let st = sock.state().map_err(|e| e.0)?;
-    if !st.world_name.trim().is_empty() {
-        return Ok(st.world_name);
+    if let Ok(st) = sock.state() {
+        if !st.world_name.trim().is_empty() {
+            return Ok(st.world_name);
+        }
     }
-    Err("No world specified and Horizon did not report world_name".into())
+    if let Ok(v) = sock.run_raw(&["worlds"]) {
+        if let Some(f) = v
+            .get("worlds")
+            .and_then(|w| w.as_array())
+            .and_then(|a| a.first())
+            .and_then(|o| o.get("folder").and_then(|s| s.as_str()))
+        {
+            return Ok(f.to_string());
+        }
+    }
+    Err("No world specified and Horizon did not report worlds".into())
 }
 
 pub fn save_snapshot(sock: &HorizonSocket, world: &str) -> Result<PathBuf, String> {

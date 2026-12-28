@@ -114,36 +114,51 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         let dp = st.block_pos;
         let dim = st.dimension.clone();
         let unrec = is_unrecoverable_death(ctl, bb);
-        if bb.params.auto_restore_checkpoint && !st.world_name.trim().is_empty() {
+        if bb.params.auto_restore_checkpoint {
             if let Ok(home) = std::env::var("HOME") {
-                let wname = st.world_name.trim();
-                let manual_src = std::path::PathBuf::from(&home)
-                    .join(".local/state/horizon-mine/checkpoints")
-                    .join(format!("manual_{wname}"));
-                if manual_src.is_dir() {
-                    println!(
-                        "[Rollback] Death at ({},{},{}) in {dim}; restoring manual_{wname}...",
-                        dp.x, dp.y, dp.z
-                    );
-                    let saves = std::path::PathBuf::from(&home).join(".local/share/horizon/saves");
-                    let dst = saves.join(wname);
-                    let tmp = saves.join(format!(".tmp_restore_{wname}"));
-                    let _ = ctl.run_raw(&["pause"]);
-                    let _ = ctl.run_raw(&["click", "save-and-quit-to-title"]);
-                    std::thread::sleep(std::time::Duration::from_secs(2));
-                    let _ = std::fs::remove_dir_all(&tmp);
-                    if std::process::Command::new("cp")
-                        .arg("-a")
-                        .arg(&manual_src)
-                        .arg(&tmp)
-                        .status()
-                        .is_ok_and(|s| s.success())
-                    {
-                        let _ = std::fs::remove_dir_all(&dst);
-                        if std::fs::rename(&tmp, &dst).is_ok() {
-                            let _ = ctl.run_raw(&["open", wname]);
-                            std::thread::sleep(std::time::Duration::from_secs(3));
-                            return Ok(ReflexOutcome::Handled("manual_rollback"));
+                let mut wname = st.world_name.trim().to_string();
+                if wname.is_empty() {
+                    if let Ok(v) = ctl.run_raw(&["worlds"]) {
+                        if let Some(f) = v
+                            .get("worlds")
+                            .and_then(|w| w.as_array())
+                            .and_then(|a| a.first())
+                            .and_then(|o| o.get("folder").and_then(|s| s.as_str()))
+                        {
+                            wname = f.to_string();
+                        }
+                    }
+                }
+                if !wname.is_empty() {
+                    let manual_src = std::path::PathBuf::from(&home)
+                        .join(".local/state/horizon-mine/checkpoints")
+                        .join(format!("manual_{wname}"));
+                    if manual_src.is_dir() {
+                        println!(
+                            "[Rollback] Death at ({},{},{}) in {dim}; restoring manual_{wname}...",
+                            dp.x, dp.y, dp.z
+                        );
+                        let saves =
+                            std::path::PathBuf::from(&home).join(".local/share/horizon/saves");
+                        let dst = saves.join(&wname);
+                        let tmp = saves.join(format!(".tmp_restore_{wname}"));
+                        let _ = ctl.run_raw(&["pause"]);
+                        let _ = ctl.run_raw(&["click", "save-and-quit-to-title"]);
+                        std::thread::sleep(std::time::Duration::from_millis(2000));
+                        let _ = std::fs::remove_dir_all(&tmp);
+                        if std::process::Command::new("cp")
+                            .arg("-a")
+                            .arg(&manual_src)
+                            .arg(&tmp)
+                            .status()
+                            .is_ok_and(|s| s.success())
+                        {
+                            let _ = std::fs::remove_dir_all(&dst);
+                            if std::fs::rename(&tmp, &dst).is_ok() {
+                                let _ = ctl.run_raw(&["open", &wname]);
+                                std::thread::sleep(std::time::Duration::from_secs(3));
+                                return Ok(ReflexOutcome::Handled("manual_rollback"));
+                            }
                         }
                     }
                 }
