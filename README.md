@@ -3,7 +3,7 @@
 ![Mine-Brain Banner](assets/banner.svg)
 
 [![Rust](https://img.shields.io/badge/100%25-Pure%20Rust-f97316?style=for-the-badge&logo=rust&logoColor=white)](Cargo.toml)
-[![Minecraft](https://img.shields.io/badge/Minecraft-26.3%20%7C%201.21.11-5cc94c?style=for-the-badge&logo=minecraft&logoColor=white)](https://github.com/ractopen/Mine-Brain)
+[![Minecraft](https://img.shields.io/badge/Minecraft-26.4.1%20(Horizon%20Latest)-5cc94c?style=for-the-badge&logo=minecraft&logoColor=white)](https://github.com/ractopen/Mine-Brain)
 [![Platform](https://img.shields.io/badge/OS-Linux-3b82f6?style=for-the-badge)](setup.sh)
 [![License](https://img.shields.io/badge/License-MIT-a855f7?style=for-the-badge)](LICENSE)
 
@@ -45,7 +45,10 @@ flowchart LR
 
 ## Quick Start (Linux)
 
-Requires **Rust >= 1.85** and a running **Horizon** Minecraft instance.
+Requires **Rust >= 1.85** and the latest **Horizon** Stable Minecraft instance (Mine-Brain tracks Horizon's latest updates, currently **Minecraft 26.4.1+**).
+
+- **Terminal-first**: Runs directly as a TUI (`minebrain tui`) or headless CLI (`minebrain run`) — no GUI wrapper needed.
+- **100% Autonomous**: Runs on pure deterministic Rust logic by default; optional LLM backup is off unless enabled (`--llm` or `[L]` in TUI).
 
 ```bash
 # 1. Clone and install
@@ -56,8 +59,9 @@ cd Mine-Brain
 # 2. Check connection
 minebrain status
 
-# 3. Start a full survival run
-minebrain run-chain 00_get_wood
+# 3. Open the terminal TUI (or run headless)
+minebrain tui
+minebrain run
 ```
 
 ---

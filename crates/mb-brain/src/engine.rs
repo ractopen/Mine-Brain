@@ -23,6 +23,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub struct BrainConfig {
     pub tick_ms: u64,
     pub cheat_locate: bool,
+    pub enable_llm: bool,
     pub min_hp: f64,
     pub max_ticks: Option<u64>,
 }
@@ -32,6 +33,7 @@ impl Default for BrainConfig {
         Self {
             tick_ms: 50, // 20 Hz non-blocking loop
             cheat_locate: true,
+            enable_llm: false, // 100% autonomous by default; LLM is strictly an opt-in backup
             min_hp: 8.0,
             max_ticks: None,
         }
@@ -243,7 +245,9 @@ impl BrainEngine {
         } else {
             self.last_progress.0.elapsed() >= Duration::from_secs(12)
         };
-        self.advisor.maybe_spawn(&self.bb, stalled);
+        if self.cfg.enable_llm {
+            self.advisor.maybe_spawn(&self.bb, stalled);
+        }
         if let Some(adv) = self.advisor.poll(&self.bb) {
             match adv {
                 crate::advisor::Advice::Reposition => {

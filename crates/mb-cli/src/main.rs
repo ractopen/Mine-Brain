@@ -1,11 +1,14 @@
-//! Thin headless CLI for Mine-Brain (`minebrain`).
+//! Terminal CLI & TUI for Mine-Brain (`minebrain`).
 //!
 //! Subcommands:
-//! - `minebrain run [--no-locate] [--tick-ms 50]` — run unified 20 Hz Spawn-to-Dragon engine
+//! - `minebrain tui [--no-locate] [--llm]` — interactive terminal TUI (single-key toggles)
+//! - `minebrain run [--no-locate] [--llm] [--tick-ms 50]` — run 20 Hz autonomous engine
 //! - `minebrain run-chain [stage]` — compatibility alias for `run`
 //! - `minebrain status` — print live Blackboard + FSM stage summary over persistent socket
-//! - `minebrain bench [N]` — benchmark persistent Unix/TCP socket latency (N state calls)
+//! - `minebrain bench [count]` — benchmark persistent Unix/TCP socket latency
 //! - `minebrain recover` — run native sprint-avoidance death loot recovery
+
+mod tui;
 
 use mb_brain::stages_early::select_stage;
 use mb_brain::stages_nether::step_recover_loot;
@@ -16,9 +19,10 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 fn print_usage() {
-    eprintln!("minebrain v0.5.0 (4-crate Horizon-Native engine)");
+    eprintln!("minebrain v0.5.0 (Horizon-Native autonomous TUI/CLI)");
     eprintln!("Usage:");
-    eprintln!("  minebrain run [--no-locate] [--tick-ms N]");
+    eprintln!("  minebrain tui [--no-locate] [--llm]");
+    eprintln!("  minebrain run [--no-locate] [--llm] [--tick-ms N]");
     eprintln!("  minebrain run-chain [stage]");
     eprintln!("  minebrain status");
     eprintln!("  minebrain bench [count]");
@@ -100,12 +104,24 @@ fn main() -> ExitCode {
                 .and_then(|_| step_recover_loot(&sock, &mut bb))
                 .map_err(|e| e.0)
         }
+        "tui" => {
+            let mut cfg = BrainConfig::default();
+            for a in args.iter().skip(1) {
+                match a.as_str() {
+                    "--no-locate" | "--legit" => cfg.cheat_locate = false,
+                    "--llm" => cfg.enable_llm = true,
+                    _ => {}
+                }
+            }
+            tui::run_tui(&sock, cfg)
+        }
         "run" | "run-chain" => {
             let mut cfg = BrainConfig::default();
             let mut i = 1;
             while i < args.len() {
                 match args[i].as_str() {
                     "--no-locate" | "--legit" => cfg.cheat_locate = false,
+                    "--llm" => cfg.enable_llm = true,
                     "--tick-ms" if i + 1 < args.len() => {
                         if let Ok(ms) = args[i + 1].parse::<u64>() {
                             cfg.tick_ms = ms;
@@ -117,10 +133,11 @@ fn main() -> ExitCode {
                 i += 1;
             }
             println!(
-                "[Mine-Brain] Persistent socket {:?} | {} Hz loop | cheat_locate={}",
+                "[Mine-Brain] Persistent socket {:?} | {} Hz loop | cheat_locate={} | llm_backup={}",
                 sock.endpoint(),
                 1000 / cfg.tick_ms.max(1),
-                cfg.cheat_locate
+                cfg.cheat_locate,
+                cfg.enable_llm
             );
             let mut engine = BrainEngine::new(cfg);
             engine.run(&sock).map(|_| ()).map_err(|e| e.0)

@@ -256,14 +256,39 @@ pub(crate) fn place_station_spot(
     Err(CtlError(format!("No dry spot to place {station}")))
 }
 
+fn clear_crafting_grid(ctl: &dyn HorizonClient, is_3x3: bool) {
+    let end = if is_3x3 { 209 } else { 204 };
+    for slot in 201..=end {
+        let _ = ctl.click_slot(slot, false, true);
+    }
+}
+
 fn fill_grid(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
     grid: &[(i32, &[&str])],
+    expected_out: &[&str],
+    is_3x3: bool,
 ) -> CtlResult<()> {
+    // Lag-aware screen verification: wait briefly for the crafting screen to open.
+    for _ in 0..4 {
+        let _ = bb.refresh(ctl);
+        let scr = bb.snap.state.screen.as_str();
+        let ok = if is_3x3 {
+            scr.contains("crafting") || scr.contains("workbench")
+        } else {
+            !scr.is_empty() && scr != "dead"
+        };
+        if ok {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+
     // Verified Horizon crafting result slot is `200` for BOTH 2x2 inventory and 3x3 table.
     for &(dst_slot, accepted) in grid {
         let Some(src) = find_slot_any(bb, accepted, 1) else {
+            clear_crafting_grid(ctl, is_3x3);
             return Err(CtlError(format!(
                 "Missing ingredient {:?}",
                 accepted.first()
@@ -274,7 +299,43 @@ fn fill_grid(
         ctl.click_slot(src, false, false)?;
         let _ = bb.refresh(ctl);
     }
+
+    // Lag-aware output slot (200) verification: NEVER shift-click if slot 200 is empty or wrong item!
+    let mut matched = false;
+    for _ in 0..5 {
+        let _ = bb.refresh(ctl);
+        if let Some(out) = bb.snap.slots.iter().find(|s| s.slot == 200 && s.count > 0) {
+            if expected_out.contains(&out.item.as_str()) {
+                matched = true;
+                break;
+            }
+            // Wrong recipe in slot 200 (e.g. stone_hoe instead of stone_pickaxe on lag): abort & clear!
+            let got = out.item.clone();
+            clear_crafting_grid(ctl, is_3x3);
+            return Err(CtlError(format!(
+                "Crafting mismatch in slot 200: expected {:?}, got '{got}'",
+                expected_out.first()
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(75));
+    }
+    if !matched {
+        clear_crafting_grid(ctl, is_3x3);
+        return Err(CtlError(format!(
+            "Crafting output slot 200 stayed empty for {:?}",
+            expected_out.first()
+        )));
+    }
+
+    let before = bb.count_any(expected_out);
     ctl.click_slot(200, false, true)?;
+    for _ in 0..4 {
+        let _ = bb.refresh(ctl);
+        if bb.count_any(expected_out) > before {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    }
     Ok(())
 }
 
@@ -384,7 +445,8 @@ pub(crate) fn craft_recipe_direct(
     }
     let (table, placed_new) = ensure_station(ctl, bb, "crafting_table")?;
     ctl.interact(table, None)?;
-    let res = fill_grid(ctl, bb, &grid);
+    let expected: [&str; 1] = [name];
+    let res = fill_grid(ctl, bb, &grid, &expected, true);
     let _ = ctl.close_screen();
     let _ = bb.refresh(ctl);
     if (placed_new || bb.count("crafting_table") == 0)
@@ -404,12 +466,54 @@ fn craft_2x2_raw(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) -> Ct
     let Some((_, grid)) = recipe_grid(name) else {
         return Err(CtlError(format!("Unknown 2x2 recipe '{name}'")));
     };
+    let expected: &[&str] = match name {
+        "planks" => ALL_PLANKS,
+        "sticks" => &["stick"],
+        _ => std::slice::from_ref(&name),
+    };
     ctl.open_inventory()?;
-    let res = fill_grid(ctl, bb, &grid);
+    let res = fill_grid(ctl, bb, &grid, expected, false);
     let _ = ctl.close_screen();
     let _ = bb.refresh(ctl);
     if res.is_err() {
         trace::action(bb, "craft_fail", name);
     }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mb_protocol::MockClient;
+    use serde_json::json;
+
+    #[test]
+    fn fill_grid_aborts_when_output_slot_is_wrong_recipe() {
+        let mock = MockClient::default();
+        mock.set_response(
+            "state",
+            json!({"x": 0.0, "y": 64.0, "z": 0.0, "health": 20.0, "food": 20, "screen": "crafting_table"}),
+        );
+        // Simulate lag leaving 2 cobble in the grid -> slot 200 offers `stone_hoe` instead of `stone_pickaxe`.
+        mock.set_response(
+            "inventory",
+            json!({
+                "slots": [
+                    {"slot": 0, "item": "minecraft:cobblestone", "count": 3},
+                    {"slot": 1, "item": "minecraft:stick", "count": 2},
+                    {"slot": 200, "item": "minecraft:stone_hoe", "count": 1}
+                ]
+            }),
+        );
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.refresh(&mock).expect("refresh");
+        let (_, grid) = recipe_grid("stone_pickaxe").expect("recipe");
+        let res = fill_grid(&mock, &mut bb, &grid, &["stone_pickaxe"], true);
+        assert!(res.is_err());
+        let cmds = mock.recorded_commands();
+        assert!(
+            !cmds.iter().any(|c| c.contains("click-slot 200")),
+            "must never click slot 200 on recipe mismatch: {cmds:?}"
+        );
+    }
 }

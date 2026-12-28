@@ -309,6 +309,9 @@ pub fn step_early_stage(
                 let _ = crate::inventory::prune_clutter(ctl, bb, 8);
             }
             if bb.count("raw_iron") + bb.count("iron_ingot") < need_iron {
+                let _ = hunt_iron_golem_pillar(ctl, bb);
+            }
+            if bb.count("raw_iron") + bb.count("iron_ingot") < need_iron {
                 const IO: [&str; 2] = ["iron_ore", "deepslate_iron_ore"];
                 mine_targets_until(ctl, bb, &IO, &["raw_iron", "iron_ingot"], need_iron, 200)?;
             }
@@ -407,4 +410,63 @@ pub fn step_early_stage(
         _ => {}
     }
     Ok(None)
+}
+
+/// If a village Iron Golem is within 28m and we have >= 3 solid blocks, pillar 3 blocks up
+/// and safely melee it from above for 3-5 instant iron ingots.
+pub fn hunt_iron_golem_pillar(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
+    let Some(golem) = bb.nearest_entity(&["iron_golem"], 28.0).cloned() else {
+        return Ok(false);
+    };
+    let Some(block_item) = bb.throwaway_block() else {
+        return Ok(false);
+    };
+    if bb.count(&block_item) < 3 {
+        return Ok(false);
+    }
+    let target = mb_protocol::types::BlockPos::from_f64(golem.pos.0, golem.pos.1, golem.pos.2);
+    if !navigate_step_blocking(ctl, bb, target, 3, 14)? {
+        return Ok(false);
+    }
+    let start_y = bb.snap.state.block_pos.y;
+    for _ in 0..3 {
+        let cur = bb.snap.state.block_pos;
+        if cur.y >= start_y + 3 {
+            break;
+        }
+        if !is_air_like(bb.world.name_at(cur.offset(0, 2, 0))) {
+            break;
+        }
+        if !select_or_swap(ctl, bb, &block_item).unwrap_or(false) {
+            break;
+        }
+        let _ = ctl.look(bb.snap.state.yaw, 90.0);
+        let _ = ctl.run_raw(&["key", "space", "down"]);
+        let _ = ctl.run_raw(&["wait", "4"]);
+        let _ = ctl.place(cur, Some(&block_item), false);
+        let _ = ctl.run_raw(&["key", "space", "up"]);
+        let _ = bb.refresh(ctl);
+    }
+    if bb.snap.state.block_pos.y < start_y + 3 {
+        return Ok(false);
+    }
+    if let Some(weapon) = bb.best_weapon() {
+        let _ = select_or_swap(ctl, bb, &weapon);
+    }
+    let before_iron = bb.count("iron_ingot");
+    for _ in 0..14 {
+        let _ = bb.refresh(ctl);
+        if handle_nav_reflex(ctl, bb)? {
+            break;
+        }
+        let Some(g) = bb.nearest_entity(&["iron_golem"], 6.0).cloned() else {
+            break;
+        };
+        let _ = ctl.look_at(g.pos.0, g.pos.1 + 1.4, g.pos.2);
+        let _ = ctl.attack(&g.id);
+        std::thread::sleep(std::time::Duration::from_millis(650));
+    }
+    let _ = ctl.collect(7);
+    let _ = bb.refresh(ctl);
+    Ok(bb.count("iron_ingot") > before_iron)
 }

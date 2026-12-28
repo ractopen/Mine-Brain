@@ -35,6 +35,10 @@ impl Endpoint {
             }
         }
         let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/run/user/1000".into());
+        let control_sock = PathBuf::from(&runtime).join("horizon-control.sock");
+        if control_sock.exists() {
+            return Ok(Self::Unix(control_sock));
+        }
         Ok(Self::Unix(PathBuf::from(runtime).join("horizon.sock")))
     }
 
