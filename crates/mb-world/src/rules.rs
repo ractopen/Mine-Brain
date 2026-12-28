@@ -13,6 +13,12 @@ pub const ALL_LOGS: &[&str] = &[
     "cherry_log",
     "mangrove_log",
     "pale_oak_log",
+    "stripped_oak_log",
+    "stripped_birch_log",
+    "stripped_spruce_log",
+    "stripped_oak_wood",
+    "stripped_birch_wood",
+    "stripped_spruce_wood",
 ];
 
 pub const ALL_PLANKS: &[&str] = &[
@@ -172,6 +178,7 @@ pub fn tool_kind_for_block(block: &str) -> Option<&'static str> {
         || b.contains("quartz")
         || b.contains("deepslate")
         || b.contains("sulfur")
+        || b.contains("cinnabar")
         || b.ends_with("_wall")
         || matches!(
             b,

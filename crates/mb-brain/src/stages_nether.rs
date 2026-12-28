@@ -692,6 +692,18 @@ pub fn step_nether_stage(
                     }));
                 }
             }
+            if bb
+                .snap
+                .slots
+                .iter()
+                .map(|s| mb_world::rules::pickaxe_tier(&s.item))
+                .max()
+                .unwrap_or(0)
+                == 0
+                && bb.count_any(mb_world::rules::STONE_MATS) >= 3
+            {
+                let _ = crate::craft::craft_recipe(ctl, bb, "stone_pickaxe");
+            }
             let bricks = ctl.find_block("nether_bricks", 72).unwrap_or_default();
             if bricks.is_empty() {
                 let reply = ctl.command("locate structure minecraft:fortress")?;
