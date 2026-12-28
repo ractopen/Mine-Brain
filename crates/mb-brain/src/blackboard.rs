@@ -136,6 +136,7 @@ pub struct Blackboard {
     pub furnace_active_at: Option<(Vec<BlockPos>, Instant)>,
     pub current_stage: &'static str,
     pub last_decision: String,
+    pub fortress_patrol_idx: usize,
 }
 
 impl Blackboard {
@@ -169,6 +170,7 @@ impl Blackboard {
             furnace_active_at: None,
             current_stage: "init",
             last_decision: String::new(),
+            fortress_patrol_idx: 0,
         }
     }
 

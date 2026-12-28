@@ -587,7 +587,7 @@ fn step_blaze_combat(
         return Ok(None);
     }
 
-    // No Blaze within 24m: approach spawner cautiously (stay 5 blocks clear) or patrol Fortress bricks.
+    // No Blaze within 24m: approach spawner cautiously (stay 5 blocks clear) or patrol Fortress corridors.
     if let Some(&spawner) = ctl.find_block("spawner", 64).unwrap_or_default().first() {
         let cur = bb.snap.state.block_pos;
         if cur.dist(spawner) > 9.0 {
@@ -595,20 +595,42 @@ fn step_blaze_combat(
         } else {
             let _ = ctl.run_raw(&["wait", "20"]);
         }
-    } else if let Some(&brick) = ctl
-        .find_block("nether_bricks", 48)
-        .unwrap_or_default()
-        .iter()
-        .filter(|b| b.hdist(st.block_pos) >= 8.0)
-        .max_by(|a, b| a.dist(st.block_pos).total_cmp(&b.dist(st.block_pos)))
-    {
-        let _ = navigate_step_blocking(ctl, bb, brick.offset(0, 1, 0), 4, 20);
     } else {
-        // All returned bricks are right underfoot (find-block cap): patrol 16m along Fortress
-        // axes via A* so we break out of any pillbox and discover the Blaze spawner!
-        const PATROL: [(i32, i32); 4] = [(16, 0), (0, -16), (-16, 0), (0, 16)];
-        let (dx, dz) = PATROL[((bb.tick / 40) as usize) % PATROL.len()];
-        let _ = navigate_step_blocking(ctl, bb, st.block_pos.offset(dx, 0, dz), 3, 20);
+        // `find_block` caps at 16 nearest blocks; project 20m through any nearby fence/brick
+        // cluster when outside, and otherwise step 24m along cardinal Fortress axes each attempt.
+        let fences = ctl.find_block("nether_brick_fence", 64).unwrap_or_default();
+        let bricks = ctl.find_block("nether_bricks", 48).unwrap_or_default();
+        let nearest_brick_hdist = bricks
+            .iter()
+            .map(|b| b.hdist(st.block_pos))
+            .fold(f64::INFINITY, f64::min);
+        let target = if nearest_brick_hdist > 5.0 && (!fences.is_empty() || !bricks.is_empty()) {
+            let sample = if !fences.is_empty() { &fences } else { &bricks };
+            let n = sample.len() as f64;
+            let cx = sample.iter().map(|p| p.x as f64).sum::<f64>() / n;
+            let cy = (sample.iter().map(|p| p.y as f64).sum::<f64>() / n).round() as i32;
+            let cz = sample.iter().map(|p| p.z as f64).sum::<f64>() / n;
+            let dx = cx - st.block_pos.x as f64;
+            let dz = cz - st.block_pos.z as f64;
+            let len = dx.hypot(dz).max(1.0);
+            BlockPos::new(
+                st.block_pos.x + (dx / len * 20.0).round() as i32,
+                cy.clamp(55, 70),
+                st.block_pos.z + (dz / len * 20.0).round() as i32,
+            )
+        } else {
+            const PATROL: [(i32, i32); 4] = [(24, 0), (0, -24), (-24, 0), (0, 24)];
+            let idx = bb.fortress_patrol_idx % PATROL.len();
+            bb.fortress_patrol_idx = bb.fortress_patrol_idx.wrapping_add(1);
+            let (dx, dz) = PATROL[idx];
+            BlockPos::new(
+                st.block_pos.x + dx,
+                st.block_pos.y.clamp(56, 68),
+                st.block_pos.z + dz,
+            )
+        };
+        bb.last_decision = format!("blaze:patrol({},{},{})", target.x, target.y, target.z);
+        let _ = navigate_step_blocking(ctl, bb, target, 4, 20);
     }
     Ok(None)
 }
