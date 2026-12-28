@@ -692,7 +692,7 @@ pub fn step_nether_stage(
                     }));
                 }
             }
-            let bricks = ctl.find_block("nether_bricks", 48).unwrap_or_default();
+            let bricks = ctl.find_block("nether_bricks", 72).unwrap_or_default();
             if bricks.is_empty() {
                 let reply = ctl.command("locate structure minecraft:fortress")?;
                 let Some((fx, fz)) = parse_locate_coords(&reply.to_string()) else {
@@ -704,17 +704,24 @@ pub fn step_nether_stage(
                 if !nether_highway_travel(ctl, bb, fx, 64, fz, 18, 240)? {
                     return Err(CtlError("Timed out routing to Nether Fortress".into()));
                 }
+                if bb.snap.state.block_pos.y > 85 {
+                    let _ = safe_dig_down_to(ctl, bb, 72, 90, false)?;
+                }
             } else if let Some(&nb) = bricks.first() {
                 // Still on the Y=114 ceiling highway above the Fortress? Walk over the brick column
-                // and safely dig straight down onto the Fortress bridge!
+                // and safely dig/route down onto the Fortress bridge!
                 let cur = bb.snap.state.block_pos;
                 if cur.y > nb.y + 8 {
                     let over = BlockPos::new(nb.x, cur.y, nb.z);
-                    if cur.hdist(over) > 3.0 {
-                        let _ = navigate_step_blocking(ctl, bb, over, 2, 45);
+                    if cur.hdist(over) > 4.0 {
+                        let _ = navigate_step_blocking(ctl, bb, over, 3, 45);
                     }
-                    let _ = safe_dig_down_to(ctl, bb, nb.y + 2, 90, false)?;
+                    let _ = safe_dig_down_to(ctl, bb, nb.y + 2, 150, false)?;
                     bb.refresh(ctl)?;
+                    if bb.snap.state.block_pos.y > nb.y + 8 {
+                        let _ = navigate_step_blocking(ctl, bb, nb.offset(0, 2, 0), 3, 60);
+                        bb.refresh(ctl)?;
+                    }
                 }
             }
             if bb.count("blaze_rod") < 7 {
