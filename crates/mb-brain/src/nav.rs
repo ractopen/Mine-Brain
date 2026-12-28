@@ -584,23 +584,28 @@ pub fn climb_to_y(
         {
             return Ok(true);
         }
-        // Fast path: reach-batched 1x1 pillar-up — break up to 3 ceiling blocks (y+2..y+4) in one
-        // upward look, then switch once to blocks and jump-place N blocks underfoot (3x fewer flicks!).
+        // Fast path: reach-batched 1x1 pillar-up — break any solid ceiling blocks in `y+2..y+4`
+        // (or pillar straight up if already air!), then jump-place up to `clear_steps` blocks.
         let mut break_batch = Vec::with_capacity(3);
+        let mut safe_span = 0usize;
         for k in 2..=4 {
             let p = cur.offset(0, k, 0);
+            let b = bb.world.name_at(p);
             let next_up = bb.world.name_at(cur.offset(0, k + 1, 0));
             let safe = bb.world.is_safe_break(p)
-                && bb.world.name_at(p) != "obsidian"
+                && b != "obsidian"
                 && !is_liquid(next_up)
                 && !is_hazard(next_up)
                 && !matches!(next_up, "gravel" | "sand" | "red_sand");
             if !safe {
                 break;
             }
-            break_batch.push(p);
+            safe_span += 1;
+            if !is_air_like(b) && !is_passable(b) {
+                break_batch.push(p);
+            }
         }
-        if !break_batch.is_empty() {
+        if safe_span > 0 {
             if let Some(blk) = bb.throwaway_block() {
                 let (px, _, pz) = bb.snap.state.pos;
                 if (px - (cur.x as f64 + 0.5)).abs() > 0.22
@@ -608,11 +613,20 @@ pub fn climb_to_y(
                 {
                     let _ = ctl.goto(cur, 0.2, false, 2);
                 }
-                let cleared = break_batch_continuous(ctl, bb, &break_batch, false, 4500);
-                if cleared > 0 && select_or_swap(ctl, bb, &blk).unwrap_or(false) {
+                let broken = if break_batch.is_empty() {
+                    0
+                } else {
+                    break_batch_continuous(ctl, bb, &break_batch, false, 4500)
+                };
+                let clear_steps = if break_batch.is_empty() || broken == break_batch.len() {
+                    safe_span
+                } else {
+                    broken
+                };
+                if clear_steps > 0 && select_or_swap(ctl, bb, &blk).unwrap_or(false) {
                     let mut climbed = 0usize;
                     let _ = ctl.look(bb.snap.state.yaw, 90.0);
-                    for j in 0..cleared {
+                    for j in 0..clear_steps {
                         let place_at = cur.offset(0, j as i32, 0);
                         // Wait for player to be grounded at `place_at.y` before jumping.
                         for _ in 0..6 {
