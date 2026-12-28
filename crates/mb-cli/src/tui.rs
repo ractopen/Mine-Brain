@@ -4,8 +4,13 @@
 //! - `[R]` Start / Pause 20 Hz autonomous engine
 //! - `[C]` Toggle Cheat Locate (`ON` / `OFF`)
 //! - `[L]` Toggle LLM Backup (`OFF` by default / `ON` fallback)
+//! - `[A]` Toggle Auto-Snapshot (`OFF` by default / `ON`)
+//! - `[K]` Save manual snapshot now
+//! - `[B]` Rollback to last manual snapshot
 //! - `[S]` Refresh live status snapshot
 //! - `[Q]` Quit cleanly (releasing all held keys)
+
+use crate::snapshot;
 
 use mb_brain::stages_early::select_stage;
 use mb_brain::{Blackboard, BrainConfig, BrainEngine};
@@ -113,6 +118,43 @@ pub fn run_tui(sock: &HorizonSocket, mut cfg: BrainConfig) -> Result<(), String>
                         );
                         last_draw = Instant::now() - Duration::from_secs(1);
                     }
+                    'a' | 'A' => {
+                        engine.bb.params.auto_checkpoint = !engine.bb.params.auto_checkpoint;
+                        push_log(
+                            &mut logs,
+                            format!(
+                                "Auto-Snapshot: {}",
+                                if engine.bb.params.auto_checkpoint {
+                                    "ON"
+                                } else {
+                                    "OFF (manual)"
+                                }
+                            ),
+                        );
+                        last_draw = Instant::now() - Duration::from_secs(1);
+                    }
+                    'k' | 'K' => {
+                        match snapshot::resolve_world(sock, None)
+                            .and_then(|w| snapshot::save_snapshot(sock, &w))
+                        {
+                            Ok(p) => {
+                                push_log(&mut logs, format!("Snapshot saved: {}", p.display()))
+                            }
+                            Err(e) => push_log(&mut logs, format!("Snapshot err: {e}")),
+                        }
+                        last_draw = Instant::now() - Duration::from_secs(1);
+                    }
+                    'b' | 'B' => {
+                        running = false;
+                        input.release_all(sock);
+                        match snapshot::resolve_world(sock, None)
+                            .and_then(|w| snapshot::rollback_snapshot(sock, &w))
+                        {
+                            Ok(()) => push_log(&mut logs, "Rolled back to manual snapshot."),
+                            Err(e) => push_log(&mut logs, format!("Rollback err: {e}")),
+                        }
+                        last_draw = Instant::now() - Duration::from_secs(1);
+                    }
                     's' | 'S' => {
                         match engine.bb.refresh(sock) {
                             Ok(()) => push_log(&mut logs, "Status refreshed."),
@@ -185,12 +227,17 @@ fn draw_frame(
         st.food,
         bb.free_slots()
     ));
+    let auto_snap = if bb.params.auto_checkpoint {
+        "ON"
+    } else {
+        "OFF (manual)"
+    };
     out.push_str(&format!(
-        "  Toggles: [C] Cheat Locate: {cheat:<4}   [L] LLM Backup: {llm}\r\n"
+        "  Toggles: [C] Cheat: {cheat:<4}  [L] LLM: {llm}  [A] Auto-Snap: {auto_snap}\r\n"
     ));
     out.push_str("------------------------------------------------------------------------\r\n");
     out.push_str(
-        "  Keys: [R] Run/Pause   [C] Cheat Locate   [L] LLM Backup   [S] Refresh   [Q] Quit\r\n",
+        "  Keys: [R] Run/Pause  [C] Cheat  [L] LLM  [A] AutoSnap  [K] Snap  [B] Rollback  [Q] Quit\r\n",
     );
     out.push_str("------------------------------------------------------------------------\r\n");
     for line in logs {

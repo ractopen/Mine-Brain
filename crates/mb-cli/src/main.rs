@@ -7,8 +7,11 @@
 //! - `minebrain status` — print live Blackboard + FSM stage summary over persistent socket
 //! - `minebrain bench [count]` — benchmark persistent Unix/TCP socket latency
 //! - `minebrain recover` — run native sprint-avoidance death loot recovery
+//! - `minebrain snapshot [world]` — save manual world snapshot
+//! - `minebrain rollback [world]` — rollback world to last manual snapshot
 //! - `minebrain update [--check]` — update `minebrain` from latest GitHub Release
 
+mod snapshot;
 mod tui;
 mod update;
 
@@ -29,6 +32,8 @@ fn print_usage() {
     eprintln!("  minebrain status");
     eprintln!("  minebrain bench [count]");
     eprintln!("  minebrain recover");
+    eprintln!("  minebrain snapshot [world]");
+    eprintln!("  minebrain rollback [world]");
     eprintln!("  minebrain update [--check]");
 }
 
@@ -132,6 +137,12 @@ fn main() -> ExitCode {
                 .and_then(|_| step_recover_loot(&sock, &mut bb))
                 .map_err(|e| e.0)
         }
+        "snapshot" => snapshot::resolve_world(&sock, args.get(1).map(String::as_str))
+            .and_then(|w| snapshot::save_snapshot(&sock, &w))
+            .map(|dst| println!("Saved snapshot: {}", dst.display())),
+        "rollback" => snapshot::resolve_world(&sock, args.get(1).map(String::as_str))
+            .and_then(|w| snapshot::rollback_snapshot(&sock, &w).map(|()| w))
+            .map(|w| println!("Rolled back and reopened: {w}")),
         "tui" => {
             update::spawn_background_auto_update();
             let mut cfg = BrainConfig::default();
