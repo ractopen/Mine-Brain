@@ -69,12 +69,17 @@ pub fn navigate_step_blocking(
     let deadline = Duration::from_secs(timeout_s.max(6));
     let mut stalls = 0u8;
     let mut best_dist2 = f64::INFINITY;
+    let mut last_sync_pos: Option<BlockPos> = None;
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
         if handle_nav_reflex(ctl, bb)? {
             continue;
         }
         let cur = bb.snap.state.block_pos;
+        if last_sync_pos.is_none_or(|p| cur.dist(p) >= 6.0) {
+            let _ = bb.world.sync_box(ctl, cur, 12, 6);
+            last_sync_pos = Some(cur);
+        }
         let y_tol = if radius >= 10 { radius.max(16) } else { 2 };
         if (cur.x - goal.x).abs() <= radius
             && (cur.z - goal.z).abs() <= radius
