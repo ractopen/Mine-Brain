@@ -142,6 +142,10 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                             std::path::PathBuf::from(&home).join(".local/share/horizon/saves");
                         let dst = saves.join(&wname);
                         let tmp = saves.join(format!(".tmp_restore_{wname}"));
+                        if st.is_dead() {
+                            let _ = ctl.respawn();
+                            std::thread::sleep(std::time::Duration::from_millis(800));
+                        }
                         let _ = ctl.run_raw(&["pause"]);
                         let _ = ctl.run_raw(&["click", "save-and-quit-to-title"]);
                         std::thread::sleep(std::time::Duration::from_millis(2000));
@@ -286,7 +290,13 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
         && ctl
             .block(st.block_pos)
             .is_ok_and(|b| b.ends_with("fire") && !b.contains("lava"));
-    if live_foot_fire
+    let hurt_live_lava = (bb.damage_taken.is_some() || st.health + 0.1 < bb.last_hp)
+        && (ctl.block(st.block_pos).is_ok_and(|b| b.contains("lava"))
+            || ctl
+                .block(st.block_pos.offset(0, -1, 0))
+                .is_ok_and(|b| b.contains("lava")));
+    if hurt_live_lava
+        || live_foot_fire
         || foot.contains("lava")
         || foot == "fire"
         || foot == "soul_fire"

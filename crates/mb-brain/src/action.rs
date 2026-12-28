@@ -174,8 +174,8 @@ pub(crate) fn handle_nav_reflex(ctl: &dyn HorizonClient, bb: &mut Blackboard) ->
         ReflexOutcome::Clear => Ok(false),
         ReflexOutcome::Handled(tag) => {
             trace::reflex(bb, tag);
-            if tag == "respawn" {
-                return Err(CtlError("respawned".into()));
+            if tag == "respawn" || tag == "manual_rollback" {
+                return Err(CtlError(tag.into()));
             }
             Ok(true)
         }

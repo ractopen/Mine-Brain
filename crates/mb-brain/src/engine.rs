@@ -290,12 +290,18 @@ impl BrainEngine {
         match evaluate_reflexes(ctl, &mut self.bb)? {
             ReflexOutcome::Handled(tag) => {
                 trace::reflex(&self.bb, tag);
-                if tag == "respawn" {
+                if tag == "respawn" || tag == "manual_rollback" {
                     self.bb.furnace_active_at = None;
+                    if tag == "manual_rollback" {
+                        self.bb.world.clear();
+                        self.bb.bad_targets.clear();
+                        self.bb.had_gear = false;
+                        self.bb.damage_taken = None;
+                    }
                     if let Some(act) = self.active.take() {
                         act.cancel(ctl);
                     }
-                    emit_telemetry(&self.bb, "player_death", "Died and auto-respawned");
+                    emit_telemetry(&self.bb, "player_death", tag);
                 } else if !matches!(self.active, Some(ActiveAction::SmeltWait { .. })) {
                     if let Some(act) = self.active.take() {
                         act.cancel(ctl);

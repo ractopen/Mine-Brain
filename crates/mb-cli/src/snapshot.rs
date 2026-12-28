@@ -69,6 +69,19 @@ pub fn rollback_snapshot(sock: &HorizonSocket, world: &str) -> Result<(), String
         return Err(format!("No manual snapshot found at {}", src.display()));
     }
     let dst = saves_dir().join(world);
+    if sock
+        .run_raw(&["state"])
+        .ok()
+        .and_then(|v| {
+            v.get("screen")
+                .and_then(|s| s.as_str())
+                .map(|s| s == "dead")
+        })
+        .unwrap_or(false)
+    {
+        let _ = sock.run_raw(&["respawn"]);
+        std::thread::sleep(Duration::from_millis(800));
+    }
     let _ = sock.run_raw(&["pause"]);
     let _ = sock.run_raw(&["click", "save-and-quit-to-title"]);
     std::thread::sleep(Duration::from_millis(2000));
