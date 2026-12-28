@@ -981,7 +981,24 @@ pub fn safe_dig_down_to(
             sidestep += 1;
             cur.offset(dx, 0, dz)
         });
-        let _ = navigate_step_blocking(ctl, bb, goal, 1, 20)?;
+        if !navigate_step_blocking(ctl, bb, goal, 1, 20)? || bb.snap.state.block_pos == cur {
+            // Breakout fallback: carve 2 blocks horizontally toward `goal` if enclosed in 1x1x2.
+            let dx = (goal.x - cur.x).signum();
+            let dz = if dx == 0 {
+                (goal.z - cur.z).signum()
+            } else {
+                0
+            };
+            let (dx, dz) = if dx == 0 && dz == 0 { (1, 0) } else { (dx, dz) };
+            for dy in [1_i32, 0] {
+                let p = cur.offset(dx, dy, dz);
+                let b = bb.world.name_at(p);
+                if !is_air_like(b) && !is_liquid(b) && bb.world.is_safe_break(p) {
+                    let _ = break_block_cached(ctl, bb, p, 6);
+                }
+            }
+            let _ = ctl.goto(cur.offset(dx, 0, dz), 0.4, false, 3);
+        }
         let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 6, 8);
     }
     Ok(bb.snap.state.block_pos.y <= target_y)
