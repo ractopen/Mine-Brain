@@ -267,6 +267,23 @@ pub fn try_repair_and_enter_ruined_portal(
                 let _ = navigate_step_blocking(ctl, bb, p, 3, 12);
                 let _ = break_block_cached(ctl, bb, p, 10);
             }
+            if dy <= 2 {
+                for side in [-1_i32, 1] {
+                    let front = if is_z {
+                        p.offset(side, 0, 0)
+                    } else {
+                        p.offset(0, 0, side)
+                    };
+                    let fb = bb.world.name_at(front).to_string();
+                    if !is_air_like(&fb)
+                        && !is_liquid(&fb)
+                        && fb != "obsidian"
+                        && fb != "nether_portal"
+                    {
+                        let _ = break_block_cached(ctl, bb, front, 8);
+                    }
+                }
+            }
         }
     }
     missing.sort_by_key(|p| p.y);
