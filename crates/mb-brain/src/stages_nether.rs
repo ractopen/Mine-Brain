@@ -613,6 +613,42 @@ fn step_blaze_combat(
     Ok(None)
 }
 
+/// Step-wise cavern descent when `safe_dig_down_to` hits an open ceiling above a Nether Fortress.
+fn descend_toward_fortress(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    nb: BlockPos,
+) -> CtlResult<bool> {
+    let cur = bb.snap.state.block_pos;
+    // Find intermediate solid ledges (`nether_bricks` or `netherrack`) between `nb.y` and `cur.y - 6`
+    // so A* can step down 6-14 blocks at a time instead of failing a 45-block vertical drop.
+    let mut ledges: Vec<BlockPos> = ctl
+        .find_block("nether_bricks", 64)
+        .unwrap_or_default()
+        .into_iter()
+        .chain(ctl.find_block("netherrack", 48).unwrap_or_default())
+        .filter(|p| p.y >= nb.y && p.y <= cur.y - 5)
+        .collect();
+    ledges.sort_by(|a, b| {
+        let a_score = (cur.y - a.y) + (a.hdist(nb) as i32);
+        let b_score = (cur.y - b.y) + (b.hdist(nb) as i32);
+        a_score.cmp(&b_score)
+    });
+    for ledge in ledges.into_iter().take(4) {
+        if navigate_step_blocking(ctl, bb, ledge.offset(0, 1, 0), 3, 35)? {
+            let now = bb.snap.state.block_pos;
+            if now.y <= nb.y + 8 {
+                return Ok(true);
+            }
+            if now.y < cur.y - 4 {
+                let _ = safe_dig_down_to(ctl, bb, nb.y + 2, 90, false)?;
+                return Ok(bb.snap.state.block_pos.y <= nb.y + 8);
+            }
+        }
+    }
+    Ok(false)
+}
+
 pub fn step_nether_stage(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -731,8 +767,7 @@ pub fn step_nether_stage(
                     let _ = safe_dig_down_to(ctl, bb, nb.y + 2, 150, false)?;
                     bb.refresh(ctl)?;
                     if bb.snap.state.block_pos.y > nb.y + 8 {
-                        let _ = navigate_step_blocking(ctl, bb, nb.offset(0, 2, 0), 3, 60);
-                        bb.refresh(ctl)?;
+                        let _ = descend_toward_fortress(ctl, bb, nb)?;
                     }
                 }
             }
