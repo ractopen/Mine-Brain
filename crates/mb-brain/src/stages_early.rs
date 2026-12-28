@@ -89,6 +89,12 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
         && bb.count("flint_and_steel") > 0
         && (bb.has_shield_equipped() || bb.count("shield") > 0);
     if !has_iron_plus && bb.count("iron_ingot") < 3 && !has_util {
+        let golem_near = best_pick >= 2
+            && bb.nearest_entity(&["iron_golem"], 28.0).is_some()
+            && bb.throwaway_block().is_some_and(|b| bb.count(&b) >= 3);
+        if golem_near {
+            return Stage::FastIronKit;
+        }
         let has_stone_kit = best_pick >= 2
             && bb.count_any(&["stone_axe", "iron_axe", "diamond_axe"]) > 0
             && bb.count_any(&["stone_shovel", "iron_shovel", "diamond_shovel"]) > 0
@@ -469,4 +475,41 @@ pub fn hunt_iron_golem_pillar(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> C
     let _ = ctl.collect(7);
     let _ = bb.refresh(ctl);
     Ok(bb.count("iron_ingot") > before_iron)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mb_protocol::MockClient;
+    use serde_json::json;
+
+    #[test]
+    fn select_stage_prioritizes_fast_iron_when_golem_near_with_stone_pick() {
+        let mock = MockClient::default();
+        mock.set_response(
+            "state",
+            json!({"x": 0.0, "y": 64.0, "z": 0.0, "health": 20.0, "food": 20}),
+        );
+        mock.set_response(
+            "inventory",
+            json!({
+                "slots": [
+                    {"slot": 0, "item": "minecraft:stone_axe", "count": 1},
+                    {"slot": 1, "item": "minecraft:stone_pickaxe", "count": 1},
+                    {"slot": 5, "item": "minecraft:cobblestone", "count": 8}
+                ]
+            }),
+        );
+        mock.set_response(
+            "entities",
+            json!({
+                "entities": [
+                    {"id": "g1", "type": "minecraft:iron_golem", "x": 10.0, "y": 64.0, "z": 0.0, "distance": 10.0}
+                ]
+            }),
+        );
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.refresh(&mock).expect("refresh");
+        assert_eq!(select_stage(&bb), Stage::FastIronKit);
+    }
 }
