@@ -16,6 +16,48 @@ use std::time::{Duration, Instant};
 
 /// 2-tier navigation: checked straight-lane sprint hops (Overworld) + coarse chunk waypoints +
 /// fast local slab/stair A* (`<= 5,000` nodes) with Nether-safe bridging and live reflex checks.
+/// Center the player on `base` and verify every block overlapped by the 0.62m hitbox at `base.y + 2` is clear.
+fn ensure_pillar_headroom(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    base: BlockPos,
+) -> CtlResult<bool> {
+    if let Ok(st) = ctl.state() {
+        if (st.pos.0 - (base.x as f64 + 0.5)).abs() > 0.16
+            || (st.pos.2 - (base.z as f64 + 0.5)).abs() > 0.16
+        {
+            let _ = ctl.goto(base, 0.14, false, 4);
+        }
+    }
+    let pos = ctl.state().map(|s| s.pos).unwrap_or((
+        base.x as f64 + 0.5,
+        base.y as f64,
+        base.z as f64 + 0.5,
+    ));
+    let min_x = (pos.0 - 0.31).floor() as i32;
+    let max_x = (pos.0 + 0.31).floor() as i32;
+    let min_z = (pos.2 - 0.31).floor() as i32;
+    let max_z = (pos.2 + 0.31).floor() as i32;
+    for bx in min_x..=max_x {
+        for bz in min_z..=max_z {
+            let p = BlockPos::new(bx, base.y + 2, bz);
+            if ctl
+                .block(p)
+                .is_ok_and(|b| !is_air_like(&b) && !is_passable(&b))
+            {
+                let _ = break_block_cached(ctl, bb, p, 5);
+                if ctl
+                    .block(p)
+                    .is_ok_and(|b| !is_air_like(&b) && !is_passable(&b))
+                {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
 pub fn navigate_step_blocking(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -307,24 +349,7 @@ pub fn navigate_step_blocking(
                 MoveKind::Pillar => {
                     if let Some(blk) = bb.throwaway_block() {
                         let base = ctl.state().map(|s| s.block_pos).unwrap_or(prev);
-                        if let Ok(st) = ctl.state() {
-                            if (st.pos.0 - (base.x as f64 + 0.5)).abs() > 0.28
-                                || (st.pos.2 - (base.z as f64 + 0.5)).abs() > 0.28
-                            {
-                                let _ = ctl.goto(base, 0.22, false, 2);
-                            }
-                        }
-                        let head_block = base.offset(0, 2, 0);
-                        if ctl
-                            .block(head_block)
-                            .is_ok_and(|b| !is_air_like(&b) && !is_passable(&b))
-                        {
-                            let _ = break_block_cached(ctl, bb, head_block, 5);
-                        }
-                        if ctl
-                            .block(head_block)
-                            .is_ok_and(|b| !is_air_like(&b) && !is_passable(&b))
-                        {
+                        if !ensure_pillar_headroom(ctl, bb, base)? {
                             let _ = bb.world.sync_box(ctl, base, 4, 4);
                             break;
                         }
@@ -599,12 +624,11 @@ pub fn climb_to_y(
                             }
                             let _ = ctl.run_raw(&["wait", "2"]);
                         }
-                        if ctl
-                            .block(place_at.offset(0, 2, 0))
-                            .is_ok_and(|b| !is_air_like(&b) && !is_passable(&b))
-                        {
+                        if !ensure_pillar_headroom(ctl, bb, place_at)? {
                             break;
                         }
+                        let _ = select_or_swap(ctl, bb, &blk);
+                        let _ = ctl.look(bb.snap.state.yaw, 90.0);
                         let _ = ctl.run_raw(&["key", "space", "down"]);
                         // Wait for feet to clear `place_at.y + 1.0` (apex ~tick 5-6) before placing!
                         let mut cleared_height = false;
