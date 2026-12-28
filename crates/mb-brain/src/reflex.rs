@@ -827,18 +827,20 @@ pub fn evaluate_reflexes(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
             if in_reach {
                 let _ = ctl.look_at(target_pos.0, target_pos.1 + 1.0, target_pos.2);
                 let _ = ctl.attack(&mid);
-                // Knockback spacing: step slightly back out of 1.5m zombie bite reach during full cooldown!
                 let is_axe = weapon.as_deref().is_some_and(|w| w.ends_with("_axe"));
+                if shielded && mtype == "wither_skeleton" {
+                    bb.set_shield(ctl, true);
+                }
+                // Knockback spacing: step slightly back out of melee reach during full cooldown!
                 if !RANGED_HOSTILES.contains(&mtype.as_str()) {
                     let back = if mtype == "wither_skeleton" {
-                        "0.35"
+                        "0.5"
                     } else {
                         "0.22"
                     };
                     let _ = ctl.run_raw(&["move", "back", back]);
                 }
                 if shielded && mtype == "wither_skeleton" {
-                    bb.set_shield(ctl, true);
                     let _ = ctl.run_raw(&["wait", if is_axe { "18" } else { "13" }]);
                 } else if mtype == "blaze" {
                     if shielded && (crowd >= 2 || st.health < 11.0) {
