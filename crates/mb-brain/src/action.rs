@@ -167,6 +167,9 @@ impl ActiveAction {
 
 /// Evaluate reflexes inside long nav/mine loops, executing interruptible `ActiveAction::Eat`.
 pub(crate) fn handle_nav_reflex(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResult<bool> {
+    if bb.snap.state.user_takeover_active {
+        return Err(CtlError("user_takeover".into()));
+    }
     if let Some((from, to)) = bb.damage_taken.filter(|(f, t)| f - t >= 0.5) {
         trace::hp_drop(bb, from, to);
     }

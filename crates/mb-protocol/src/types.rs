@@ -110,6 +110,7 @@ pub struct PlayerState {
     pub shield_cooldown: u32,
     pub has_night_vision: bool,
     pub time_of_day: i64,
+    pub user_takeover_active: bool,
 }
 
 impl PlayerState {

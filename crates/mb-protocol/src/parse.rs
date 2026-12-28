@@ -100,6 +100,13 @@ pub fn parse_state(v: &Value) -> CtlResult<PlayerState> {
             .get("shield_cooldown")
             .and_then(Value::as_u64)
             .unwrap_or(0) as u32,
+        user_takeover_active: v.get("input").is_some_and(|inp| {
+            inp.get("last_origin").and_then(Value::as_str) == Some("user")
+                && inp
+                    .get("last_user_age_s")
+                    .and_then(Value::as_f64)
+                    .is_some_and(|age| age < 2.0)
+        }),
         has_night_vision: p
             .get("effects")
             .and_then(Value::as_array)

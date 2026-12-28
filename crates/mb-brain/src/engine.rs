@@ -286,6 +286,16 @@ impl BrainEngine {
             self.last_crumb = (Instant::now(), cur_bp);
         }
 
+        // Yield cleanly whenever the user takes manual control, then re-sync surroundings.
+        if self.bb.snap.state.user_takeover_active {
+            if let Some(act) = self.active.take() {
+                act.cancel(ctl);
+            }
+            self.bb.bad_targets.clear();
+            let _ = self.bb.world.sync_box(ctl, cur_bp, 6, 4);
+            return Ok(false);
+        }
+
         // Priority Layer 1: Survival Reflexes preempt any active goal/action immediately!
         match evaluate_reflexes(ctl, &mut self.bb)? {
             ReflexOutcome::Handled(tag) => {
