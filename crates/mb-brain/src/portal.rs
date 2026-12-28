@@ -432,6 +432,20 @@ fn safe_pickup_obsidian(ctl: &dyn HorizonClient, bb: &mut Blackboard, pos: Block
     let (dry, _) = bb.world.safe_step_info(pos);
     if dry && !lava_around && !is_air_like(below) && !is_liquid(below) {
         let _ = ctl.goto(pos, 0.45, false, 4);
+        return;
+    }
+    if let Ok(ents) = ctl.entities(8) {
+        for e in ents
+            .into_iter()
+            .filter(|e| e.kind == "item" && e.mob_type == "obsidian" && e.distance <= 6.0)
+        {
+            let ep = BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2);
+            let eb = bb.world.name_at(ep.offset(0, -1, 0));
+            if !bb.world.is_hazard_at(ep) && !is_liquid(eb) && !is_air_like(eb) {
+                let _ = ctl.goto(ep, 0.5, false, 3);
+                break;
+            }
+        }
     }
 }
 
@@ -444,6 +458,24 @@ fn mine_safe_local_obsidian(
     let cur = bb.snap.state.block_pos;
     let _ = bb.world.sync_box(ctl, cur, 8, 4);
     let mut mined = 0;
+
+    // First sweep any already-dropped obsidian items sitting safely on the shelf!
+    if let Ok(ents) = ctl.entities(10) {
+        for e in ents
+            .into_iter()
+            .filter(|e| e.kind == "item" && e.mob_type == "obsidian" && e.distance <= 8.0)
+        {
+            let ep = BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2);
+            let eb = bb.world.name_at(ep.offset(0, -1, 0));
+            if !bb.world.is_hazard_at(ep) && !is_liquid(eb) && !is_air_like(eb) {
+                let _ = ctl.goto(ep, 0.5, false, 3);
+            }
+        }
+        bb.refresh(ctl)?;
+        if bb.count("obsidian") >= target {
+            return Ok(0);
+        }
+    }
 
     // Pass 1: If standing DRY next to water-covered obsidian (e.g. 2-deep lava lake),
     // dam any flow touching our feet first, then mine reachable water-topped obsidian safely!
@@ -478,7 +510,7 @@ fn mine_safe_local_obsidian(
                     break;
                 }
                 let now = bb.snap.state.block_pos;
-                if bb.world.name_at(now).contains("water") || now.dist(pos) > 3.6 {
+                if bb.world.name_at(now).contains("water") || now.dist(pos) > 4.2 {
                     continue;
                 }
                 let head_blk = pos.offset(0, 2, 0);
@@ -631,6 +663,12 @@ pub fn gather_obsidian(
         if bb.count("obsidian") >= target {
             return Ok(true);
         }
+        if bb.count("water_bucket") == 0 && bb.count("bucket") >= 1 {
+            reclaim_nearby_water(ctl, bb);
+            if bb.count("water_bucket") == 0 {
+                let _ = ensure_water_bucket(ctl, bb);
+            }
+        }
         let _ = mine_safe_local_obsidian(ctl, bb, target)?;
         if bb.count("obsidian") >= target {
             return Ok(true);
@@ -777,6 +815,9 @@ pub fn gather_obsidian(
             let _ = bb.world.sync_box(ctl, stand, 10, 5);
         }
         let mined = mine_safe_local_obsidian(ctl, bb, target)?;
+        if bb.count("bucket") >= 1 && bb.count("water_bucket") == 0 {
+            reclaim_nearby_water(ctl, bb);
+        }
         if mined == 0 {
             bad_lava.insert(lpos);
         }
@@ -894,14 +935,44 @@ pub fn safe_dig_down_to(
             trace::nav_event(bb, "nav_stall", "dig_down_ledge", below, 1.0);
             same_y = 0;
         }
-        // Scan cached 10m ring for a real solid column past cave roof; else march +10m out (no 3x3 loop!).
+        // Scan cached 20m ring for a real solid column past cave roof; else sync wider box & march out.
         let mut dest = None;
-        'ring: for r in [3_i32, 6, 9] {
-            for (dx, dz) in [(r, 0), (0, r), (-r, 0), (0, -r), (r, r), (-r, r)] {
+        'ring: for r in [3_i32, 6, 9, 14, 20] {
+            for (dx, dz) in [
+                (r, 0),
+                (0, r),
+                (-r, 0),
+                (0, -r),
+                (r, r),
+                (-r, r),
+                (r, -r),
+                (-r, -r),
+            ] {
                 let cand = cur.offset(dx, 0, dz);
                 if col_ok(bb, cand) {
                     dest = Some(cand);
                     break 'ring;
+                }
+            }
+        }
+        if dest.is_none() {
+            let _ = bb.world.sync_box(ctl, cur, 18, 8);
+            'ring2: for r in [4_i32, 8, 12, 16] {
+                for (dx, dz) in [
+                    (r, 0),
+                    (0, r),
+                    (-r, 0),
+                    (0, -r),
+                    (r, r),
+                    (-r, r),
+                    (r, -r),
+                    (-r, -r),
+                ] {
+                    let cand = cur.offset(dx, 0, dz);
+                    if col_ok(bb, cand) {
+                        dest = Some(cand);
+                        break 'ring2;
+                    }
                 }
             }
         }
