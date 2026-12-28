@@ -390,74 +390,64 @@ pub fn navigate_step_blocking(
                     let Some(blk) = bb.throwaway_block() else {
                         break;
                     };
-                    let flr = step.pos.offset(0, -1, 0);
-                    let dx = (step.pos.x - prev.x).signum() as f64;
-                    let dz = (step.pos.z - prev.z).signum() as f64;
                     let _ = select_or_swap(ctl, bb, &blk);
-                    // Fast bridge: hold shift only while placing `flr` directly in 1 tick; fall back
-                    // to sneak-backward edge placement only if direct place fails.
                     let _ = ctl.run_raw(&["key", "shift", "down"]);
-                    let _ = ctl.place(flr, Some(&blk), false);
-                    let mut placed = ctl
-                        .block(flr)
-                        .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b));
-                    if !placed {
-                        let back_yaw = dx.atan2(-dz).to_degrees();
-                        let _ = ctl.look(back_yaw, 78.0);
-                        let _ = ctl.run_raw(&["key", "s", "down"]);
-                        let _ = ctl.run_raw(&["wait", "6"]);
-                        let _ = ctl.run_raw(&["key", "s", "up"]);
+                    let mut bridged = 0usize;
+                    let mut last_pos = prev;
+                    let end = (i + 4).min(path.steps.len());
+                    for st_k in &path.steps[i..end] {
+                        if st_k.kind != MoveKind::Bridge {
+                            break;
+                        }
+                        let flr = st_k.pos.offset(0, -1, 0);
+                        let dx = (st_k.pos.x - last_pos.x).signum() as f64;
+                        let dz = (st_k.pos.z - last_pos.z).signum() as f64;
                         let _ = ctl.look_at(
-                            prev.x as f64 + 0.5 + 0.5 * dx,
-                            prev.y as f64 - 0.5,
-                            prev.z as f64 + 0.5 + 0.5 * dz,
+                            flr.x as f64 + 0.5,
+                            flr.y as f64 + 0.85,
+                            flr.z as f64 + 0.5,
                         );
-                        let _ = ctl.use_item();
-                        let _ = ctl.run_raw(&["wait", "2"]);
-                        placed = ctl
+                        let _ = ctl.place(flr, Some(&blk), false);
+                        let mut placed = ctl
                             .block(flr)
                             .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b));
                         if !placed {
-                            let _ = ctl.place(flr, Some(&blk), true);
+                            let _ = ctl.look_at(
+                                last_pos.x as f64 + 0.5 + 0.49 * dx,
+                                last_pos.y as f64 - 0.5,
+                                last_pos.z as f64 + 0.5 + 0.49 * dz,
+                            );
+                            let _ = ctl.use_item();
+                            let _ = ctl.run_raw(&["wait", "1"]);
                             placed = ctl
                                 .block(flr)
                                 .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b));
-                        }
-                    }
-                    if placed {
-                        bb.world.set_block(flr, format!("minecraft:{blk}"));
-                        // Block is solid under `step.pos`: release shift and walk at full speed!
-                        let _ = ctl.run_raw(&["key", "shift", "up"]);
-                        let _ = ctl.look_at(
-                            step.pos.x as f64 + 0.5,
-                            step.pos.y as f64 + 0.5,
-                            step.pos.z as f64 + 0.5,
-                        );
-                        let _ = ctl.run_raw(&["key", "w", "down"]);
-                        for _ in 0..8 {
-                            let _ = ctl.run_raw(&["wait", "1"]);
-                            if ctl.state().is_ok_and(|s| {
-                                (s.pos.0 - (step.pos.x as f64 + 0.5)).abs() < 0.32
-                                    && (s.pos.2 - (step.pos.z as f64 + 0.5)).abs() < 0.32
-                            }) {
-                                break;
+                            if !placed {
+                                let _ = ctl.place(flr, Some(&blk), true);
+                                placed = ctl
+                                    .block(flr)
+                                    .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b));
                             }
                         }
-                        let _ = ctl.run_raw(&["key", "w", "up"]);
-                        prev = step.pos;
-                        i += 1;
-                    } else {
-                        // CRITICAL: walk back onto the center of `prev` BEFORE releasing shift so
-                        // overhanging feet never drop straight off the cliff into lava!
+                        if placed {
+                            bb.world.set_block(flr, format!("minecraft:{blk}"));
+                            last_pos = st_k.pos;
+                            bridged += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    let _ = ctl.run_raw(&["key", "shift", "up"]);
+                    if bridged > 0 {
                         let _ = ctl.look_at(
-                            prev.x as f64 + 0.5,
-                            prev.y as f64 + 0.5,
-                            prev.z as f64 + 0.5,
+                            last_pos.x as f64 + 0.5,
+                            last_pos.y as f64 + 0.5,
+                            last_pos.z as f64 + 0.5,
                         );
-                        let _ = ctl.run_raw(&["key", "w", "down"]);
-                        let _ = ctl.run_raw(&["wait", "8"]);
-                        let _ = ctl.run_raw(&["key", "w", "up"]);
-                        let _ = ctl.run_raw(&["key", "shift", "up"]);
+                        let _ = ctl.goto(last_pos, 0.55, true, 3);
+                        prev = last_pos;
+                        i += bridged;
+                    } else {
                         let _ = bb.world.sync_box(ctl, cur, 6, 4);
                         break;
                     }
