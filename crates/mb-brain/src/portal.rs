@@ -77,13 +77,18 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
                 .then_with(|| b_open.cmp(&a_open))
                 .then_with(|| a.dist2(cur).total_cmp(&b.dist2(cur)))
         });
+        let mut failed_pockets: Vec<BlockPos> = Vec::new();
         for w in sources
             .into_iter()
             .filter(|w| (w.y - cur.y).abs() <= 24)
-            .take(8)
+            .take(12)
         {
-            let nav_s = ((bb.snap.state.block_pos.dist(w) * 1.8) as u64).clamp(15, 35);
+            if failed_pockets.iter().any(|p| p.dist(w) <= 5.0) {
+                continue;
+            }
+            let nav_s = ((bb.snap.state.block_pos.dist(w) * 1.4) as u64).clamp(10, 22);
             if !navigate_step_blocking(ctl, bb, w.offset(0, 1, 0), 1, nav_s)? {
+                failed_pockets.push(w);
                 continue;
             }
             let _ = bb.world.sync_box(ctl, w, 3, 3);
@@ -105,6 +110,9 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
                 {
                     let _ = break_block_cached(ctl, bb, open, 5);
                 }
+            }
+            if bb.world.name_at(w.offset(0, 1, 0)).contains("ice") {
+                let _ = break_block_cached(ctl, bb, w.offset(0, 1, 0), 4);
             }
             if !select_or_swap(ctl, bb, "bucket")? {
                 return Ok(false);

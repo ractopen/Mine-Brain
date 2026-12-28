@@ -72,8 +72,8 @@ pub fn step_recover_loot(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                 if bb.free_slots() <= 4 {
                     let _ = prune_clutter(ctl, bb, 10);
                 }
-                let _ = ctl.collect(12);
-                for _ in 0..14 {
+                let _ = ctl.collect(16);
+                for _ in 0..16 {
                     bb.refresh(ctl)?;
                     if handle_nav_reflex(ctl, bb)? {
                         break;
@@ -81,13 +81,13 @@ pub fn step_recover_loot(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlRes
                     if bb.free_slots() <= 2 {
                         let _ = prune_clutter(ctl, bb, 10);
                     }
-                    let Ok(ents) = ctl.entities(20) else { break };
+                    let Ok(ents) = ctl.entities(24) else { break };
                     let next_drop = ents
                         .into_iter()
                         .filter(|e| {
                             e.kind == "item"
                                 && !is_junk_drop(&e.mob_type)
-                                && BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2).dist(dpos) <= 16.0
+                                && BlockPos::from_f64(e.pos.0, e.pos.1, e.pos.2).dist(dpos) <= 22.0
                         })
                         .min_by(|a, b| a.distance.total_cmp(&b.distance));
                     let Some(it) = next_drop else {

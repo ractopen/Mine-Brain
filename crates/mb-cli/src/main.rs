@@ -7,8 +7,10 @@
 //! - `minebrain status` — print live Blackboard + FSM stage summary over persistent socket
 //! - `minebrain bench [count]` — benchmark persistent Unix/TCP socket latency
 //! - `minebrain recover` — run native sprint-avoidance death loot recovery
+//! - `minebrain update [--check]` — update `minebrain` from latest GitHub Release
 
 mod tui;
+mod update;
 
 use mb_brain::stages_early::select_stage;
 use mb_brain::stages_nether::step_recover_loot;
@@ -27,6 +29,7 @@ fn print_usage() {
     eprintln!("  minebrain status");
     eprintln!("  minebrain bench [count]");
     eprintln!("  minebrain recover");
+    eprintln!("  minebrain update [--check]");
 }
 
 fn run_status(sock: &HorizonSocket) -> Result<(), String> {
@@ -79,6 +82,31 @@ fn main() -> ExitCode {
         print_usage();
         return ExitCode::SUCCESS;
     }
+    if cmd == "update" {
+        let check_only = args.iter().any(|a| a == "--check");
+        return match update::run_update(check_only) {
+            Ok(Some(tag)) => {
+                if check_only {
+                    println!(
+                        "Update available: {tag} (current v{})",
+                        env!("CARGO_PKG_VERSION")
+                    );
+                }
+                ExitCode::SUCCESS
+            }
+            Ok(None) => {
+                println!(
+                    "minebrain v{} is already up to date.",
+                    env!("CARGO_PKG_VERSION")
+                );
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("update error: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     let sock = match HorizonSocket::from_env() {
         Ok(s) => s,
@@ -105,6 +133,7 @@ fn main() -> ExitCode {
                 .map_err(|e| e.0)
         }
         "tui" => {
+            update::spawn_background_auto_update();
             let mut cfg = BrainConfig::default();
             for a in args.iter().skip(1) {
                 match a.as_str() {
@@ -116,6 +145,7 @@ fn main() -> ExitCode {
             tui::run_tui(&sock, cfg)
         }
         "run" | "run-chain" => {
+            update::spawn_background_auto_update();
             let mut cfg = BrainConfig::default();
             let mut i = 1;
             while i < args.len() {

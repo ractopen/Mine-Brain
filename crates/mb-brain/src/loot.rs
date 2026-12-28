@@ -380,6 +380,71 @@ pub fn prescan_and_loot(
     Ok(total)
 }
 
+fn is_valuable_drop(name: &str) -> bool {
+    name.ends_with("_pickaxe")
+        || name.ends_with("_axe")
+        || name.ends_with("_sword")
+        || name.ends_with("_boots")
+        || name.ends_with("_chestplate")
+        || matches!(
+            name,
+            "iron_ingot"
+                | "raw_iron"
+                | "diamond"
+                | "obsidian"
+                | "bucket"
+                | "water_bucket"
+                | "flint"
+                | "flint_and_steel"
+                | "shield"
+                | "coal"
+                | "blaze_rod"
+                | "ender_pearl"
+                | "ender_eye"
+                | "crafting_table"
+                | "furnace"
+                | "cooked_mutton"
+                | "cooked_beef"
+                | "cooked_porkchop"
+                | "bread"
+        )
+}
+
+/// Opportunistically pick up valuable dropped items (including drops that slid on ice).
+pub fn pickup_nearby_valuables(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    max_dist: f64,
+) -> CtlResult<bool> {
+    if bb.free_slots() < 2
+        || bb
+            .nearest_entity(
+                &["zombie", "skeleton", "creeper", "spider", "polar_bear"],
+                8.0,
+            )
+            .is_some()
+    {
+        return Ok(false);
+    }
+    let Some(drop) = bb
+        .snap
+        .entities
+        .iter()
+        .filter(|e| e.kind == "item" && e.distance <= max_dist && is_valuable_drop(&e.mob_type))
+        .min_by(|a, b| a.distance.total_cmp(&b.distance))
+        .cloned()
+    else {
+        return Ok(false);
+    };
+    let pos = BlockPos::from_f64(drop.pos.0, drop.pos.1, drop.pos.2);
+    if !bb.world.is_hazard_at(pos) {
+        let _ = navigate_step_blocking(ctl, bb, pos, 1, 8);
+        let _ = bb.refresh(ctl);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

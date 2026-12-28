@@ -257,8 +257,8 @@ pub(crate) fn place_station_spot(
 }
 
 fn clear_crafting_grid(ctl: &dyn HorizonClient, is_3x3: bool) {
-    let end = if is_3x3 { 209 } else { 204 };
-    for slot in 201..=end {
+    let end = if is_3x3 { 108 } else { 103 };
+    for slot in 100..=end {
         let _ = ctl.click_slot(slot, false, true);
     }
 }
@@ -300,11 +300,16 @@ fn fill_grid(
         let _ = bb.refresh(ctl);
     }
 
-    // Lag-aware output slot (200) verification: NEVER shift-click if slot 200 is empty or wrong item!
+    // Lag-aware output slot (200) verification via `ui` (with `bb.snap.slots` fallback for MockClient).
     let mut matched = false;
     for _ in 0..5 {
         let _ = bb.refresh(ctl);
-        if let Some(out) = bb.snap.slots.iter().find(|s| s.slot == 200 && s.count > 0) {
+        let ui = ctl.ui_slots().unwrap_or_default();
+        let out = ui
+            .iter()
+            .find(|s| s.slot == 200 && s.count > 0)
+            .or_else(|| bb.snap.slots.iter().find(|s| s.slot == 200 && s.count > 0));
+        if let Some(out) = out {
             if expected_out.contains(&out.item.as_str()) {
                 matched = true;
                 break;

@@ -171,6 +171,7 @@ pub fn tool_kind_for_block(block: &str) -> Option<&'static str> {
         || b.contains("blackstone")
         || b.contains("quartz")
         || b.contains("deepslate")
+        || b.contains("sulfur")
         || b.ends_with("_wall")
         || matches!(
             b,

@@ -96,7 +96,7 @@ fn equip_armor_piece(
             return true;
         }
     }
-    // Path 3: Direct slot swap fallback if client maps 500..=503.
+    // Path 3: Direct slot swap fallback for Horizon 26.4.1 (560..=563).
     if let Some(cur_src) = bb
         .snap
         .slots
@@ -179,7 +179,7 @@ pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResu
             }
         }
     }
-    // Equip shield into offhand (slot 504) if missing.
+    // Equip shield into offhand (slot 564) if missing.
     if !bb.has_shield_equipped() {
         if let Some(sh) = bb
             .snap
@@ -187,7 +187,7 @@ pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResu
             .iter()
             .find(|s| (0..=35).contains(&s.slot) && s.item == "shield" && s.count > 0)
         {
-            if swap_slots(ctl, sh.slot, 504).is_ok() {
+            if swap_slots(ctl, sh.slot, 564).is_ok() {
                 moves += 1;
                 let _ = bb.refresh(ctl);
             }
@@ -196,7 +196,7 @@ pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResu
     // Equip best armor pieces (golden_boots prioritized for Piglin peace!).
     let armor_targets: [(i32, &[&str]); 4] = [
         (
-            500,
+            560,
             &[
                 "netherite_helmet",
                 "diamond_helmet",
@@ -205,7 +205,7 @@ pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResu
             ],
         ),
         (
-            501,
+            561,
             &[
                 "netherite_chestplate",
                 "diamond_chestplate",
@@ -214,7 +214,7 @@ pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResu
             ],
         ),
         (
-            502,
+            562,
             &[
                 "netherite_leggings",
                 "diamond_leggings",
@@ -223,7 +223,7 @@ pub fn organize_and_pin(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlResu
             ],
         ),
         (
-            503,
+            563,
             &[
                 "golden_boots",
                 "netherite_boots",

@@ -192,7 +192,7 @@ pub fn pick_smelt_side_task(bb: &Blackboard, fpos: BlockPos) -> Option<BlockPos>
     if bb.count("flint") == 0 && bb.count("flint_and_steel") == 0 {
         pools.push(&["gravel"]);
     }
-    if bb.count_any(STONE_MATS) < 64 {
+    if bb.count_any(STONE_MATS) < 16 {
         pools.push(&["stone", "deepslate"]);
     }
     for names in pools {

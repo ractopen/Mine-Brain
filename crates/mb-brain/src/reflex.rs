@@ -31,6 +31,7 @@ const HOSTILES: &[&str] = &[
     "creeper",
     "ghast",
     "piglin_brute",
+    "polar_bear",
 ];
 
 const RANGED_HOSTILES: &[&str] = &[

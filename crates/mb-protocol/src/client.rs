@@ -2,7 +2,8 @@
 
 use crate::parse::{parse_entities, parse_inventory, parse_state};
 use crate::types::{
-    BlockPos, CtlResult, EntityInfo, InventoryData, PlayerState, TickSnapshot, clean_block_name,
+    BlockPos, CtlResult, EntityInfo, InventoryData, InventorySlot, PlayerState, TickSnapshot,
+    clean_block_name,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -219,8 +220,43 @@ pub trait HorizonClient: Send + Sync {
     }
 
     fn close_screen(&self) -> CtlResult<()> {
-        let _ = self.run_raw(&["close"]);
+        if self.run_raw(&["close"]).is_err() {
+            let _ = self.run_raw(&["key", "esc", "tap"]);
+        }
         Ok(())
+    }
+
+    /// Parse open menu slot widgets (`ui` command) for crafting/container slot verification.
+    fn ui_slots(&self) -> CtlResult<Vec<InventorySlot>> {
+        let v = self.run_raw(&["ui"])?;
+        let mut out = Vec::new();
+        if let Some(widgets) = v.get("widgets").and_then(Value::as_array) {
+            for w in widgets {
+                let Some(id) = w.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(slot_str) = id.strip_prefix("slot-") else {
+                    continue;
+                };
+                let Ok(slot) = slot_str.parse::<i32>() else {
+                    continue;
+                };
+                let Some(stack) = w.get("stack").and_then(Value::as_object) else {
+                    continue;
+                };
+                let Some(raw_item) = stack.get("item").and_then(Value::as_str) else {
+                    continue;
+                };
+                let count = stack.get("count").and_then(Value::as_i64).unwrap_or(1) as i32;
+                out.push(InventorySlot {
+                    slot,
+                    item: clean_block_name(raw_item).to_string(),
+                    count,
+                    damage: 0,
+                });
+            }
+        }
+        Ok(out)
     }
 
     fn respawn(&self) -> CtlResult<()> {

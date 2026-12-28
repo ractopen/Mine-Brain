@@ -7,9 +7,10 @@ use crate::blackboard::Blackboard;
 use crate::inventory::select_or_swap;
 use crate::trace;
 use mb_protocol::client::HorizonClient;
+use mb_protocol::input::{InputController, steer_toward};
 use mb_protocol::types::{BlockPos, CtlResult};
 use mb_world::astar::{MoveConfig, MoveKind, coarse_next_waypoint, find_path};
-use mb_world::blocks::{is_air_like, is_hazard, is_liquid, is_utility_station};
+use mb_world::blocks::{is_air_like, is_hazard, is_liquid, is_passable, is_utility_station};
 use mb_world::rules::{can_harvest, pickaxe_tier};
 use std::time::{Duration, Instant};
 
@@ -109,7 +110,7 @@ pub fn navigate_step_blocking(
                     }
                 }
             }
-            if line_ok && ctl.goto(hop, near, sprint, 6).is_ok() {
+            if line_ok && steer_chord_20hz(ctl, bb, hop, near, sprint).is_ok() {
                 bb.refresh(ctl)?;
                 if bb.snap.state.block_pos.dist2(goal) + 2.0 < cur.dist2(goal) {
                     stalls = 0;
@@ -222,7 +223,12 @@ pub fn navigate_step_blocking(
                     }
                     let dst = path.steps[j].pos;
                     let next_is_walk = j + 1 < max_steps && is_walk(path.steps[j + 1].kind);
-                    let _ = ctl.goto(dst, if next_is_walk { 1.1 } else { 0.35 }, sprint, 6);
+                    let near = if next_is_walk { 1.15 } else { 0.45 };
+                    if !next_is_walk && prev.hdist(dst) <= 2.2 {
+                        let _ = ctl.goto(dst, 0.35, false, 4);
+                    } else {
+                        steer_chord_20hz(ctl, bb, dst, near, sprint)?;
+                    }
                     prev = dst;
                     i = j + 1;
                 }
@@ -300,7 +306,13 @@ pub fn navigate_step_blocking(
                 }
                 MoveKind::Pillar => {
                     if let Some(blk) = bb.throwaway_block() {
-                        let _ = break_block_cached(ctl, bb, prev.offset(0, 2, 0), 5);
+                        let head_block = prev.offset(0, 2, 0);
+                        if ctl
+                            .block(head_block)
+                            .is_ok_and(|b| !is_air_like(&b) && !is_passable(&b))
+                        {
+                            let _ = break_block_cached(ctl, bb, head_block, 5);
+                        }
                         let _ = select_or_swap(ctl, bb, &blk);
                         let _ = ctl.look(bb.snap.state.yaw, 90.0);
                         let _ = ctl.run_raw(&["key", "space", "down"]);
@@ -802,4 +814,63 @@ pub fn mine_targets_until(
         }
     }
     Ok(bb.count_any(count_items) >= target_count)
+}
+
+/// Smooth 20 Hz `InputController` steering toward `dst` with eye-level look-ahead,
+/// diagonal `w+a`/`w+d` strafing, sprint, and 1-block step-up jumping.
+fn steer_chord_20hz(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    dst: BlockPos,
+    near: f64,
+    sprint: bool,
+) -> CtlResult<()> {
+    let mut input = InputController::new();
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let target = (dst.x as f64 + 0.5, dst.y as f64 + 1.45, dst.z as f64 + 0.5);
+    let mut last_pos = bb.snap.state.pos;
+    let mut stuck_ticks = 0u8;
+    let mut tick_idx = 0u32;
+
+    while Instant::now() < deadline {
+        if (tick_idx & 3) == 0 {
+            bb.refresh(ctl)?;
+            if handle_nav_reflex(ctl, bb)? {
+                input.release_all(ctl);
+                return Ok(());
+            }
+        } else {
+            bb.snap.state = ctl.state()?;
+        }
+        tick_idx += 1;
+        let st = &bb.snap.state;
+        let dx = target.0 - st.pos.0;
+        let dz = target.2 - st.pos.2;
+        if (dx * dx + dz * dz).sqrt() <= near && (st.block_pos.y - dst.y).abs() <= 2 {
+            break;
+        }
+        let moved = ((st.pos.0 - last_pos.0).powi(2) + (st.pos.2 - last_pos.2).powi(2)).sqrt();
+        last_pos = st.pos;
+        stuck_ticks = if moved < 0.04 {
+            stuck_ticks.saturating_add(1)
+        } else {
+            0
+        };
+        let need_jump = st.on_ground && (dst.y > st.block_pos.y || stuck_ticks >= 4);
+        let desired = steer_toward(
+            (st.pos.0, st.pos.1 + 1.62, st.pos.2),
+            st.yaw,
+            target,
+            sprint && st.food > 6,
+            need_jump,
+            false,
+        );
+        input.apply(ctl, &desired)?;
+        if stuck_ticks >= 18 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    input.release_all(ctl);
+    Ok(())
 }

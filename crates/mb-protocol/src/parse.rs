@@ -150,7 +150,7 @@ pub fn parse_inventory(v: &Value) -> CtlResult<InventoryData> {
     let mut armor = Vec::new();
     if let Some(arr) = v.get("armor").and_then(Value::as_array) {
         for s in arr {
-            let sid = s.get("slot").and_then(Value::as_i64).unwrap_or(500) as i32;
+            let sid = s.get("slot").and_then(Value::as_i64).unwrap_or(560) as i32;
             let item = s
                 .get("item")
                 .and_then(Value::as_str)
@@ -173,7 +173,7 @@ pub fn parse_inventory(v: &Value) -> CtlResult<InventoryData> {
         .map(|x| strip_mc_prefix(x).to_string());
     if let Some(ref oh) = offhand {
         slots.push(InventorySlot {
-            slot: 504,
+            slot: 564,
             item: oh.clone(),
             count: 1,
             damage: 0,

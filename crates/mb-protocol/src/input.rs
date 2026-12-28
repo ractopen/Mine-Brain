@@ -97,8 +97,8 @@ impl InputController {
     }
 }
 
-/// Compute Minecraft yaw/pitch from `cur` toward `target` and select WASD + sprint/jump/sneak keys.
-/// Supports diagonal strafing (`w+a` / `w+d`) when the angle offset is between 18 and 68 degrees.
+/// Compute Minecraft yaw/pitch from `cur` toward `target` with smooth human turn rate (`<= 24 deg/tick`)
+/// and eye-level horizon pitch (`-8..=+15 deg`). Supports diagonal strafing (`w+a` / `w+d`).
 pub fn steer_toward(
     cur: (f64, f64, f64),
     cur_yaw: f64,
@@ -108,11 +108,11 @@ pub fn steer_toward(
     sneak: bool,
 ) -> InputState {
     let dx = target.0 - cur.0;
-    let dy = target.1 - cur.1;
+    let dy = (target.1 - cur.1).clamp(-1.5, 2.5);
     let dz = target.2 - cur.2;
     let hdist = (dx * dx + dz * dz).sqrt().max(1e-6);
     let target_yaw = (-dx).atan2(dz).to_degrees();
-    let pitch = (-dy.atan2(hdist)).to_degrees().clamp(-89.0, 89.0);
+    let pitch = (-dy.atan2(hdist.max(2.5))).to_degrees().clamp(-12.0, 15.0);
 
     let mut delta = (target_yaw - cur_yaw) % 360.0;
     if delta > 180.0 {
@@ -120,8 +120,12 @@ pub fn steer_toward(
     } else if delta < -180.0 {
         delta += 360.0;
     }
+    let smooth_yaw = cur_yaw + delta.clamp(-24.0, 24.0);
 
-    let mut state = InputState::default().with_look(target_yaw, pitch).key("w");
+    let mut state = InputState::default().with_look(smooth_yaw, pitch);
+    if delta.abs() <= 45.0 {
+        state = state.key("w");
+    }
     if delta > 18.0 && delta < 68.0 {
         state = state.key("d");
     } else if delta < -18.0 && delta > -68.0 {

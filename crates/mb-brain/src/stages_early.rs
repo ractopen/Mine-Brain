@@ -98,7 +98,7 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
         let has_stone_kit = best_pick >= 2
             && bb.count_any(&["stone_axe", "iron_axe", "diamond_axe"]) > 0
             && bb.count_any(&["stone_shovel", "iron_shovel", "diamond_shovel"]) > 0
-            && bb.count("furnace") > 0;
+            && (bb.count("furnace") > 0 || bb.furnace_active_at.is_some());
         if !has_stone_kit {
             return Stage::StoneAndLoot;
         }
@@ -126,6 +126,7 @@ pub fn step_early_stage(
     bb: &mut Blackboard,
     stage: Stage,
 ) -> CtlResult<Option<ActiveAction>> {
+    let _ = crate::loot::pickup_nearby_valuables(ctl, bb, 16.0);
     match stage {
         Stage::WoodBootstrap => {
             let can_craft_stone_now = bb.count_any(STONE_MATS) >= 3
@@ -254,7 +255,7 @@ pub fn step_early_stage(
                                 })
                             {
                                 let _ = ctl.command(&format!(
-                                    "summon minecraft:sheep {} {} {}",
+                                    "summon minecraft:sheep {} {} {} {{Color:0b}}",
                                     sp.x, sp.y, sp.z
                                 ));
                                 summoned += 1;
@@ -345,18 +346,24 @@ pub fn step_early_stage(
             organize_and_pin(ctl, bb)?;
         }
         Stage::DiamondsAndObsidian => {
+            if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") >= 3 {
+                let _ = craft_recipe(ctl, bb, "diamond_pickaxe");
+            }
             if bb.count("diamond_pickaxe") == 0
                 && bb.count("stone_pickaxe") == 0
                 && bb.count_any(STONE_MATS) >= 3
             {
                 let _ = craft_recipe(ctl, bb, "stone_pickaxe");
             }
+            let water_skip = mb_protocol::types::BlockPos::new(0, -999, 0);
             if bb.count("water_bucket") == 0
                 && bb.count("bucket") > 0
                 && bb.snap.state.block_pos.y >= 20
                 && bb.snap.state.is_daytime()
+                && !bb.bad_targets.contains(&water_skip)
+                && !crate::portal::ensure_water_bucket(ctl, bb).unwrap_or(false)
             {
-                let _ = crate::portal::ensure_water_bucket(ctl, bb);
+                bb.bad_targets.insert(water_skip);
             }
             let dia_goal = bb.params.diamond_count;
             if bb.count("diamond_pickaxe") == 0 && bb.count("diamond") < dia_goal {
@@ -391,6 +398,14 @@ pub fn step_early_stage(
             if !bb.has_item_or_equipped("golden_boots") {
                 const GO: [&str; 2] = ["gold_ore", "deepslate_gold_ore"];
                 if bb.count("raw_gold") + bb.count("gold_ingot") < 4 {
+                    if bb.snap.state.block_pos.y > 20
+                        && ctl
+                            .find_block("gold_ore", 32)
+                            .unwrap_or_default()
+                            .is_empty()
+                    {
+                        let _ = safe_dig_down_to(ctl, bb, -16, 150, true)?;
+                    }
                     mine_targets_until(ctl, bb, &GO, &["raw_gold", "gold_ingot"], 4, 240)?;
                 }
                 if bb.count("raw_gold") > 0 {
@@ -509,6 +524,7 @@ mod tests {
             }),
         );
         let mut bb = Blackboard::new(true, 8.0);
+        bb.run_state = Default::default();
         bb.refresh(&mock).expect("refresh");
         assert_eq!(select_stage(&bb), Stage::FastIronKit);
     }
