@@ -634,6 +634,7 @@ pub fn gather_obsidian(
     target: i32,
     timeout_s: u64,
 ) -> CtlResult<bool> {
+    let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 8, 6);
     if !ctl
         .find_block("nether_portal", 24)
         .unwrap_or_default()
@@ -674,16 +675,26 @@ pub fn gather_obsidian(
             return Ok(true);
         }
         let cur = bb.snap.state.block_pos;
+        let is_portal_pillar = |p: BlockPos| {
+            ctl.block(p.offset(0, 1, 0))
+                .is_ok_and(|b| b.contains("obsidian"))
+                || ctl
+                    .block(p.offset(0, -1, 0))
+                    .is_ok_and(|b| b.contains("obsidian"))
+        };
         let nearby_obs = bb
             .world
             .find_named(&["obsidian"], cur, 18.0)
             .into_iter()
-            .find(|&p| !bad_obs.contains(&p) && bb.world.is_safe_obsidian(p))
+            .find(|&p| {
+                !bad_obs.contains(&p) && bb.world.is_safe_obsidian(p) && !is_portal_pillar(p)
+            })
             .or_else(|| {
                 ctl.find_block("obsidian", 48).ok().and_then(|v| {
                     v.into_iter().find(|p| {
                         !bad_obs.contains(p)
                             && (bb.world.name_at(*p) != "obsidian" || bb.world.is_safe_obsidian(*p))
+                            && !is_portal_pillar(*p)
                     })
                 })
             });
