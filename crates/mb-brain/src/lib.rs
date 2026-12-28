@@ -19,6 +19,7 @@ pub mod stages_early;
 pub mod stages_end;
 pub mod stages_nether;
 pub mod trace;
+pub mod utility;
 
 pub use blackboard::{Blackboard, Stage};
 pub use engine::{BrainConfig, BrainEngine};

@@ -126,6 +126,28 @@ pub fn step_early_stage(
     bb: &mut Blackboard,
     stage: Stage,
 ) -> CtlResult<Option<ActiveAction>> {
+    if let Some(opp) = crate::utility::best_opportunity(bb, 65.0) {
+        match opp.kind {
+            crate::utility::OpportunityKind::IronGolem(_) => {
+                let _ = hunt_iron_golem_pillar(ctl, bb);
+            }
+            crate::utility::OpportunityKind::DiamondVein(p)
+            | crate::utility::OpportunityKind::GoldVein(p)
+            | crate::utility::OpportunityKind::IronVein(p) => {
+                if navigate_step_blocking(ctl, bb, p, 2, 10)? {
+                    let _ = crate::action::break_block_cached(ctl, bb, p, 5);
+                    let _ = ctl.collect(6);
+                    let _ = bb.refresh(ctl);
+                } else {
+                    bb.bad_targets.insert(p);
+                }
+            }
+            crate::utility::OpportunityKind::ValuableDrop(p) => {
+                let _ = navigate_step_blocking(ctl, bb, p, 1, 8);
+                let _ = bb.refresh(ctl);
+            }
+        }
+    }
     let _ = crate::loot::pickup_nearby_valuables(ctl, bb, 16.0);
     match stage {
         Stage::WoodBootstrap => {
