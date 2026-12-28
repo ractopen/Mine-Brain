@@ -115,7 +115,10 @@ pub fn select_stage(bb: &Blackboard) -> Stage {
     if bb.cooked_food_count() < 6 && (st.block_pos.y >= 45 || bb.count("obsidian") >= 10) {
         return Stage::FoodAndCoal;
     }
-    if !has_dia_plus || !bb.has_item_or_equipped("golden_boots") || bb.count("obsidian") < 10 {
+    if !has_dia_plus
+        || !bb.has_item_or_equipped("golden_boots")
+        || (bb.count("obsidian") < 10 && crate::portal::find_existing_unlit_frame(bb).is_none())
+    {
         return Stage::DiamondsAndObsidian;
     }
     Stage::NetherPortal
