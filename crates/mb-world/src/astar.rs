@@ -271,7 +271,7 @@ pub fn find_path(
                         let extra = if is_air_like(b0) && is_air_like(b1) {
                             0.0
                         } else if is_soft_nether(b0) && is_soft_nether(b1) {
-                            0.8
+                            3.2
                         } else if is_leaf(b0) && is_leaf(b1) {
                             1.2
                         } else {

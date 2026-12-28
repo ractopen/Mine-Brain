@@ -38,7 +38,7 @@ impl Default for Params {
             max_fall: 3,
             loot_max_dist: 80,
             auto_checkpoint: false,
-            auto_restore_checkpoint: false,
+            auto_restore_checkpoint: true,
             checkpoint_world: String::new(),
         }
     }
@@ -54,7 +54,19 @@ impl ParamWatcher {
     pub fn load_default() -> Self {
         let path = std::env::var("MINEBRAIN_PARAMS")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("params.json"));
+            .ok()
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                let local = PathBuf::from("params.json");
+                local.is_file().then_some(local)
+            })
+            .or_else(|| {
+                std::env::var("HOME")
+                    .ok()
+                    .map(|h| PathBuf::from(h).join(".config/minebrain/params.json"))
+                    .filter(|p| p.is_file())
+            })
+            .unwrap_or_else(|| PathBuf::from("params.json"));
         Self::load(path)
     }
 
@@ -108,7 +120,7 @@ mod tests {
         assert_eq!(p.min_hp, 10.0);
         assert_eq!(p.food_target, 12);
         assert!(p.auto_checkpoint);
-        assert!(!p.auto_restore_checkpoint);
+        assert!(p.auto_restore_checkpoint);
         assert_eq!(p.checkpoint_world, "TestWorld");
     }
 }
