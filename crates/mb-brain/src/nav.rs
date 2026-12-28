@@ -306,35 +306,55 @@ pub fn navigate_step_blocking(
                 }
                 MoveKind::Pillar => {
                     if let Some(blk) = bb.throwaway_block() {
-                        let head_block = prev.offset(0, 2, 0);
+                        let base = ctl.state().map(|s| s.block_pos).unwrap_or(prev);
+                        if let Ok(st) = ctl.state() {
+                            if (st.pos.0 - (base.x as f64 + 0.5)).abs() > 0.28
+                                || (st.pos.2 - (base.z as f64 + 0.5)).abs() > 0.28
+                            {
+                                let _ = ctl.goto(base, 0.22, false, 2);
+                            }
+                        }
+                        let head_block = base.offset(0, 2, 0);
                         if ctl
                             .block(head_block)
                             .is_ok_and(|b| !is_air_like(&b) && !is_passable(&b))
                         {
                             let _ = break_block_cached(ctl, bb, head_block, 5);
                         }
+                        if ctl
+                            .block(head_block)
+                            .is_ok_and(|b| !is_air_like(&b) && !is_passable(&b))
+                        {
+                            let _ = bb.world.sync_box(ctl, base, 4, 4);
+                            break;
+                        }
                         let _ = select_or_swap(ctl, bb, &blk);
                         let _ = ctl.look(bb.snap.state.yaw, 90.0);
                         let _ = ctl.run_raw(&["key", "space", "down"]);
+                        let mut cleared_height = false;
                         for _ in 0..7 {
                             let _ = ctl.run_raw(&["wait", "1"]);
-                            if ctl.state().is_ok_and(|s| s.pos.1 >= prev.y as f64 + 1.02) {
+                            if ctl.state().is_ok_and(|s| s.pos.1 >= base.y as f64 + 1.02) {
+                                cleared_height = true;
                                 break;
                             }
                         }
-                        let mut placed = ctl
-                            .place(prev, Some(&blk), false)
-                            .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
-                        if !placed {
-                            let _ = ctl.look(bb.snap.state.yaw, 90.0);
-                            let _ = ctl.use_item();
-                            placed = ctl.block(prev).is_ok_and(|b| !is_air_like(&b));
+                        let mut placed = false;
+                        if cleared_height {
+                            placed = ctl.place(base, Some(&blk), false).is_ok_and(|v| {
+                                v.get("ok").and_then(|x| x.as_bool()) != Some(false)
+                            });
+                            if !placed {
+                                let _ = ctl.look(bb.snap.state.yaw, 90.0);
+                                let _ = ctl.use_item();
+                                placed = ctl.block(base).is_ok_and(|b| !is_air_like(&b));
+                            }
                         }
                         let _ = ctl.run_raw(&["key", "space", "up"]);
                         if placed {
-                            bb.world.set_block(prev, format!("minecraft:{blk}"));
+                            bb.world.set_block(base, format!("minecraft:{blk}"));
                         } else {
-                            let _ = bb.world.sync_box(ctl, cur, 4, 4);
+                            let _ = bb.world.sync_box(ctl, base, 4, 4);
                             break;
                         }
                     }
@@ -579,24 +599,35 @@ pub fn climb_to_y(
                             }
                             let _ = ctl.run_raw(&["wait", "2"]);
                         }
+                        if ctl
+                            .block(place_at.offset(0, 2, 0))
+                            .is_ok_and(|b| !is_air_like(&b) && !is_passable(&b))
+                        {
+                            break;
+                        }
                         let _ = ctl.run_raw(&["key", "space", "down"]);
                         // Wait for feet to clear `place_at.y + 1.0` (apex ~tick 5-6) before placing!
+                        let mut cleared_height = false;
                         for _ in 0..7 {
                             let _ = ctl.run_raw(&["wait", "1"]);
                             if ctl
                                 .state()
                                 .is_ok_and(|s| s.pos.1 >= place_at.y as f64 + 1.02)
                             {
+                                cleared_height = true;
                                 break;
                             }
                         }
-                        let mut placed = ctl
-                            .place(place_at, Some(&blk), false)
-                            .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
-                        if !placed {
-                            let _ = ctl.look(bb.snap.state.yaw, 90.0);
-                            let _ = ctl.use_item();
-                            placed = ctl.block(place_at).is_ok_and(|b| !is_air_like(&b));
+                        let mut placed = false;
+                        if cleared_height {
+                            placed = ctl.place(place_at, Some(&blk), false).is_ok_and(|v| {
+                                v.get("ok").and_then(|x| x.as_bool()) != Some(false)
+                            });
+                            if !placed {
+                                let _ = ctl.look(bb.snap.state.yaw, 90.0);
+                                let _ = ctl.use_item();
+                                placed = ctl.block(place_at).is_ok_and(|b| !is_air_like(&b));
+                            }
                         }
                         let _ = ctl.run_raw(&["key", "space", "up"]);
                         if placed {
