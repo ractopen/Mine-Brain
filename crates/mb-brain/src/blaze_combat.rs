@@ -232,12 +232,14 @@ pub(crate) fn step_blaze_combat(
             }
         } else if !has_los && bpos.1 < st.pos.1 - 3.5 {
             bb.last_decision = format!("blaze:skip_deep(d={bdist:.1})");
-            if let Some(&spawner) = ctl.find_block("spawner", 64).unwrap_or_default().first() {
+            if let Some(&spawner) = ctl.find_block("spawner", 128).unwrap_or_default().first() {
                 if st.block_pos.dist(spawner) > 9.0 {
                     let _ = navigate_step_blocking(ctl, bb, spawner.offset(4, 0, 4), 4, 15);
                 } else {
                     let _ = ctl.run_raw(&["wait", "10"]);
                 }
+            } else {
+                let _ = navigate_step_blocking(ctl, bb, bblock, 2, 10);
             }
         } else if !has_los
             && bdist <= 8.0
@@ -290,9 +292,10 @@ pub(crate) fn step_blaze_combat(
         return Ok(None);
     }
 
-    if let Some(&spawner) = ctl.find_block("spawner", 64).unwrap_or_default().first() {
+    if let Some(&spawner) = ctl.find_block("spawner", 128).unwrap_or_default().first() {
         if st.block_pos.dist(spawner) > 9.0 {
-            let _ = navigate_step_blocking(ctl, bb, spawner.offset(4, 0, 4), 4, 25);
+            let nav_t = ((st.block_pos.dist(spawner) * 0.9) as u64).clamp(20, 60);
+            let _ = navigate_step_blocking(ctl, bb, spawner.offset(4, 0, 4), 4, nav_t);
         } else {
             let _ = ctl.run_raw(&["wait", "20"]);
         }
@@ -300,13 +303,29 @@ pub(crate) fn step_blaze_combat(
         const PATROL: [(i32, i32); 4] = [(24, 0), (0, -24), (-24, 0), (0, 24)];
         let (dx, dz) = PATROL[bb.fortress_patrol_idx % PATROL.len()];
         bb.fortress_patrol_idx = bb.fortress_patrol_idx.wrapping_add(1);
-        let target = BlockPos::new(
-            st.block_pos.x + dx,
-            st.block_pos.y.clamp(56, 68),
-            st.block_pos.z + dz,
-        );
+        let bricks: Vec<BlockPos> = ctl
+            .find_block("nether_bricks", 96)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|b| b.y >= 48)
+            .collect();
+        let target = if let Some(&nb) = bricks.first()
+            && st.block_pos.hdist(nb) > 8.0
+        {
+            nb.offset(0, 1, 0)
+        } else if let Some(&far) = bricks.iter().max_by_key(|b| {
+            (b.x - st.block_pos.x) * dx.signum() + (b.z - st.block_pos.z) * dz.signum()
+        }) {
+            far.offset(0, 1, 0)
+        } else {
+            BlockPos::new(
+                st.block_pos.x + dx,
+                st.block_pos.y.clamp(56, 68),
+                st.block_pos.z + dz,
+            )
+        };
         bb.last_decision = format!("blaze:patrol({},{},{})", target.x, target.y, target.z);
-        let _ = navigate_step_blocking(ctl, bb, target, 4, 20);
+        let _ = navigate_step_blocking(ctl, bb, target, 4, 25);
     }
     Ok(None)
 }
