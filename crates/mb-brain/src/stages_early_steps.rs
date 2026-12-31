@@ -200,7 +200,10 @@ pub(crate) fn step_fast_iron_kit(
     let nb = b.count("bucket") + b.count("water_bucket") == 0;
     let ns = !b.has_shield_equipped() && b.count("shield") == 0;
     let nf = b.count("flint_and_steel") == 0;
-    let need = 3 * i32::from(np) + 3 * i32::from(nb) + i32::from(ns) + i32::from(nf);
+    let nc =
+        !b.has_item_or_equipped("iron_chestplate") && !b.has_item_or_equipped("diamond_chestplate");
+    let need =
+        3 * i32::from(np) + 3 * i32::from(nb) + i32::from(ns) + i32::from(nf) + 8 * i32::from(nc);
     prune4(c, b);
     if b.count("raw_iron") + b.count("iron_ingot") < need {
         let _ = hunt_iron_golem_pillar(c, b);
@@ -223,6 +226,7 @@ pub(crate) fn step_fast_iron_kit(
     let items = [
         (np, "iron_pickaxe"),
         (ns, "shield"),
+        (nc, "iron_chestplate"),
         (nf, "flint_and_steel"),
         (nb, "bucket"),
     ];
