@@ -292,10 +292,11 @@ pub(crate) fn handle_hostile_combat(
             return Ok(Some(ReflexOutcome::RequestEat(food)));
         }
     }
-    let g = if armor >= 3 { 8.5 } else { 12.0 };
+    let g = if armor >= 3 { 10.5 } else { 13.5 };
     let seal = magma_sp
+        || (crowd >= 1 && st.health < g)
         || (crowd >= 2 && st.health < g + 3.0)
-        || ((wither || ranged >= 2) && st.health < g);
+        || ((wither || ranged >= 2) && st.health < g + 2.0);
     if (seal || (crowd >= 1 && st.health < if armor >= 3 { 16.5 } else { 18.0 }))
         && mdist >= 2.2
         && bb.throwaway_block().is_some()

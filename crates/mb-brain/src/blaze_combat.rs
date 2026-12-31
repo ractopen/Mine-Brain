@@ -354,9 +354,15 @@ pub(crate) fn try_nether_ranged_shield(
         let _ = ctl.run_raw(&["jump"]);
     }
     bb.set_shield(ctl, true);
+    let armor_n = bb.snap.armor.iter().filter(|(_, a)| a.is_some()).count();
+    let walk_hp = if armor_n >= 3 { 11.5 } else { 14.5 };
     let cmd: &[&str] = if ranged >= 2 && mdist < 5.0 {
         &["move", "back", "0.45"]
-    } else if hunting && bb.snap.state.health >= 11.0 && mdist > 3.5 {
+    } else if hunting
+        && bb.snap.state.health >= walk_hp
+        && mdist > 3.5
+        && safe_step_toward(bb, bb.snap.state.pos, mpos)
+    {
         &["move", "forward", "0.7"]
     } else {
         &["wait", "6"]

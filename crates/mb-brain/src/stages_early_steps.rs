@@ -202,8 +202,16 @@ pub(crate) fn step_fast_iron_kit(
     let nf = b.count("flint_and_steel") == 0;
     let nc =
         !b.has_item_or_equipped("iron_chestplate") && !b.has_item_or_equipped("diamond_chestplate");
-    let need =
-        3 * i32::from(np) + 3 * i32::from(nb) + i32::from(ns) + i32::from(nf) + 8 * i32::from(nc);
+    let nl =
+        !b.has_item_or_equipped("iron_leggings") && !b.has_item_or_equipped("diamond_leggings");
+    let nh = !b.has_item_or_equipped("iron_helmet") && !b.has_item_or_equipped("diamond_helmet");
+    let need = 3 * i32::from(np)
+        + 3 * i32::from(nb)
+        + i32::from(ns)
+        + i32::from(nf)
+        + 8 * i32::from(nc)
+        + 7 * i32::from(nl)
+        + 5 * i32::from(nh);
     prune4(c, b);
     if b.count("raw_iron") + b.count("iron_ingot") < need {
         let _ = hunt_iron_golem_pillar(c, b);
@@ -232,6 +240,8 @@ pub(crate) fn step_fast_iron_kit(
         (np, "iron_pickaxe"),
         (ns, "shield"),
         (nc, "iron_chestplate"),
+        (nl, "iron_leggings"),
+        (nh, "iron_helmet"),
         (nf, "flint_and_steel"),
         (nb, "bucket"),
     ];

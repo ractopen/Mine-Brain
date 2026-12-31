@@ -147,7 +147,8 @@ pub(crate) fn try_pillbox(
         .chain(std::iter::once(me.offset(0, 2, 0)))
         .filter(|&p| is_air_like(bb.world.name_at(p)))
         .collect();
-    if want_seal && !open.is_empty() {
+    let finish_seal = want_seal || (open.len() <= 5 && bb.snap.state.health < 16.0);
+    if finish_seal && !open.is_empty() {
         let blk = bb.throwaway_block()?;
         bb.set_shield(ctl, false);
         close_gui(ctl, bb);
