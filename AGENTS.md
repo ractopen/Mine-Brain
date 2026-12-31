@@ -1,6 +1,8 @@
 # Mine-Brain Engineering & Autonomous Training Guide (`AGENTS.md`)
 
-Authoritative manual for developing and training **Mine-Brain** (100% pure-Rust, MIT-licensed, Horizon-Native Game-AI) on **Linux** for **Horizon (Minecraft: Java Edition 26.3 / 1.21.11)**.
+Authoritative manual for developing and training **Mine-Brain** (100% pure-Rust, MIT-licensed, Horizon-Native Game-AI) on **Linux** for the latest **Horizon Stable** release (**Minecraft: Java Edition 26.4.1+**).
+
+> **Branch Policy:** `main` and `dev/mc-26.4` track the latest Horizon Stable release. Older `dev/mc-26.3` is archived since Horizon moved to 26.4.1+.
 
 ---
 
@@ -8,10 +10,10 @@ Authoritative manual for developing and training **Mine-Brain** (100% pure-Rust,
 
 ```text
 crates/
-  mb-protocol/   # Persistent Unix/TCP NDJSON socket, HorizonClient trait, world-keyed run_state.json
+  mb-protocol/   # Persistent Unix/TCP NDJSON socket, 20 Hz diff InputController, HorizonClient trait, run_state.json
   mb-world/      # Incremental WorldCache, slab/stair 3D A*, ballistics, MLG clutch, rules & recipes
-  mb-brain/      # 20 Hz tick loop, Blackboard, Priority Reflex layer, Reactive FSM (Stages 00..09)
-  mb-cli/        # Thin headless `minebrain` binary (`run`, `run-chain`, `status`, `bench`)
+  mb-brain/      # 20 Hz tick loop (100% autonomous by default; LLM optional backup), Blackboard, Reflexes, Stages 00..09
+  mb-cli/        # Terminal-first `minebrain` binary (`tui`, `run`, `status`, `bench`, `recover`)
 params.json      # Hot-reloaded tuning knobs (zero-compile parameter iteration)
 scripts/         # WS2 watcher & token-light digest (`scripts/ws2_digest.sh`)
 ```
@@ -27,7 +29,9 @@ scripts/         # WS2 watcher & token-light digest (`scripts/ws2_digest.sh`)
 
 ## 2. Verified Horizon Socket Invariants
 
-- **Transport:** Persistent Unix socket (`/run/user/1000/horizon-ws2.sock`). Always pass float tile centers `(x + 0.5, y, z + 0.5)` to `goto` (integer NW corners fail).
+- **Transport:** Persistent Unix socket (`/run/user/1000/horizon-control.sock` by default when present, or `HORIZON_SOCKET` override). Always pass float tile centers `(x + 0.5, y, z + 0.5)` to `goto` (integer NW corners fail).
+- **20 Hz Raw Input:** Prefer `InputController` (`key <k> down|up`, `mouse <m> down|up`, `look <yaw> <pitch>`) for diagonal movement, sprint-jumping, and 50 ms reflex preemption.
+- **Crafting Safety:** Always verify `slot 200` matches the exact expected item before shift-clicking; abort and clear `201..=209` on any lag mismatch.
 - **Slot IDs:** Hotbar `0..=8`, main `9..=35`, crafting grid `100..=108` (`100..=103` in 2x2), craft output `200`, furnace `300` (in) / `301` (fuel) / `302` (out), armor `500..=503`, offhand `504`.
 - **Hotbar cluster (`organize_and_pin`):** `0` Sword, `1` Pickaxe, `2` Axe, `3` Shovel, `4` Bow/Flint & Steel/Pearl, `5` Blocks, `6` Torch/Flex swap slot, `7` Water Bucket, `8` Food, Offhand Shield.
 - **Entities & Items:** `kind == "item"` entities carry their stripped item name in `mob_type`. `mouse right down/up` controls shield; `key <k> down/up` supports concurrent movement while breaking.

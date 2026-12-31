@@ -1,14 +1,18 @@
-//! Crafting, pre-placed station scan & reclaim (22m), and non-blocking furnace start/collect.
+//! Crafting station placement (`verify_place`), pre-placed station scan & reclaim (22m),
+//! and recipe / furnace re-exports.
 
 use crate::action::navigate_step_blocking;
 use crate::blackboard::Blackboard;
 use crate::inventory::select_or_swap;
 use crate::trace;
+use crate::verify::verify_place;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
 use mb_world::blocks::{is_air_like, is_liquid, is_passable};
-use mb_world::rules::{ALL_LOGS, ALL_PLANKS, best_tool_for_block, recipe_grid};
+use mb_world::rules::{ALL_LOGS, best_tool_for_block};
 
+pub use crate::craft_recipe::craft_recipe;
+pub(crate) use crate::craft_recipe::craft_recipe_direct;
 pub use crate::smelt::{finish_smelt, start_smelt};
 
 pub(crate) fn find_slot_any(bb: &Blackboard, accepted: &[&str], min_count: i32) -> Option<i32> {
@@ -82,14 +86,12 @@ pub fn pickup_station(ctl: &dyn HorizonClient, bb: &mut Blackboard, pos: BlockPo
         }
         let _ = bb.refresh(ctl);
         if bb.count(station) <= before {
-            // Dropped station bounced slightly away — collect item entities within 6m!
             let _ = ctl.collect(6);
             let _ = bb.refresh(ctl);
         }
     }
 }
 
-/// Pick up any dropped `station` item entity lying on the ground within 10 blocks!
 fn collect_dropped_station(ctl: &dyn HorizonClient, bb: &mut Blackboard, station: &str) -> bool {
     let target = bb
         .snap
@@ -102,7 +104,6 @@ fn collect_dropped_station(ctl: &dyn HorizonClient, bb: &mut Blackboard, station
         let _ = bb.refresh(ctl);
         return bb.count(station) >= 1;
     }
-    // Horizon item entities may have `type == "item"` and item name not in mob_type; sweep nearby items once.
     if bb
         .snap
         .entities
@@ -178,7 +179,7 @@ pub fn ensure_station(
     place_station_spot(ctl, bb, station).map(|p| (p, true))
 }
 
-/// Place a `station` block from inventory onto a nearby dry solid-floor visible spot.
+/// Place a `station` block from inventory onto a nearby dry solid-floor visible spot using `verify_place`.
 pub(crate) fn place_station_spot(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -208,18 +209,13 @@ pub(crate) fn place_station_spot(
                 {
                     continue;
                 }
-                if !is_air_like(b) && is_passable(b) {
-                    let _ = ctl.break_block(p, 2);
-                    let _ = select_or_swap(ctl, bb, station);
-                }
-                if ctl.place(p, Some(station), false).is_ok() {
-                    bb.world.set_block(p, format!("minecraft:{station}"));
+                if verify_place(ctl, bb, p, station, None, false, false).unwrap_or(false) {
                     return Ok(p);
                 }
             }
         }
     }
-    // Tight 1x1 mineshaft fallback: carve 1 safe cardinal wall alcove beside feet and place there!
+    // Tight 1x1 mineshaft fallback: carve 1 safe cardinal wall alcove beside feet and verify place.
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
         let p = cur.offset(dx, 0, dz);
         let below = bb.world.name_at(p.offset(0, -1, 0));
@@ -229,26 +225,21 @@ pub(crate) fn place_station_spot(
             && !is_liquid(above)
             && bb.world.is_safe_break(p)
             && crate::action::break_block_cached(ctl, bb, p, 5)
-            && select_or_swap(ctl, bb, station).unwrap_or(false)
-            && ctl.place(p, Some(station), false).is_ok()
+            && verify_place(ctl, bb, p, station, None, false, false).unwrap_or(false)
         {
-            bb.world.set_block(p, format!("minecraft:{station}"));
             return Ok(p);
         }
     }
-    // Last-resort 1x1 vertical shaft (e.g. broken pickaxe): jump-pillar station under own feet!
+    // Last-resort 1x1 vertical shaft: jump-pillar station under own feet with live AABB verification.
     if is_air_like(bb.world.name_at(cur.offset(0, 2, 0)))
         && select_or_swap(ctl, bb, station).unwrap_or(false)
     {
         let _ = ctl.look(bb.snap.state.yaw, 90.0);
         let _ = ctl.run_raw(&["key", "space", "down"]);
         let _ = ctl.run_raw(&["wait", "4"]);
-        let placed = ctl
-            .place(cur, Some(station), false)
-            .is_ok_and(|v| v.get("ok").and_then(|x| x.as_bool()) != Some(false));
+        let placed = verify_place(ctl, bb, cur, station, None, false, true).unwrap_or(false);
         let _ = ctl.run_raw(&["key", "space", "up"]);
         if placed {
-            bb.world.set_block(cur, format!("minecraft:{station}"));
             return Ok(cur);
         }
     }
@@ -256,160 +247,68 @@ pub(crate) fn place_station_spot(
     Err(CtlError(format!("No dry spot to place {station}")))
 }
 
-fn fill_grid(
-    ctl: &dyn HorizonClient,
-    bb: &mut Blackboard,
-    grid: &[(i32, &[&str])],
-) -> CtlResult<()> {
-    // Verified Horizon crafting result slot is `200` for BOTH 2x2 inventory and 3x3 table.
-    for &(dst_slot, accepted) in grid {
-        let Some(src) = find_slot_any(bb, accepted, 1) else {
-            return Err(CtlError(format!(
-                "Missing ingredient {:?}",
-                accepted.first()
-            )));
-        };
-        ctl.click_slot(src, false, false)?;
-        ctl.click_slot(dst_slot, true, false)?;
-        ctl.click_slot(src, false, false)?;
-        let _ = bb.refresh(ctl);
-    }
-    ctl.click_slot(200, false, true)?;
-    Ok(())
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::craft_recipe::fill_grid;
+    use mb_protocol::MockClient;
+    use mb_world::rules::recipe_grid;
+    use serde_json::json;
 
-/// Craft any 2x2 or 3x3 recipe (auto-converting logs -> planks -> sticks and reclaiming stations).
-pub fn craft_recipe(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) -> CtlResult<()> {
-    if matches!(name, "furnace" | "crafting_table")
-        && reclaim_preplaced_station(ctl, bb, name, 22.0)?
-    {
-        return Ok(());
+    #[test]
+    fn fill_grid_aborts_when_output_slot_is_wrong_recipe() {
+        let mock = MockClient::default();
+        mock.set_response(
+            "state",
+            json!({"x": 0.0, "y": 64.0, "z": 0.0, "health": 20.0, "food": 20, "screen": "crafting_table"}),
+        );
+        mock.set_response(
+            "inventory",
+            json!({
+                "slots": [
+                    {"slot": 0, "item": "minecraft:cobblestone", "count": 3},
+                    {"slot": 1, "item": "minecraft:stick", "count": 2},
+                    {"slot": 200, "item": "minecraft:stone_hoe", "count": 1}
+                ]
+            }),
+        );
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.refresh(&mock).expect("refresh");
+        let (_, grid) = recipe_grid("stone_pickaxe").expect("recipe");
+        let res = fill_grid(&mock, &mut bb, &grid, &["stone_pickaxe"], true);
+        assert!(res.is_err());
+        let cmds = mock.recorded_commands();
+        assert!(
+            !cmds.iter().any(|c| c.contains("click-slot 200")),
+            "must never click slot 200 on recipe mismatch: {cmds:?}"
+        );
     }
-    craft_recipe_direct(ctl, bb, name)
-}
 
-/// Craft `name` directly without skipping via pre-placed station reclaim (used to craft a 2nd furnace).
-pub(crate) fn craft_recipe_direct(
-    ctl: &dyn HorizonClient,
-    bb: &mut Blackboard,
-    name: &str,
-) -> CtlResult<()> {
-    bb.refresh(ctl)?;
-    if crate::action::handle_nav_reflex(ctl, bb)? {
-        return Err(CtlError("interrupted_by_reflex".into()));
+    #[test]
+    fn fill_grid_fails_when_output_count_does_not_increase() {
+        let mock = MockClient::default();
+        mock.set_response(
+            "state",
+            json!({"x": 0.0, "y": 64.0, "z": 0.0, "health": 20.0, "food": 20, "screen": "crafting_table"}),
+        );
+        mock.set_response(
+            "inventory",
+            json!({
+                "slots": [
+                    {"slot": 0, "item": "minecraft:cobblestone", "count": 3},
+                    {"slot": 1, "item": "minecraft:stick", "count": 2},
+                    {"slot": 200, "item": "minecraft:stone_pickaxe", "count": 1}
+                ]
+            }),
+        );
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.refresh(&mock).expect("refresh");
+        let (_, grid) = recipe_grid("stone_pickaxe").expect("recipe");
+        // Clicking slot 200 succeeds at protocol level, but inventory never increases -> must return Err!
+        let res = fill_grid(&mock, &mut bb, &grid, &["stone_pickaxe"], true);
+        assert!(res.is_err(), "must return Err when output count stays 0");
+        let cmds = mock.recorded_commands();
+        assert!(cmds.iter().any(|c| c == "click-slot 200 shift"));
+        assert!(cmds.iter().any(|c| c == "click-slot 100 shift"));
     }
-    if bb.free_slots() < 3 {
-        let _ = crate::inventory::prune_clutter(ctl, bb, 10);
-        let _ = bb.refresh(ctl);
-    }
-    let Some((is_3x3, grid)) = recipe_grid(name) else {
-        return Err(CtlError(format!("Unknown recipe '{name}'")));
-    };
-    if is_3x3
-        && bb.count("crafting_table") == 0
-        && !reclaim_preplaced_station(ctl, bb, "crafting_table", 22.0)?
-    {
-        if bb.wood_plank_equivalents() < 4 && bb.snap.state.is_overworld() {
-            if bb.snap.state.block_pos.y < 60 {
-                let _ = crate::action::surface_to_sky(ctl, bb, 63, 60);
-            }
-            let _ = crate::action::mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 2, 60);
-            let _ = bb.refresh(ctl);
-        }
-        if bb.wood_plank_equivalents() < 4 {
-            return Err(CtlError(format!(
-                "Need >= 4 planks for crafting_table before {name}"
-            )));
-        }
-        craft_recipe_direct(ctl, bb, "crafting_table")?;
-    }
-    // Auto-convert logs -> planks -> sticks (gathering 2 logs in Overworld if wood ran dry!).
-    let need_planks = grid.iter().filter(|(_, a)| *a == ALL_PLANKS).count() as i32;
-    let need_sticks = grid.iter().filter(|(_, a)| *a == ["stick"]).count() as i32;
-    let total_planks_needed = need_planks + ((need_sticks - bb.count("stick")).max(0) + 3) / 4 * 2;
-    if bb.wood_plank_equivalents() < total_planks_needed && bb.snap.state.is_overworld() {
-        if bb.snap.state.block_pos.y < 60 {
-            let _ = crate::action::surface_to_sky(ctl, bb, 63, 60);
-        }
-        let _ = crate::action::mine_targets_until(ctl, bb, ALL_LOGS, ALL_LOGS, 2, 60);
-        let _ = bb.refresh(ctl);
-    }
-    for _ in 0..8 {
-        if bb.count("stick") >= need_sticks || bb.wood_plank_equivalents() < 2 {
-            break;
-        }
-        let before_sticks = bb.count("stick");
-        if bb.count_any(ALL_PLANKS) < 2 && bb.count_any(ALL_LOGS) > 0 {
-            let before_planks = bb.count_any(ALL_PLANKS);
-            craft_2x2_raw(ctl, bb, "planks")?;
-            if bb.count_any(ALL_PLANKS) <= before_planks {
-                return Err(CtlError("No inventory room for crafted planks".into()));
-            }
-        }
-        craft_2x2_raw(ctl, bb, "sticks")?;
-        if bb.count("stick") <= before_sticks {
-            return Err(CtlError("No inventory room for crafted sticks".into()));
-        }
-    }
-    for _ in 0..8 {
-        if bb.count_any(ALL_PLANKS) >= need_planks || bb.count_any(ALL_LOGS) == 0 {
-            break;
-        }
-        let before_planks = bb.count_any(ALL_PLANKS);
-        craft_2x2_raw(ctl, bb, "planks")?;
-        if bb.count_any(ALL_PLANKS) <= before_planks {
-            return Err(CtlError("No inventory room for crafted planks".into()));
-        }
-    }
-    // Pre-check exact ingredient totals BEFORE opening any GUI so we never flash-spam partial grids!
-    let mut needed: Vec<(&[&str], i32)> = Vec::new();
-    for &(_, acc) in &grid {
-        if let Some(entry) = needed.iter_mut().find(|(a, _)| *a == acc) {
-            entry.1 += 1;
-        } else {
-            needed.push((acc, 1));
-        }
-    }
-    for (acc, cnt) in needed {
-        if bb.count_any(acc) < cnt {
-            return Err(CtlError(format!(
-                "Need {cnt}x {:?} for {name} (have {})",
-                acc.first(),
-                bb.count_any(acc)
-            )));
-        }
-    }
-    if !is_3x3 {
-        return craft_2x2_raw(ctl, bb, name);
-    }
-    let (table, placed_new) = ensure_station(ctl, bb, "crafting_table")?;
-    ctl.interact(table, None)?;
-    let res = fill_grid(ctl, bb, &grid);
-    let _ = ctl.close_screen();
-    let _ = bb.refresh(ctl);
-    if (placed_new || bb.count("crafting_table") == 0)
-        && bb
-            .nearest_entity(&["zombie", "skeleton", "creeper", "spider"], 10.0)
-            .is_none()
-    {
-        pickup_station(ctl, bb, table, "crafting_table");
-    }
-    if res.is_err() {
-        trace::action(bb, "craft_fail", name);
-    }
-    res
-}
-
-fn craft_2x2_raw(ctl: &dyn HorizonClient, bb: &mut Blackboard, name: &str) -> CtlResult<()> {
-    let Some((_, grid)) = recipe_grid(name) else {
-        return Err(CtlError(format!("Unknown 2x2 recipe '{name}'")));
-    };
-    ctl.open_inventory()?;
-    let res = fill_grid(ctl, bb, &grid);
-    let _ = ctl.close_screen();
-    let _ = bb.refresh(ctl);
-    if res.is_err() {
-        trace::action(bb, "craft_fail", name);
-    }
-    res
 }

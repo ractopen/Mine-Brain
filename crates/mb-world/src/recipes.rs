@@ -88,6 +88,42 @@ pub fn recipe_grid(name: &str) -> Option<RecipeGrid> {
                 (107, &["stick"]),
             ],
         ),
+        "iron_sword" => (
+            true,
+            vec![
+                (101, &["iron_ingot"]),
+                (104, &["iron_ingot"]),
+                (107, &["stick"]),
+            ],
+        ),
+        "iron_axe" => (
+            true,
+            vec![
+                (100, &["iron_ingot"]),
+                (101, &["iron_ingot"]),
+                (103, &["iron_ingot"]),
+                (104, &["stick"]),
+                (107, &["stick"]),
+            ],
+        ),
+        "iron_boots" => (
+            true,
+            vec![
+                (103, &["iron_ingot"]),
+                (105, &["iron_ingot"]),
+                (106, &["iron_ingot"]),
+                (108, &["iron_ingot"]),
+            ],
+        ),
+        "shears" => (false, vec![(101, &["iron_ingot"]), (102, &["iron_ingot"])]),
+        "iron_ingot_from_nuggets" => (
+            true,
+            (100..=108).map(|s| (s, &["iron_nugget"][..])).collect(),
+        ),
+        "bread" => (
+            true,
+            vec![(103, &["wheat"]), (104, &["wheat"]), (105, &["wheat"])],
+        ),
         "diamond_pickaxe" => (
             true,
             vec![
