@@ -146,6 +146,9 @@ pub(crate) fn run_opportunity(
         OpportunityKind::DiamondVein(p)
         | OpportunityKind::GoldVein(p)
         | OpportunityKind::IronVein(p) => {
+            if bb.free_slots() <= 2 {
+                let _ = crate::inventory::prune_clutter(ctl, bb, 8);
+            }
             if navigate_step_blocking(ctl, bb, p, 2, 10)? {
                 if break_block_cached(ctl, bb, p, 5) {
                     safe_collect_drop(ctl, bb, p, 6);
@@ -159,6 +162,9 @@ pub(crate) fn run_opportunity(
             Ok(())
         }
         OpportunityKind::ValuableDrop(p) => {
+            if bb.free_slots() <= 1 {
+                let _ = crate::inventory::prune_clutter(ctl, bb, 6);
+            }
             let _ = navigate_step_blocking(ctl, bb, p, 1, 8);
             let _ = ctl.collect(4);
             let _ = bb.refresh(ctl);
