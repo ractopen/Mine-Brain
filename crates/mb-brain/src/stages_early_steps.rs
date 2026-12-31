@@ -219,11 +219,20 @@ pub(crate) fn step_fast_iron_kit(
     if take(b) {
         return Ok(None);
     }
-    if b.count("raw_iron") + b.count("iron_ingot") < need
-        && (mine_y(c, b, (&I_ORES, &["raw_iron", "iron_ingot"], need, 200))?
-            || b.count_any(&["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe"]) == 0)
-    {
-        return Ok(None);
+    if b.count("raw_iron") + b.count("iron_ingot") < need {
+        let night_exposed = !b.snap.state.is_daytime()
+            && !b.has_shield_equipped()
+            && b.snap.state.block_pos.y >= 50;
+        let dry_surface = b.snap.state.block_pos.y >= 40
+            && c.find_block("iron_ore", 32).unwrap_or_default().is_empty();
+        if (night_exposed || dry_surface) && dig_y(c, b, 16, 120)? {
+            return Ok(None);
+        }
+        if mine_y(c, b, (&I_ORES, &["raw_iron", "iron_ingot"], need, 200))?
+            || b.count_any(&["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe"]) == 0
+        {
+            return Ok(None);
+        }
     }
     if nf && b.count("flint") == 0 && mine_y(c, b, (&["gravel"], &["flint"], 1, 90))? {
         return Ok(None);

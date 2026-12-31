@@ -285,7 +285,10 @@ pub(crate) fn handle_hostile_combat(
         || (crowd >= 2 && st.health < g + 3.0)
         || ((wither || ranged >= 2) && st.health < g + 2.0)
         || (ranged >= 1 && !shielded && st.health < g);
-    if (seal || (crowd >= 1 && st.health < if armor >= 3 { 16.5 } else { 18.0 }))
+    let can_heal_or_ranged =
+        st.food >= 18 || bb.best_food().is_some() || ranged >= 1 || wither || magma_sp;
+    if can_heal_or_ranged
+        && (seal || (crowd >= 1 && st.health < if armor >= 3 { 16.5 } else { 18.0 }))
         && mdist >= 2.2
         && bb.throwaway_block().is_some()
     {

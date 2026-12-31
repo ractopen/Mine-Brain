@@ -155,13 +155,15 @@ pub(crate) fn try_pillbox(
         let _ = ctl.stop();
         if select_or_swap(ctl, bb, &blk).unwrap_or(false) {
             open.sort_by(|a, b| {
-                (a.x as f64 + 0.5 - mpos.0)
-                    .hypot(a.z as f64 + 0.5 - mpos.2)
-                    .total_cmp(&(b.x as f64 + 0.5 - mpos.0).hypot(b.z as f64 + 0.5 - mpos.2))
+                a.y.cmp(&b.y).then_with(|| {
+                    (a.x as f64 + 0.5 - mpos.0)
+                        .hypot(a.z as f64 + 0.5 - mpos.2)
+                        .total_cmp(&(b.x as f64 + 0.5 - mpos.0).hypot(b.z as f64 + 0.5 - mpos.2))
+                })
             });
             let placed = open
                 .into_iter()
-                .take(2)
+                .take(4)
                 .filter(|&p| {
                     let ok = ctl.place(p, Some(&blk), false).is_ok();
                     if ok {
