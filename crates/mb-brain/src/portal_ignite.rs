@@ -117,6 +117,23 @@ pub fn enter_lit_portal(
         floor = floor.offset(0, -1, 0);
     }
     let cur = bb.snap.state.block_pos;
+    if cur.dist(floor) > 5.0 {
+        if floor.y > cur.y + 4 {
+            let _ = crate::nav_vertical::climb_to_y(ctl, bb, floor.y, 120, false)?;
+            bb.refresh(ctl)?;
+        } else if cur.y > floor.y + 5 {
+            let _ = crate::portal::safe_dig_down_to(ctl, bb, floor.y + 1, 90, false)?;
+            bb.refresh(ctl)?;
+        }
+        let now = bb.snap.state.block_pos;
+        let nav_t = (now.dist(floor) as u64 + 20).clamp(24, 150);
+        let _ = navigate_step_blocking(ctl, bb, floor, 2, nav_t)?;
+        bb.refresh(ctl)?;
+        if check_loop_reflex(ctl, bb)? == NavCheck::YieldUser {
+            return Ok(false);
+        }
+    }
+    let cur = bb.snap.state.block_pos;
     let _ = bb.world.sync_box(ctl, floor, 4, 4);
     let mut approaches = [
         floor.offset(0, 0, -1),

@@ -234,13 +234,15 @@ pub fn gather_obsidian(
     timeout_s: u64,
 ) -> CtlResult<bool> {
     let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 8, 6);
-    if !ctl
-        .find_block("nether_portal", 96)
+    if let Some(&p) = ctl
+        .find_block("nether_portal", 128)
         .unwrap_or_default()
-        .is_empty()
-        || find_existing_unlit_frame(bb).is_some()
-        || try_repair_and_enter_ruined_portal(ctl, bb)?
+        .first()
+        && crate::portal_ignite::enter_lit_portal(ctl, bb, p, true)?
     {
+        return Ok(true);
+    }
+    if find_existing_unlit_frame(bb).is_some() || try_repair_and_enter_ruined_portal(ctl, bb)? {
         return Ok(true);
     }
     let (start, deadline) = (Instant::now(), Duration::from_secs(timeout_s.max(60)));

@@ -208,11 +208,16 @@ pub(crate) fn step_fast_iron_kit(
     if b.count("raw_iron") + b.count("iron_ingot") < need {
         let _ = hunt_iron_golem_pillar(c, b);
     }
-    if take(b)
-        || (b.count("raw_iron") + b.count("iron_ingot") < need
-            && mine_y(c, b, (&I_ORES, &["raw_iron", "iron_ingot"], need, 200))?)
-        || (nf && b.count("flint") == 0 && mine_y(c, b, (&["gravel"], &["flint"], 1, 90))?)
+    if take(b) {
+        return Ok(None);
+    }
+    if b.count("raw_iron") + b.count("iron_ingot") < need
+        && (mine_y(c, b, (&I_ORES, &["raw_iron", "iron_ingot"], need, 200))?
+            || b.count_any(&["stone_pickaxe", "iron_pickaxe", "diamond_pickaxe"]) == 0)
     {
+        return Ok(None);
+    }
+    if nf && b.count("flint") == 0 && mine_y(c, b, (&["gravel"], &["flint"], 1, 90))? {
         return Ok(None);
     }
     if b.count("iron_ingot") < need && b.count("raw_iron") > 0 && !take(b) {

@@ -72,13 +72,12 @@ pub fn build_and_enter_portal_to(
         return Ok(true);
     }
     if let Some(&p) = ctl
-        .find_block("nether_portal", 96)
+        .find_block("nether_portal", 128)
         .unwrap_or_default()
         .first()
+        && enter_lit_portal(ctl, bb, p, target_nether)?
     {
-        if enter_lit_portal(ctl, bb, p, target_nether)? {
-            return Ok(true);
-        }
+        return Ok(true);
     }
     if let Some((interior, stand, is_z_axis)) = find_existing_unlit_frame(bb) {
         return ignite_and_enter(ctl, bb, interior, stand, is_z_axis, target_nether);
