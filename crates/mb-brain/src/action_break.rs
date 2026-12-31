@@ -157,22 +157,24 @@ pub fn break_batch_continuous(
     if bb.snap.state.user_takeover_active {
         return 0;
     }
-    let mut todo: Vec<(BlockPos, String)> = Vec::with_capacity(targets.len());
-    for &p in targets {
+    let mut todo: Vec<(usize, BlockPos, String)> = Vec::with_capacity(targets.len());
+    let mut stop_idx = targets.len();
+    for (ti, &p) in targets.iter().enumerate() {
         let blk = bb.world.name_at(p).to_string();
         if is_air_like(&blk) || is_passable(&blk) {
             continue;
         }
         if !can_harvest(&blk, &bb.snap.slots) {
+            stop_idx = ti;
             break;
         }
-        todo.push((p, blk));
+        todo.push((ti, p, blk));
     }
     if todo.is_empty() {
-        return targets.len();
+        return stop_idx;
     }
-    let _ = select_tool_for_break(ctl, bb, &todo[0].1);
-    let first = todo[0].0;
+    let _ = select_tool_for_break(ctl, bb, &todo[0].2);
+    let first = todo[0].1;
     let _ = ctl.look_at(
         first.x as f64 + 0.5,
         first.y as f64 + 0.5,
@@ -183,14 +185,15 @@ pub fn break_batch_continuous(
         let _ = ctl.run_raw(&["key", "w", "down"]);
     }
 
-    let mut broken = 0usize;
+    let mut cleared = stop_idx;
     let mut aborted = false;
     let per_limit = Duration::from_millis(per_block_ms.max(800));
     let mut last_reflex = Instant::now();
+    let todo_pos: Vec<(BlockPos, String)> = todo.iter().map(|(_, p, b)| (*p, b.clone())).collect();
 
-    for (idx, (pos, blk)) in todo.iter().enumerate() {
+    for (idx, (ti, pos, blk)) in todo.iter().enumerate() {
         if bb.snap.state.user_takeover_active {
-            aborted = true;
+            cleared = *ti;
             break;
         }
         if idx > 0 {
@@ -212,7 +215,7 @@ pub fn break_batch_continuous(
                     aborted = true;
                     break;
                 }
-                check_batch_occlusion(ctl, bb, *pos, &todo, st.looking_at_block.as_ref());
+                check_batch_occlusion(ctl, bb, *pos, &todo_pos, st.looking_at_block.as_ref());
                 let head = st.block_pos.offset(0, 1, 0);
                 if ctl
                     .block(head)
@@ -235,28 +238,29 @@ pub fn break_batch_continuous(
                     break;
                 }
             }
-            if hold_w && last_aim.elapsed() >= Duration::from_millis(250) {
+            if hold_w && last_aim.elapsed() >= Duration::from_millis(120) {
                 let _ = ctl.look_at(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5);
                 last_aim = Instant::now();
             }
             std::thread::sleep(Duration::from_millis(45));
         }
         if aborted {
+            cleared = *ti;
             break;
         }
         if popped {
             bb.world.clear_block(*pos);
             trace::break_event(bb, true, *pos, blk);
-            broken += 1;
             if matches!(blk.as_str(), "gravel" | "sand" | "red_sand") {
                 clear_falling_collapse(ctl, bb, *pos);
             }
             if check_exposed_lava(ctl, bb, *pos) {
-                aborted = true;
+                cleared = ti + 1;
                 break;
             }
         } else {
             trace::break_event(bb, false, *pos, blk);
+            cleared = *ti;
             break;
         }
     }
@@ -265,11 +269,7 @@ pub fn break_batch_continuous(
         let _ = ctl.run_raw(&["key", "w", "up"]);
     }
     let _ = ctl.run_raw(&["mouse", "left", "up"]);
-    if !aborted && broken == todo.len() {
-        targets.len()
-    } else {
-        broken
-    }
+    cleared
 }
 
 #[cfg(test)]

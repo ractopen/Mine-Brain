@@ -130,19 +130,37 @@ pub(crate) fn execute_mine_step(
         .chain((step.pos.y > prev.y).then(|| prev.offset(0, 2, 0)))
         .chain([step.pos.offset(0, 1, 0), step.pos])
         .collect();
-    let (need, mut dst, mut adv) = (batch.len(), step.pos, 1usize);
-    if hold_w
-        && let Some(nx) = steps.get(i + 1).filter(|n| {
-            n.kind == MoveKind::Mine
-                && n.pos.y == step.pos.y
-                && safe_floor(bb, n.pos)
-                && cur.dist(n.pos) <= 3.5
-        })
-    {
-        batch.extend([nx.pos.offset(0, 1, 0), nx.pos]);
-        (dst, adv) = (nx.pos, 2);
+    let mut col_ends: Vec<(usize, BlockPos)> = vec![(batch.len(), step.pos)];
+    let need = batch.len();
+    if hold_w {
+        let dir = (step.pos.x - prev.x, step.pos.z - prev.z);
+        let mut last = step.pos;
+        for k in 1..6usize {
+            let Some(nx) = steps.get(i + k) else { break };
+            if nx.kind != MoveKind::Mine
+                || nx.pos.y != step.pos.y
+                || (nx.pos.x - last.x, nx.pos.z - last.z) != dir
+                || !safe_floor(bb, nx.pos)
+                || bb.world.is_hazard_at(nx.pos)
+            {
+                break;
+            }
+            batch.extend([nx.pos.offset(0, 1, 0), nx.pos]);
+            col_ends.push((batch.len(), nx.pos));
+            last = nx.pos;
+        }
     }
     let got = break_batch_continuous(ctl, bb, &batch, hold_w, 4500);
+    if got < need {
+        let _ = bb.world.sync_box(ctl, cur, 6, 4);
+        return Ok(Some((prev, 0)));
+    }
+    let (mut dst, mut adv) = (step.pos, 1usize);
+    for (idx, &(end_n, col_pos)) in col_ends.iter().enumerate() {
+        if got >= end_n {
+            (dst, adv) = (col_pos, idx + 1);
+        }
+    }
     let head = dst.offset(0, 1, 0);
     if ctl
         .block(head)
@@ -150,14 +168,9 @@ pub(crate) fn execute_mine_step(
     {
         let _ = break_block_cached(ctl, bb, head, 4);
     }
-    if got < need {
-        let _ = bb.world.sync_box(ctl, cur, 6, 4);
-        return Ok(Some((prev, 0)));
+    if ctl.state().map_or(true, |s| s.block_pos.dist(dst) > 0.75) {
+        let _ = ctl.goto(dst, 0.55, true, 3);
     }
-    if got < batch.len() {
-        (dst, adv) = (step.pos, 1);
-    }
-    let _ = ctl.goto(dst, 0.55, true, 3);
     Ok(Some((dst, adv)))
 }
 
