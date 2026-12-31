@@ -187,7 +187,12 @@ fn col_ok(b: &Blackboard, p: BlockPos) -> bool {
     no_haz && catch
 }
 
-fn find_solid_col(b: &Blackboard, cur: BlockPos, radii: &[i32]) -> Option<BlockPos> {
+fn find_solid_col(
+    b: &Blackboard,
+    cur: BlockPos,
+    radii: &[i32],
+    skip: &std::collections::HashSet<BlockPos>,
+) -> Option<BlockPos> {
     for &r in radii {
         for (dx, dz) in [
             (r, 0),
@@ -200,7 +205,7 @@ fn find_solid_col(b: &Blackboard, cur: BlockPos, radii: &[i32]) -> Option<BlockP
             (-r, -r),
         ] {
             let cand = cur.offset(dx, 0, dz);
-            if col_ok(b, cand) {
+            if !skip.contains(&cand) && col_ok(b, cand) {
                 return Some(cand);
             }
         }
@@ -218,6 +223,7 @@ pub fn safe_dig_down_to(
 ) -> CtlResult<bool> {
     let (start, deadline) = (Instant::now(), Duration::from_secs(timeout_s.max(30)));
     let (mut step_n, mut sidestep, mut last_y, mut same_y) = (0u32, 0usize, i32::MAX, 0u8);
+    let mut tried_cols = std::collections::HashSet::new();
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
         match check_loop_reflex(ctl, bb)? {
@@ -231,6 +237,7 @@ pub fn safe_dig_down_to(
         }
         if cur.y < last_y {
             (last_y, same_y) = (cur.y, 0);
+            tried_cols.clear();
         } else {
             same_y += 1;
         }
@@ -302,24 +309,32 @@ pub fn safe_dig_down_to(
             trace::nav_event(bb, "nav_stall", "dig_down_ledge", below, 1.0);
             same_y = 0;
         }
-        let dest = find_solid_col(bb, cur, &[3, 6, 9, 14, 20]).or_else(|| {
+        let dest = find_solid_col(bb, cur, &[1, 2, 3, 5, 8, 12, 16], &tried_cols).or_else(|| {
             let _ = bb.world.sync_box(ctl, cur, 18, 8);
-            find_solid_col(bb, cur, &[4, 8, 12, 16])
+            find_solid_col(bb, cur, &[1, 2, 4, 8, 12, 16], &tried_cols)
         });
         let goal = dest.unwrap_or_else(|| {
-            let (dx, dz) = [(12, 0), (0, 12), (12, 12)][sidestep % 3];
+            let (dx, dz) = [(8, 0), (0, 8), (-8, 0), (0, -8)][sidestep % 4];
             sidestep += 1;
             cur.offset(dx, 0, dz)
         });
-        if !navigate_step_blocking(ctl, bb, goal, 1, 20)? || bb.snap.state.block_pos == cur {
-            let dx = (goal.x - cur.x).signum();
-            let dz = if dx == 0 {
-                (goal.z - cur.z).signum()
+        let reached = navigate_step_blocking(ctl, bb, goal, 0, 16)?;
+        let _ = bb.refresh(ctl);
+        let now = bb.snap.state.block_pos;
+        let _ = bb.world.sync_box(ctl, now, 6, 8);
+        if !reached || !col_ok(bb, now) {
+            tried_cols.insert(goal);
+            let mut dx = (goal.x - now.x).signum();
+            let mut dz = if dx == 0 {
+                (goal.z - now.z).signum()
             } else {
                 0
             };
-            let (dx, dz) = if dx == 0 && dz == 0 { (1, 0) } else { (dx, dz) };
-            for p in [cur.offset(dx, 1, dz), cur.offset(dx, 0, dz)] {
+            if dx == 0 && dz == 0 {
+                (dx, dz) = [(1, 0), (0, 1), (-1, 0), (0, -1)][sidestep % 4];
+                sidestep += 1;
+            }
+            for p in [now.offset(dx, 1, dz), now.offset(dx, 0, dz)] {
                 if ctl
                     .block(p)
                     .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b) && !is_unbreakable(&b))
@@ -327,9 +342,9 @@ pub fn safe_dig_down_to(
                     let _ = break_block_cached(ctl, bb, p, 6);
                 }
             }
-            let _ = ctl.goto(cur.offset(dx, 0, dz), 0.4, false, 3);
+            let _ = ctl.goto(now.offset(dx, 0, dz), 0.35, false, 3);
+            let _ = bb.world.sync_box(ctl, now.offset(dx, 0, dz), 6, 8);
         }
-        let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 6, 8);
     }
     Ok(bb.snap.state.block_pos.y <= target_y)
 }

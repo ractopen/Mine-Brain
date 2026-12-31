@@ -125,7 +125,10 @@ pub fn steer_toward(
     } else if delta < -180.0 {
         delta += 360.0;
     }
-    let smooth_yaw = cur_yaw + delta.clamp(-28.0, 28.0);
+    let mut smooth_yaw = (cur_yaw + delta.clamp(-28.0, 28.0)).rem_euclid(360.0);
+    if smooth_yaw > 180.0 {
+        smooth_yaw -= 360.0;
+    }
 
     let mut state = InputState::default().with_look(smooth_yaw, pitch);
     if delta.abs() <= 65.0 {
