@@ -226,10 +226,21 @@ pub(crate) fn step_wood_bootstrap(c: &dyn HorizonClient, b: &mut Blackboard) -> 
         if surf_y || mine_y || take(b) {
             return Ok(());
         }
+        b.refresh(c)?;
     }
-    if !take(b) && st >= 3 {
+    let (st2, pl2) = (b.count_any(STONE_MATS), b.wood_plank_equivalents());
+    let has_tbl2 = b.count("crafting_table") >= 1;
+    let can_st2 = st2 >= 3 && (b.count("stick") >= 2 || pl2 >= 2) && (has_tbl2 || pl2 >= 6);
+    let min_p2 = if !has_tbl2 {
+        9
+    } else if b.count("stick") >= 2 {
+        3
+    } else {
+        5
+    };
+    if !take(b) && can_st2 {
         craft_recipe(c, b, "stone_pickaxe")?;
-    } else if !take(b) && pl >= 3 {
+    } else if !take(b) && pl2 >= min_p2 {
         craft_recipe(c, b, "wooden_pickaxe")?;
     }
     if !take(b) {
