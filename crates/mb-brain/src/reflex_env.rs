@@ -169,11 +169,16 @@ pub(crate) fn try_lava_fire_escape(
     close_gui(ctl, bb);
     let _ = ctl.stop();
     if !st.is_nether() && bb.count("water_bucket") > 0 && select_or_swap(ctl, bb, "water_bucket")? {
-        let _ = ctl.look(st.yaw, 85.0);
-        let _ = ctl.use_item();
-        let _ = ctl.run_raw(&["wait", "4"]);
+        let placed = ctl
+            .place(fp.offset(0, 1, 0), Some("water_bucket"), false)
+            .is_ok()
+            || ctl.place(fp, Some("water_bucket"), false).is_ok();
+        if !placed {
+            let _ = ctl.look(st.yaw, 85.0);
+            let _ = ctl.use_item();
+        }
+        let _ = ctl.run_raw(&["wait", "3"]);
         let _ = bb.world.sync_box(ctl, fp, 4, 3);
-        return Ok(Some(ReflexOutcome::Handled("lava_escape")));
     }
     if let Some(sp) = find_dry_shore(bb, fp) {
         let _ = ctl.look_at(sp.x as f64 + 0.5, sp.y as f64 + 0.5, sp.z as f64 + 0.5);
@@ -184,6 +189,8 @@ pub(crate) fn try_lava_fire_escape(
     {
         let _ = ctl.run_raw(&["jump"]);
         let _ = ctl.place(fp, Some(&blk), false);
+    } else {
+        let _ = ctl.run_raw(&["move", "forward", "0.8", "--sprint", "--jump"]);
     }
     Ok(Some(ReflexOutcome::Handled("lava_escape")))
 }

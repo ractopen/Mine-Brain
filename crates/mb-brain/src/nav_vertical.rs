@@ -253,6 +253,8 @@ pub fn climb_to_y(
             }
         }
         let (dx, dz) = DIRS[dir_i % 4];
+        let step_flr = cur.offset(dx, 0, dz);
+        let below_flr = cur.offset(dx, -1, dz);
         let cols = [
             cur.offset(0, 2, 0),
             cur.offset(dx, 1, dz),
@@ -261,6 +263,7 @@ pub fn climb_to_y(
         ];
         if cols
             .iter()
+            .chain([&step_flr, &below_flr])
             .any(|&p| is_liquid(bb.world.name_at(p)) || is_hazard(bb.world.name_at(p)))
             || !(break_block_cached(ctl, bb, cols[0], 5)
                 && break_block_cached(ctl, bb, cols[1], 5)
@@ -274,11 +277,18 @@ pub fn climb_to_y(
             }
             continue;
         }
-        let step_flr = cur.offset(dx, 0, dz);
-        if is_air_like(bb.world.name_at(step_flr))
-            && let Some(blk) = bb.throwaway_block()
-        {
-            let _ = verify_place(ctl, bb, step_flr, &blk, None, false, false);
+        if is_air_like(bb.world.name_at(step_flr)) || is_passable(bb.world.name_at(step_flr)) {
+            let placed = bb.throwaway_block().is_some_and(|blk| {
+                verify_place(ctl, bb, step_flr, &blk, None, false, false).unwrap_or(false)
+            });
+            if !placed {
+                dir_i += 1;
+                stuck += 1;
+                if stuck >= 12 {
+                    return Ok(false);
+                }
+                continue;
+            }
         }
         let _ = ctl.goto(cur.offset(dx, 1, dz), 0.3, false, 4);
         bb.refresh(ctl)?;
