@@ -292,6 +292,10 @@ pub fn gather_obsidian(
                 })
             });
         if let Some(opos) = nearby_obs {
+            if cur.y > opos.y + 5 {
+                let _ = crate::portal::safe_dig_down_to(ctl, bb, opos.y + 1, 60, false)?;
+                bb.refresh(ctl)?;
+            }
             let _ = navigate_step_blocking(ctl, bb, opos, 2, 28)?;
             let _ = bb.world.sync_box(ctl, opos, 6, 4);
             if try_repair_and_enter_ruined_portal(ctl, bb)? {
