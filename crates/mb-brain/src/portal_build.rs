@@ -5,7 +5,9 @@ use crate::blackboard::Blackboard;
 use crate::nav::navigate_step_blocking;
 use crate::nav_walk::check_loop_reflex;
 use crate::portal::safe_dig_down_to;
-use crate::portal_ignite::{find_deep_lava_lake, ignite_and_enter, place_verified};
+use crate::portal_ignite::{
+    enter_lit_portal, find_deep_lava_lake, ignite_and_enter, place_verified,
+};
 use mb_protocol::client::HorizonClient;
 use mb_protocol::types::{BlockPos, CtlError, CtlResult};
 use mb_world::blocks::{is_air_like, is_hazard, is_liquid, is_passable};
@@ -74,10 +76,7 @@ pub fn build_and_enter_portal_to(
         .unwrap_or_default()
         .first()
     {
-        let _ = navigate_step_blocking(ctl, bb, p, 1, 25);
-        let _ = ctl.goto(p, 0.35, false, 6);
-        bb.refresh(ctl)?;
-        if in_target(bb) {
+        if enter_lit_portal(ctl, bb, p, target_nether)? {
             return Ok(true);
         }
     }

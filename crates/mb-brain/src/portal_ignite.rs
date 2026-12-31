@@ -98,9 +98,62 @@ pub fn ignite_and_enter(
         }
         return Ok(false);
     }
-    let _ = ctl.goto(interior, 0.35, false, 8);
+    enter_lit_portal(ctl, bb, interior, target_nether)
+}
+
+/// Walk cleanly into an already-lit `nether_portal` block: drop to the lowest portal floor Y,
+/// clear any non-obsidian scaffold blocks on the player's approach side, bridge any 1-block pit,
+/// step directly inside the purple portal blocks, and wait for dimension transition.
+pub fn enter_lit_portal(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    portal_hit: BlockPos,
+    target_nether: bool,
+) -> CtlResult<bool> {
+    let mut floor = portal_hit;
+    while floor.y > -60
+        && ctl.block(floor.offset(0, -1, 0)).ok().as_deref() == Some("nether_portal")
+    {
+        floor = floor.offset(0, -1, 0);
+    }
+    let cur = bb.snap.state.block_pos;
+    let _ = bb.world.sync_box(ctl, floor, 4, 4);
+    let mut approaches = [
+        floor.offset(0, 0, -1),
+        floor.offset(0, 0, 1),
+        floor.offset(-1, 0, 0),
+        floor.offset(1, 0, 0),
+    ];
+    approaches.sort_by(|a, b| a.dist2(cur).total_cmp(&b.dist2(cur)));
+    for ap in approaches {
+        let b0 = ctl.block(ap).unwrap_or_default();
+        if b0 == "obsidian" || b0 == "nether_portal" {
+            continue;
+        }
+        for dy in [1, 0] {
+            let p = ap.offset(0, dy, 0);
+            if let Ok(bn) = ctl.block(p)
+                && !is_air_like(&bn)
+                && !is_passable(&bn)
+                && !is_liquid(&bn)
+                && bn != "obsidian"
+            {
+                let _ = break_block_cached(ctl, bb, p, 5);
+            }
+        }
+        let sub = ap.offset(0, -1, 0);
+        if let Ok(sb) = ctl.block(sub)
+            && (is_air_like(&sb) || is_passable(&sb) || is_liquid(&sb))
+            && let Some(blk) = bb.throwaway_block()
+        {
+            let _ = verify_place(ctl, bb, sub, &blk, None, false, false);
+        }
+        break;
+    }
+    let _ = navigate_step_blocking(ctl, bb, floor, 1, 16);
+    let _ = ctl.goto(floor, 0.25, false, 6);
     let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_secs(8) {
+    while t0.elapsed() < Duration::from_secs(9) {
         bb.refresh(ctl)?;
         if check_loop_reflex(ctl, bb)? == NavCheck::YieldUser {
             return Ok(false);
@@ -111,6 +164,18 @@ pub fn ignite_and_enter(
             bb.snap.state.is_overworld()
         } {
             return Ok(true);
+        }
+        let pos = bb.snap.state.block_pos;
+        if ctl.block(pos).ok().as_deref() != Some("nether_portal") {
+            let _ = ctl.look_at(
+                floor.x as f64 + 0.5,
+                floor.y as f64 + 1.0,
+                floor.z as f64 + 0.5,
+            );
+            let _ = ctl.run_raw(&["move", "forward", "0.55"]);
+            let _ = ctl.goto(floor, 0.2, false, 3);
+        } else {
+            std::thread::sleep(Duration::from_millis(250));
         }
     }
     Ok(false)
