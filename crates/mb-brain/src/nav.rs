@@ -314,18 +314,53 @@ pub fn mine_targets_until(
         }
         if bb.target_queue.is_stale() {
             let no_p = bb.throwaway_block().is_none();
-            let cands = blocks
-                .iter()
-                .filter_map(|&b| ctl.find_block(b, 48).ok())
-                .flatten()
-                .filter(|p| {
-                    !bb.bad_targets.contains(p) && p.y >= -58 && (!no_p || p.y <= cur.y + 3)
-                })
-                .collect();
+            let scan = |rad: i32| -> Vec<BlockPos> {
+                blocks
+                    .iter()
+                    .filter(|b| blocks.len() <= 8 || !b.starts_with("stripped_"))
+                    .filter_map(|&b| ctl.find_block(b, rad).ok())
+                    .flatten()
+                    .filter(|p| {
+                        !bb.bad_targets.contains(p)
+                            && p.y >= -58
+                            && (!no_p || p.hdist(cur) > 4.0 || p.y <= cur.y + 3)
+                    })
+                    .collect()
+            };
+            let mut cands = scan(48);
+            if cands.is_empty() {
+                cands = scan(128);
+            }
             bb.target_queue.refill(cur, cands, 16);
         }
         let Some(target) = bb.target_queue.pop_valid(&bb.bad_targets) else {
-            return Ok(bb.count_any(count_items) >= target_count);
+            const DIRS: [(i32, i32); 8] = [
+                (36, 0),
+                (0, 36),
+                (-36, 0),
+                (0, -36),
+                (26, 26),
+                (-26, 26),
+                (-26, -26),
+                (26, -26),
+            ];
+            let (dx, dz) = DIRS
+                .iter()
+                .copied()
+                .find(|&(x, z)| {
+                    !bb.visited_cells
+                        .contains(&((cur.x + x) >> 4, (cur.z + z) >> 4))
+                })
+                .unwrap_or(DIRS[(iter as usize) % DIRS.len()]);
+            let exp = BlockPos::new(cur.x + dx, cur.y, cur.z + dz);
+            trace::nav_event(bb, "mine_explore", "no_target_128m", exp, 0.0);
+            if !navigate_step_blocking(ctl, bb, exp, 6, 12)? {
+                let _ = ctl.goto(exp, 5.0, bb.snap.state.food > 6, 6);
+            }
+            if bb.snap.state.user_takeover_active || iter >= 4 {
+                return Ok(bb.count_any(count_items) >= target_count);
+            }
+            continue;
         };
         let nav_goal =
             if bb.throwaway_block().is_none() && (cur.y + 2..=cur.y + 4).contains(&target.y) {
@@ -338,11 +373,14 @@ pub fn mine_targets_until(
         } else {
             1
         };
+        let start_d = cur.dist(target);
         if !navigate_step_blocking(ctl, bb, nav_goal, r, 26)? {
             if bb.snap.state.user_takeover_active {
                 return Ok(false);
             }
-            bb.bad_targets.insert(target);
+            if bb.snap.state.block_pos.dist(target) + 4.0 >= start_d {
+                bb.bad_targets.insert(target);
+            }
         }
     }
     Ok(bb.count_any(count_items) >= target_count)

@@ -221,3 +221,30 @@ fn smelt_wait_and_handle_nav_reflex_yield_cleanly_on_takeover() {
         .expect("tick yields cleanly without Err");
     assert_eq!(st, ActionStatus::Done);
 }
+
+#[test]
+fn mine_targets_until_expands_radius_and_explores_when_empty() {
+    let mock = MockClient::default();
+    mock.set_response(
+        "state",
+        json!({
+            "dimension": "minecraft:overworld",
+            "screen": "playing",
+            "player": { "health": 20.0, "food": 20, "pos": [0.5, 134.0, 0.5] }
+        }),
+    );
+    mock.set_response("inventory", json!({"slots": []}));
+    mock.set_response("entities", json!({"entities": []}));
+    let mut bb = Blackboard::new(true, 8.0);
+    bb.refresh(&mock).expect("refresh");
+    let _ = crate::nav::mine_targets_until(&mock, &mut bb, &["oak_log"], &["oak_log"], 3, 1);
+    let cmds = mock.recorded_commands();
+    assert!(
+        cmds.iter().any(|c| c == "find-block oak_log 128"),
+        "must expand find-block radius to 128m when 48m is empty: {cmds:?}"
+    );
+    assert!(
+        cmds.iter().any(|c| c.starts_with("goto ")),
+        "must issue exploration movement when no targets within 128m: {cmds:?}"
+    );
+}
