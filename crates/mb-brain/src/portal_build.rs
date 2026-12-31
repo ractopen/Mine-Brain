@@ -72,7 +72,7 @@ pub fn build_and_enter_portal_to(
         return Ok(true);
     }
     if let Some(&p) = ctl
-        .find_block("nether_portal", 24)
+        .find_block("nether_portal", 96)
         .unwrap_or_default()
         .first()
     {

@@ -92,7 +92,7 @@ pub(crate) fn step_stone_and_loot(c: &dyn HorizonClient, b: &mut Blackboard) -> 
             pin(c, b)?;
         }
     }
-    if take(b) || (b.count_any(STONE_MATS) < 15 && mine_y(c, b, (&ST_ORES, STONE_MATS, 15, 120))?) {
+    if take(b) || (b.count_any(STONE_MATS) < 18 && mine_y(c, b, (&ST_ORES, STONE_MATS, 18, 120))?) {
         return Ok(());
     }
     for it in ["stone_sword", "stone_axe", "stone_shovel", "furnace"] {

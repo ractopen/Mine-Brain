@@ -235,7 +235,7 @@ pub fn gather_obsidian(
 ) -> CtlResult<bool> {
     let _ = bb.world.sync_box(ctl, bb.snap.state.block_pos, 8, 6);
     if !ctl
-        .find_block("nether_portal", 24)
+        .find_block("nether_portal", 96)
         .unwrap_or_default()
         .is_empty()
         || find_existing_unlit_frame(bb).is_some()
