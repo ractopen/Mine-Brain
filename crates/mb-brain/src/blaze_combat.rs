@@ -129,7 +129,7 @@ pub(crate) fn step_blaze_combat(
             bb.set_shield(ctl, false);
             let _ = ctl.collect(if ddist <= 3.0 { 4 } else { 8 });
             return Ok(None);
-        } else if !drop_los && safe_far {
+        } else if !drop_los && (safe_far || (ddist <= 3.5 && st.health >= 13.0)) {
             bb.last_decision = format!("blaze:nav_drop(d={ddist:.1})");
             bb.set_shield(ctl, false);
             let _ =
@@ -260,9 +260,13 @@ pub(crate) fn step_blaze_combat(
                 bb.set_shield(ctl, false);
                 let _ = ctl.look_at(bpos.0, bpos.1 + 1.0, bpos.2);
                 let _ = ctl.run_raw(&["move", "forward", "0.3"]);
-            } else if close_blazes <= 2 {
+            } else if close_blazes <= 2 || st.health >= 14.0 {
                 bb.set_shield(ctl, false);
-                let _ = navigate_step_blocking(ctl, bb, bblock, 2, 2);
+                let _ = navigate_step_blocking(ctl, bb, bblock, 2, 3);
+            } else {
+                let _ = ctl.look_at(bpos.0, bpos.1 + 1.1, bpos.2);
+                bb.set_shield(ctl, shielded);
+                let _ = ctl.run_raw(&["move", "back", "0.5"]);
             }
         } else if bdist > 9.0 || close_blazes <= 2 {
             bb.last_decision = format!("blaze:nav_standoff(d={bdist:.1})");
