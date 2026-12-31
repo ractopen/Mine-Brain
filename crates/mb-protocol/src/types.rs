@@ -111,6 +111,15 @@ pub struct PlayerState {
     pub has_night_vision: bool,
     pub time_of_day: i64,
     pub user_takeover_active: bool,
+    pub ticks: u64,
+    pub hurt_time: u32,
+    pub sneaking: bool,
+    pub sprinting: bool,
+    pub looking_at_block: Option<(BlockPos, String, f64)>,
+    pub looking_at_entity: Option<(String, f64)>,
+    pub last_input_origin: String,
+    pub last_user_age_s: Option<f64>,
+    pub user_since_agent: u64,
 }
 
 impl PlayerState {
@@ -136,7 +145,7 @@ impl PlayerState {
     }
 }
 
-/// Normalized inventory slot (`0..=8` hotbar, `9..=35` main, `500..=503` armor, `504` offhand).
+/// Normalized inventory slot (`0..=8` hotbar, `9..=35` main, `560..=563` armor, `564` offhand).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct InventorySlot {
     pub slot: i32,
@@ -161,6 +170,96 @@ pub struct EntityInfo {
     pub pos: (f64, f64, f64),
     pub distance: f64,
     pub health: f64,
+}
+
+/// Live event entry from Horizon `events [--since SEQ]`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HorizonEvent {
+    Screen {
+        seq: u64,
+        tick: u64,
+        from: String,
+        to: String,
+    },
+    Item {
+        seq: u64,
+        tick: u64,
+        item: String,
+        delta: i32,
+    },
+    Hurt {
+        seq: u64,
+        tick: u64,
+        amount: f64,
+        cause: Option<String>,
+        health: f64,
+        position: Option<(f64, f64, f64)>,
+    },
+    Heal {
+        seq: u64,
+        tick: u64,
+        amount: f64,
+        health: f64,
+    },
+    Food {
+        seq: u64,
+        tick: u64,
+        food: i32,
+        delta: i32,
+    },
+    Death {
+        seq: u64,
+        tick: u64,
+        cause: Option<String>,
+        position: Option<(f64, f64, f64)>,
+    },
+    Respawn {
+        seq: u64,
+        tick: u64,
+    },
+    Dimension {
+        seq: u64,
+        tick: u64,
+        from: String,
+        to: String,
+    },
+    World {
+        seq: u64,
+        tick: u64,
+        name: String,
+        state: String,
+    },
+    Chat {
+        seq: u64,
+        tick: u64,
+        text: String,
+    },
+    UserInput {
+        seq: u64,
+        tick: u64,
+        input: String,
+    },
+    Other {
+        seq: u64,
+        tick: u64,
+        kind: String,
+    },
+}
+
+/// Batch returned by Horizon `events [--since SEQ]`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EventBatch {
+    pub events: Vec<HorizonEvent>,
+    pub last: u64,
+    pub skipped: u64,
+}
+
+/// Authoritative active projectile from Horizon `simulation`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProjectileInfo {
+    pub kind: String,
+    pub pos: (f64, f64, f64),
+    pub vel: (f64, f64, f64),
 }
 
 /// Batched single-tick perception snapshot fetched once per tick by `mb-brain`.

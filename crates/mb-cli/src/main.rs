@@ -37,13 +37,35 @@ fn print_usage() {
     eprintln!("  minebrain update [--check]");
 }
 
-fn run_status(sock: &HorizonSocket) -> Result<(), String> {
-    let mut bb = Blackboard::new(true, 8.0);
-    bb.refresh(sock).map_err(|e| e.0)?;
+pub(crate) fn format_status_line(bb: &Blackboard) -> String {
     let st = &bb.snap.state;
-    let stage = select_stage(&bb);
-    println!(
-        "STAGE={} DIM={} POS=[{},{},{}] HP={:.1}/20 FOOD={}/20 AIR={}/300 HELD={} FREE_SLOTS={}",
+    let stage = select_stage(bb);
+    let takeover = lbl(st.user_takeover_active, "active", "idle");
+    let user_age = st
+        .last_user_age_s
+        .map(|a| format!("{a:.1}s"))
+        .unwrap_or_else(|| "none".into());
+    let decision = if !bb.last_decision.trim().is_empty() {
+        bb.last_decision.trim().replace(['\n', '\r'], " ")
+    } else if let Some((bp, blk, dist)) = &st.looking_at_block {
+        format!("look:{blk}@{},{},{}({dist:.1}m)", bp.x, bp.y, bp.z)
+    } else if let Some((ent, dist)) = &st.looking_at_entity {
+        format!("look_ent:{ent}({dist:.1}m)")
+    } else if let Some(busy) = &st.busy {
+        format!("busy:{busy}")
+    } else {
+        "none".into()
+    };
+    let last_evt = if bb.events.last_event_summary.trim().is_empty() {
+        "none".into()
+    } else {
+        bb.events
+            .last_event_summary
+            .trim()
+            .replace(['\n', '\r'], " ")
+    };
+    format!(
+        "STAGE={} DIM={} POS=[{},{},{}] HP={:.1}/20 FOOD={}/20 AIR={}/300 HELD={} FREE_SLOTS={} TAKEOVER={} USER_AGE={} DECISION={} LAST_EVT={}",
         stage.label(),
         st.dimension,
         st.block_pos.x,
@@ -53,8 +75,64 @@ fn run_status(sock: &HorizonSocket) -> Result<(), String> {
         st.food,
         st.air,
         st.held.as_deref().unwrap_or("none"),
-        bb.free_slots()
+        bb.free_slots(),
+        takeover,
+        user_age,
+        decision,
+        last_evt
+    )
+}
+
+pub(crate) fn lbl(on: bool, a: &'static str, b: &'static str) -> &'static str {
+    if on { a } else { b }
+}
+
+fn ne(s: &str) -> &str {
+    if s.trim().is_empty() { "none" } else { s }
+}
+
+pub(crate) fn format_tui_frame(
+    ep: &str,
+    v: &tui::TuiView,
+    logs: &std::collections::VecDeque<String>,
+) -> String {
+    let mode = lbl(v.running, "RUNNING (20 Hz)", "PAUSED");
+    let cheat = lbl(v.cheat, "ON", "OFF");
+    let llm = lbl(v.llm, "ON (backup)", "OFF (autonomous)");
+    let snap = lbl(v.auto_snap, "ON", "OFF (manual)");
+    let age = v
+        .user_age_s
+        .map_or_else(|| "none".into(), |a| format!("{a:.1}s"));
+    let tk = lbl(v.takeover, "ACTIVE", "idle");
+    let (dec, evt) = (ne(&v.decision), ne(&v.last_evt));
+    let pos = format!("[{},{},{}]", v.pos.x, v.pos.y, v.pos.z);
+    let mut out = format!(
+        "\x1b[H\x1b[J========================================================================\r\n\
+         \x20 MINE-BRAIN TUI  |  Horizon-Native Autonomous Engine (MC 26.4.1+)\r\n\
+         ========================================================================\r\n\
+         \x20 Socket  : {ep}\r\n  State   : {mode}  |  Stage: {}\r\n\
+         \x20 Player  : {}  POS={pos}  HP={:.1}/20  FOOD={}/20  FREE={}\r\n\
+         \x20 Takeover: {tk} ({age})  |  Decision: {dec}\r\n  LastEvt : {evt}\r\n\
+         \x20 Toggles : [C] Cheat: {cheat:<4}  [L] LLM: {llm}  [A] Auto-Snap: {snap}\r\n\
+         ------------------------------------------------------------------------\r\n\
+         \x20 Keys: [R] Run/Pause [C] Cheat [L] LLM [A] AutoSnap [K] Snap [B] Rollback [S] Sync [Q] Quit\r\n\
+         ------------------------------------------------------------------------\r\n",
+        v.stage, v.dim, v.hp, v.food, v.free
     );
+    for line in logs {
+        out.push_str(&format!("  > {line}\r\n"));
+    }
+    out
+}
+
+fn status_from_client(ctl: &dyn HorizonClient) -> Result<String, String> {
+    let mut bb = Blackboard::new(true, 8.0);
+    bb.refresh(ctl).map_err(|e| e.0)?;
+    Ok(format_status_line(&bb))
+}
+
+fn run_status(sock: &HorizonSocket) -> Result<(), String> {
+    println!("{}", status_from_client(sock)?);
     Ok(())
 }
 
@@ -196,5 +274,74 @@ fn main() -> ExitCode {
             eprintln!("minebrain error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mb_protocol::types::{BlockPos, InventorySlot};
+
+    #[test]
+    fn status_line_includes_takeover_and_stage() {
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.run_state = Default::default();
+        bb.run_state_path = std::env::temp_dir().join("mb_cli_status_test_run_state.json");
+        bb.snap.state.health = 18.5;
+        bb.snap.state.food = 16;
+        bb.snap.state.air = 300;
+        bb.snap.state.block_pos = BlockPos::new(12, 64, -8);
+        bb.snap.state.dimension = "minecraft:overworld".into();
+        bb.snap.state.held = Some("diamond_pickaxe".into());
+        bb.snap.state.user_takeover_active = true;
+        bb.snap.state.last_user_age_s = Some(0.8);
+        bb.snap.state.looking_at_block = Some((BlockPos::new(13, 64, -8), "oak_log".into(), 2.1));
+        bb.snap.slots.push(InventorySlot {
+            slot: 0,
+            item: "oak_log".into(),
+            count: 4,
+            damage: 0,
+        });
+        bb.events.last_event_summary = "hurt:minecraft:hot_floor:2.0".into();
+
+        let line = format_status_line(&bb);
+        assert!(line.contains("STAGE=00_get_wood"), "got: {line}");
+        assert!(line.contains("TAKEOVER=active"), "got: {line}");
+        assert!(line.contains("USER_AGE=0.8s"), "got: {line}");
+        assert!(
+            line.contains("LAST_EVT=hurt:minecraft:hot_floor:2.0"),
+            "got: {line}"
+        );
+        assert!(
+            line.contains("DECISION=look:oak_log@13,64,-8(2.1m)"),
+            "got: {line}"
+        );
+    }
+
+    #[test]
+    fn tui_frame_displays_takeover_decision_and_last_event() {
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.state.dimension = "minecraft:the_nether".into();
+        bb.snap.state.block_pos = mb_protocol::types::BlockPos::new(10, 64, -20);
+        bb.snap.state.health = 16.5;
+        bb.snap.state.food = 18;
+        bb.snap.state.user_takeover_active = true;
+        bb.snap.state.last_user_age_s = Some(1.2);
+        bb.last_decision = "blaze:shield_walk(d=6.5,n=1)".into();
+        bb.events.last_event_summary = "hurt:lava:2.0".into();
+
+        let view = tui::TuiView::from_bb(&bb, true, &BrainConfig::default());
+        let logs = std::collections::VecDeque::from(["Engine RUNNING.".into()]);
+        let frame = format_tui_frame("Unix(\"/tmp/h.sock\")", &view, &logs);
+        assert!(frame.contains("Takeover: ACTIVE (1.2s)"), "{frame}");
+        assert!(
+            frame.contains("Decision: blaze:shield_walk(d=6.5,n=1)"),
+            "{frame}"
+        );
+        assert!(frame.contains("LastEvt : hurt:lava:2.0"), "{frame}");
+        assert!(
+            frame.contains("OFF (autonomous)") && frame.contains("OFF (manual)"),
+            "{frame}"
+        );
     }
 }

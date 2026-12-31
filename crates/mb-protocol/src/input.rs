@@ -86,6 +86,11 @@ impl InputController {
         Ok(())
     }
 
+    /// True if any key or mouse button is currently held by the controller.
+    pub fn has_active(&self) -> bool {
+        !self.active_keys.is_empty() || !self.active_mouse.is_empty()
+    }
+
     /// Release all currently held keys and mouse buttons.
     pub fn release_all(&mut self, ctl: &dyn HorizonClient) {
         for k in std::mem::take(&mut self.active_keys) {
@@ -97,8 +102,8 @@ impl InputController {
     }
 }
 
-/// Compute Minecraft yaw/pitch from `cur` toward `target` with smooth human turn rate (`<= 24 deg/tick`)
-/// and eye-level horizon pitch (`-8..=+15 deg`). Supports diagonal strafing (`w+a` / `w+d`).
+/// Compute Minecraft yaw/pitch from `cur` toward `target` with smooth human turn rate (`<= 28 deg/tick`)
+/// and eye-level horizon pitch (`-12..=+15 deg`). Supports diagonal strafing (`w+a` / `w+d`).
 pub fn steer_toward(
     cur: (f64, f64, f64),
     cur_yaw: f64,
@@ -120,15 +125,15 @@ pub fn steer_toward(
     } else if delta < -180.0 {
         delta += 360.0;
     }
-    let smooth_yaw = cur_yaw + delta.clamp(-24.0, 24.0);
+    let smooth_yaw = cur_yaw + delta.clamp(-28.0, 28.0);
 
     let mut state = InputState::default().with_look(smooth_yaw, pitch);
-    if delta.abs() <= 45.0 {
+    if delta.abs() <= 65.0 {
         state = state.key("w");
     }
-    if delta > 18.0 && delta < 68.0 {
+    if delta > 15.0 && delta < 75.0 {
         state = state.key("d");
-    } else if delta < -18.0 && delta > -68.0 {
+    } else if delta < -15.0 && delta > -75.0 {
         state = state.key("a");
     }
     if sprint && !sneak {
@@ -179,5 +184,31 @@ mod tests {
         assert!(st.keys.contains("d"));
         assert!(st.keys.contains("ctrl"));
         assert!(st.keys.contains("space"));
+    }
+
+    #[test]
+    fn steer_toward_keeps_moving_during_medium_turns() {
+        // Target at +60 deg yaw (target (-sqrt(3), 0, 1) -> yaw = 60 deg from yaw 0).
+        let st = steer_toward(
+            (0.0, 64.0, 0.0),
+            0.0,
+            (-17.32, 64.0, 10.0),
+            false,
+            false,
+            false,
+        );
+        assert!(st.keys.contains("w"));
+        assert!(st.keys.contains("d"));
+        let (yaw, _) = st.look.expect("look");
+        assert!((yaw - 28.0).abs() < 0.01);
+
+        let mock = MockClient::default();
+        let mut ctrl = InputController::new();
+        assert!(!ctrl.has_active());
+        ctrl.apply(&mock, &InputState::default().key("w"))
+            .expect("apply");
+        assert!(ctrl.has_active());
+        ctrl.release_all(&mock);
+        assert!(!ctrl.has_active());
     }
 }

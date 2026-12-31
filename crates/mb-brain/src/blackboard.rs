@@ -1,11 +1,11 @@
 //! Unified `Blackboard` struct + pre-cached TSP `TargetQueue` + fixed hotbar pins.
 
+use crate::events::EventTracker;
 use crate::params::Params;
 use mb_protocol::client::HorizonClient;
 use mb_protocol::run_state::RunState;
-use mb_protocol::types::{BlockPos, CtlResult, EntityInfo, TickSnapshot, strip_mc_prefix};
+use mb_protocol::types::{BlockPos, CtlResult, TickSnapshot};
 use mb_world::cache::WorldCache;
-use mb_world::rules::{ALL_LOGS, ALL_PLANKS, COOKED_FOODS, RAW_MEATS, THROWAWAY_BLOCKS};
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -116,6 +116,7 @@ pub fn travel_secs(from: BlockPos, to: BlockPos) -> f64 {
 pub struct Blackboard {
     pub snap: TickSnapshot,
     pub world: WorldCache,
+    pub events: EventTracker,
     pub run_state: RunState,
     pub run_state_path: PathBuf,
     pub trash_zones: Vec<(BlockPos, Instant)>,
@@ -137,6 +138,10 @@ pub struct Blackboard {
     pub current_stage: &'static str,
     pub last_decision: String,
     pub fortress_patrol_idx: usize,
+    pub active_opportunity: Option<(BlockPos, Instant)>,
+    pub in_opportunity: bool,
+    pub last_opportunity_poll: Instant,
+    pub last_sync_pos: Option<BlockPos>,
 }
 
 impl Blackboard {
@@ -146,6 +151,7 @@ impl Blackboard {
         Self {
             snap: TickSnapshot::default(),
             world: WorldCache::new(),
+            events: EventTracker::new(),
             run_state,
             run_state_path,
             trash_zones: Vec::new(),
@@ -171,6 +177,10 @@ impl Blackboard {
             current_stage: "init",
             last_decision: String::new(),
             fortress_patrol_idx: 0,
+            active_opportunity: None,
+            in_opportunity: false,
+            last_opportunity_poll: Instant::now() - Duration::from_secs(5),
+            last_sync_pos: None,
         }
     }
 
@@ -186,7 +196,7 @@ impl Blackboard {
         self.run_state.save(&self.run_state_path);
     }
 
-    /// Refresh snapshot + incrementally sync `WorldCache` (only when moved >= 6m or > 6s old).
+    /// Refresh snapshot, poll live events, and sync `WorldCache` (`18x10`) when moved >= 4m or >= 1200ms.
     pub fn refresh(&mut self, ctl: &dyn HorizonClient) -> CtlResult<()> {
         let prev_hp = self.snap.state.health;
         self.snap = ctl.snapshot(22)?;
@@ -217,13 +227,13 @@ impl Blackboard {
             self.last_hp = self.snap.state.health;
         }
         if self.last_dim != self.snap.state.dimension {
-            // Dimension changed: flush voxel cache and record portal arrival coordinates!
             let was_overworld = self.last_dim.contains("overworld");
             self.last_dim = self.snap.state.dimension.clone();
             self.world.clear();
             self.visited_cells.clear();
             self.bad_targets.clear();
             self.target_queue.clear();
+            self.last_sync_pos = None;
             if was_overworld && self.snap.state.is_nether() {
                 let wid = self.world_id().to_string();
                 self.run_state
@@ -231,18 +241,32 @@ impl Blackboard {
                 self.save_run_state();
             }
         }
-        let _ = self
-            .world
-            .ensure_synced(ctl, self.snap.state.block_pos, 14, 10, 6, 6);
+
         let bp = self.snap.state.block_pos;
+        let allow_sync = !self.snap.state.user_takeover_active;
+        self.events.poll(ctl, &mut self.world, bp, allow_sync);
+        if allow_sync {
+            let moved = self.last_sync_pos.is_none_or(|p| p.dist(bp) >= 4.0);
+            if moved {
+                if self.world.sync_box(ctl, bp, 18, 10).is_ok() {
+                    self.last_sync_pos = Some(bp);
+                }
+            } else if self
+                .world
+                .sync_box_if_stale(ctl, bp, 18, 10, 1200)
+                .unwrap_or(false)
+            {
+                self.last_sync_pos = Some(bp);
+            }
+        }
         self.visited_cells
             .insert((bp.x.div_euclid(8), bp.z.div_euclid(8)));
         Ok(())
     }
 
-    /// Hold or release the offhand shield, syncing against live `using_slot` to prevent desync.
+    /// Hold or release the offhand shield, syncing against live `using_slot` (`40` or `564`).
     pub fn set_shield(&mut self, ctl: &dyn HorizonClient, hold: bool) {
-        let live_shield = self.snap.state.using_slot == Some(40);
+        let live_shield = matches!(self.snap.state.using_slot, Some(40) | Some(564));
         if hold && (!self.shield_held || !live_shield) {
             let _ = ctl.run_raw(&["mouse", "right", "down"]);
             self.shield_held = true;
@@ -250,143 +274,5 @@ impl Blackboard {
             let _ = ctl.run_raw(&["mouse", "right", "up"]);
             self.shield_held = false;
         }
-    }
-
-    pub fn count(&self, item: &str) -> i32 {
-        let clean = strip_mc_prefix(item);
-        self.snap
-            .slots
-            .iter()
-            .filter(|s| s.item == clean)
-            .map(|s| s.count)
-            .sum()
-    }
-
-    pub fn count_any(&self, items: &[&str]) -> i32 {
-        self.snap
-            .slots
-            .iter()
-            .filter(|s| items.contains(&s.item.as_str()))
-            .map(|s| s.count)
-            .sum()
-    }
-
-    pub fn wood_plank_equivalents(&self) -> i32 {
-        self.count_any(ALL_LOGS) * 4 + self.count_any(ALL_PLANKS)
-    }
-
-    pub fn has_shield_equipped(&self) -> bool {
-        self.snap.offhand.as_deref() == Some("shield")
-    }
-
-    /// True if `item` is currently worn in any armor slot (`500..=503`) or offhand (`504`).
-    pub fn has_equipped(&self, item: &str) -> bool {
-        let clean = strip_mc_prefix(item);
-        self.snap.offhand.as_deref() == Some(clean)
-            || self
-                .snap
-                .armor
-                .iter()
-                .any(|(_, it)| it.as_deref() == Some(clean))
-    }
-
-    pub fn has_item_or_equipped(&self, item: &str) -> bool {
-        self.count(item) > 0 || self.has_equipped(item)
-    }
-
-    pub fn has_any_bed(&self) -> bool {
-        self.snap
-            .slots
-            .iter()
-            .any(|s| s.count > 0 && s.item.ends_with("_bed"))
-    }
-
-    pub fn free_slots(&self) -> usize {
-        let used = self
-            .snap
-            .slots
-            .iter()
-            .filter(|s| (0..=35).contains(&s.slot) && s.count > 0)
-            .count();
-        36usize.saturating_sub(used)
-    }
-
-    pub fn best_weapon(&self) -> Option<String> {
-        for w in [
-            "netherite_sword",
-            "diamond_sword",
-            "iron_sword",
-            "stone_sword",
-            "diamond_axe",
-            "iron_axe",
-            "stone_axe",
-            "wooden_sword",
-        ] {
-            if self.count(w) > 0 {
-                return Some(w.to_string());
-            }
-        }
-        None
-    }
-
-    pub fn best_cooked_food(&self) -> Option<String> {
-        for &f in COOKED_FOODS {
-            if self.count(f) > 0 {
-                return Some(f.to_string());
-            }
-        }
-        None
-    }
-
-    pub fn best_food(&self) -> Option<String> {
-        if let Some(c) = self.best_cooked_food() {
-            return Some(c);
-        }
-        for &f in RAW_MEATS {
-            if self.count(f) > 0 {
-                return Some(f.to_string());
-            }
-        }
-        None
-    }
-
-    pub fn cooked_food_count(&self) -> i32 {
-        self.count_any(COOKED_FOODS)
-    }
-
-    pub fn any_food_count(&self) -> i32 {
-        self.cooked_food_count() + self.count_any(RAW_MEATS)
-    }
-
-    pub fn throwaway_block(&self) -> Option<String> {
-        for &b in THROWAWAY_BLOCKS {
-            if self.count(b) > 0 {
-                return Some(b.to_string());
-            }
-        }
-        None
-    }
-
-    pub fn nearest_entity<'a>(&'a self, types: &[&str], max_dist: f64) -> Option<&'a EntityInfo> {
-        self.snap
-            .entities
-            .iter()
-            .filter(|e| types.contains(&e.mob_type.as_str()) && e.distance <= max_dist)
-            .min_by(|a, b| a.distance.total_cmp(&b.distance))
-    }
-
-    pub fn record_trash_drop(&mut self, pos: BlockPos) {
-        let now = Instant::now();
-        self.trash_zones
-            .retain(|(_, t)| now.duration_since(*t).as_secs() < 90);
-        self.trash_zones.push((pos, now));
-    }
-
-    pub fn near_recent_trash(&self, pos: BlockPos, radius: f64) -> bool {
-        let r2 = radius * radius;
-        let now = Instant::now();
-        self.trash_zones
-            .iter()
-            .any(|(tp, t)| now.duration_since(*t).as_secs() < 90 && tp.dist2(pos) <= r2)
     }
 }
