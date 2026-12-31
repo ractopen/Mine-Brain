@@ -25,39 +25,9 @@ pub(crate) fn swap_slots(ctl: &dyn HorizonClient, a: i32, b: i32) -> CtlResult<(
 }
 
 /// Select `item` on the hotbar; if in main inventory (`9..=35`), swap into the flex slot (`6`)
-/// or an empty non-core slot so core clustered tools are NEVER clobbered.
-pub fn select_or_swap(ctl: &dyn HorizonClient, bb: &Blackboard, item: &str) -> CtlResult<bool> {
-    if bb
-        .snap
-        .slots
-        .iter()
-        .any(|s| (0..=8).contains(&s.slot) && s.item == item && s.count > 0)
-    {
-        return Ok(ctl.select(item).is_ok());
-    }
-    let Some(hit) = bb
-        .snap
-        .slots
-        .iter()
-        .find(|s| (9..=35).contains(&s.slot) && s.item == item && s.count > 0)
-    else {
-        return Ok(false);
-    };
-    let target_hb = [PIN_TORCH, PIN_UTILITY, PIN_SHOVEL, PIN_AXE]
-        .into_iter()
-        .find(|&hb| !bb.snap.slots.iter().any(|s| s.slot == hb && s.count > 0))
-        .unwrap_or(PIN_TORCH);
-    swap_slots(ctl, hit.slot, target_hb)?;
-    Ok(ctl.select(item).is_ok())
-}
-
-/// Mutable variant of `select_or_swap` that keeps `bb.snap.slots` and `bb.snap.state.held`
-/// synchronized so consecutive placements never swap the item back out of the hotbar.
-pub fn select_or_swap_mut(
-    ctl: &dyn HorizonClient,
-    bb: &mut Blackboard,
-    item: &str,
-) -> CtlResult<bool> {
+/// or an empty non-core slot and keep `bb.snap.slots` + `bb.snap.state.held` synchronized so
+/// consecutive placements never swap the item back out of the hotbar.
+pub fn select_or_swap(ctl: &dyn HorizonClient, bb: &mut Blackboard, item: &str) -> CtlResult<bool> {
     if bb
         .snap
         .slots
@@ -96,6 +66,15 @@ pub fn select_or_swap_mut(
         return Ok(true);
     }
     Ok(false)
+}
+
+/// Alias for `select_or_swap` kept for explicit mutable call sites.
+pub fn select_or_swap_mut(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    item: &str,
+) -> CtlResult<bool> {
+    select_or_swap(ctl, bb, item)
 }
 
 fn best_from_order(bb: &Blackboard, order: &[&str]) -> Option<String> {
@@ -338,5 +317,37 @@ mod tests {
         assert!(names.contains(&"raw_copper"));
         assert!(!names.contains(&"white_bed"));
         assert!(!names.contains(&"golden_boots"));
+    }
+
+    #[test]
+    fn select_or_swap_updates_slots_so_second_call_does_not_undo_swap() {
+        let m = mb_protocol::MockClient::default();
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.slots = vec![
+            InventorySlot {
+                slot: 6,
+                item: "stick".into(),
+                count: 2,
+                damage: 0,
+            },
+            InventorySlot {
+                slot: 9,
+                item: "crafting_table".into(),
+                count: 1,
+                damage: 0,
+            },
+        ];
+        assert!(select_or_swap(&m, &mut bb, "crafting_table").expect("first"));
+        assert_eq!(bb.snap.state.held.as_deref(), Some("crafting_table"));
+        assert!(select_or_swap_mut(&m, &mut bb, "crafting_table").expect("second"));
+        let opens = m
+            .recorded_commands()
+            .iter()
+            .filter(|c| *c == "open-inventory")
+            .count();
+        assert_eq!(
+            opens, 1,
+            "second call must not re-open inventory and undo swap"
+        );
     }
 }

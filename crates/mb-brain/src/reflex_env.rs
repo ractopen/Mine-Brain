@@ -15,7 +15,7 @@ pub(crate) fn try_fall_clutch(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
 ) -> CtlResult<Option<ReflexOutcome>> {
-    let st = &bb.snap.state;
+    let st = bb.snap.state.clone();
     if st.on_ground || st.vel.1 >= -0.35 {
         return Ok(None);
     }
