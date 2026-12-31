@@ -164,10 +164,29 @@ pub fn required_pickaxe_tier(block: &str) -> u8 {
     } else if has(TIER2_BLOCKS) {
         2
     } else if has(TIER1_BLOCKS)
-        || b.starts_with("polished_blackstone")
+        || b == "terracotta"
+        || b.ends_with("_terracotta")
+        || b.ends_with("_concrete")
+        || b.ends_with("_bricks")
+        || b.ends_with("_wall")
+        || b.starts_with("polished_")
         || b.starts_with("cracked_polished_blackstone")
+        || b.starts_with("smooth_")
+        || b.starts_with("mossy_")
+        || b.starts_with("prismarine")
+        || b.starts_with("quartz_")
         || b.contains("nether_brick")
         || b.starts_with("end_stone")
+        || matches!(
+            b,
+            "bricks"
+                | "magma_block"
+                | "nether_gold_ore"
+                | "nether_quartz_ore"
+                | "amethyst_block"
+                | "packed_ice"
+                | "blue_ice"
+        )
     {
         1
     } else {
@@ -282,6 +301,15 @@ mod tests {
 
     fn check(b: &str, s: &[InventorySlot], exp: &str) {
         assert_eq!(best_tool_for_block(b, s).as_deref(), Some(exp));
+    }
+
+    #[test]
+    fn terracotta_and_masonry_require_pickaxe_tier_1() {
+        assert_eq!(required_pickaxe_tier("terracotta"), 1);
+        assert_eq!(required_pickaxe_tier("orange_terracotta"), 1);
+        assert_eq!(required_pickaxe_tier("red_concrete"), 1);
+        assert!(!can_harvest("terracotta", &[]));
+        assert!(!can_harvest("orange_terracotta", &[]));
     }
 
     #[test]
