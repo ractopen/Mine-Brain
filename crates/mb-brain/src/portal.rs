@@ -77,7 +77,7 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
     if bb.count("bucket") < 1 {
         return Ok(false);
     }
-    for _pass in 0..2 {
+    for _pass in 0..4 {
         let mut sources = find_fluid_sources(ctl, bb, "water");
         let cur = bb.snap.state.block_pos;
         sources.sort_by(|a, b| {
@@ -161,12 +161,17 @@ pub fn ensure_water_bucket(ctl: &dyn HorizonClient, bb: &mut Blackboard) -> CtlR
                             .filter_map(|l| l.as_str())
                             .find_map(parse_locate_coords)
                         {
-                            dest = BlockPos::new(rx, cur2.y.max(66), rz);
+                            dest = BlockPos::new(rx, 63, rz);
                         }
                     }
                 }
             }
-            let _ = navigate_step_blocking(ctl, bb, dest, 8, 45)?;
+            let nav_t = ((cur2.hdist(dest) * 0.8) as u64).clamp(45, 110);
+            let moved = navigate_step_blocking(ctl, bb, dest, 8, nav_t)?;
+            bb.refresh(ctl)?;
+            if !moved && cur2.y >= 82 && bb.snap.state.block_pos.hdist(cur2) < 8.0 {
+                let _ = safe_dig_down_to(ctl, bb, 68, 45, false)?;
+            }
         }
     }
     Ok(bb.count("water_bucket") >= 1)

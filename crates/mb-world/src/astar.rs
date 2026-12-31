@@ -43,6 +43,7 @@ pub struct MoveConfig {
     pub allow_bridge: bool,
     pub max_nodes: usize,
     pub goal_radius: i32,
+    pub y_tol: i32,
     pub max_pick_tier: u8,
 }
 
@@ -55,6 +56,7 @@ impl Default for MoveConfig {
             allow_bridge: false,
             max_nodes: 5_000,
             goal_radius: 1,
+            y_tol: 1,
             max_pick_tier: 4,
         }
     }
@@ -134,10 +136,10 @@ struct HeapItem(i64, i64, i32, i32, i32);
 
 type Node = (f64, Option<BlockPos>, MoveKind);
 
-fn heuristic(a: BlockPos, b: BlockPos) -> f64 {
+fn heuristic(a: BlockPos, b: BlockPos, y_weight: f64) -> f64 {
     let (dx, dz) = ((a.x - b.x).abs() as f64, (a.z - b.z).abs() as f64);
     let (lo, hi) = if dx < dz { (dx, dz) } else { (dz, dx) };
-    hi + (std::f64::consts::SQRT_2 - 1.0) * lo + ((b.y - a.y).abs() as f64) * 1.1
+    hi + (std::f64::consts::SQRT_2 - 1.0) * lo + ((b.y - a.y).abs() as f64) * y_weight
 }
 
 fn first_fall(
@@ -251,7 +253,8 @@ pub fn find_path(
     cfg: &MoveConfig,
 ) -> Result<Path, PathError> {
     let h_weight = if cfg.allow_mine { 2.5 } else { 1.2 };
-    let start_h = heuristic(start, goal);
+    let y_weight = if cfg.y_tol > 2 { 0.25 } else { 1.1 };
+    let start_h = heuristic(start, goal, y_weight);
     let (mut best_pos, mut best_h) = (start, start_h);
     let mut nodes: HashMap<BlockPos, Node> = HashMap::from([(start, (0.0, None, MoveKind::Walk))]);
     let mut open = BinaryHeap::from([HeapItem(
@@ -270,13 +273,13 @@ pub fn find_path(
         {
             continue;
         }
-        let h_cur = heuristic(pos, goal);
+        let h_cur = heuristic(pos, goal, y_weight);
         if h_cur < best_h {
             (best_h, best_pos) = (h_cur, pos);
         }
         if (pos.x - goal.x).abs() <= cfg.goal_radius
             && (pos.z - goal.z).abs() <= cfg.goal_radius
-            && (pos.y - goal.y).abs() <= 1
+            && (pos.y - goal.y).abs() <= cfg.y_tol
         {
             return Ok(rebuild(&nodes, pos, expanded));
         }
@@ -299,7 +302,7 @@ pub fn find_path(
             let g = cur_g + base_cost + turn;
             if nodes.get(&to).is_none_or(|n| g + 1e-9 < n.0) {
                 nodes.insert(to, (g, Some(pos), kind));
-                let f = (g + heuristic(to, goal) * h_weight) * 1e4;
+                let f = (g + heuristic(to, goal, y_weight) * h_weight) * 1e4;
                 open.push(HeapItem(-(f as i64), (g * 1e4) as i64, to.x, to.y, to.z));
             }
         }

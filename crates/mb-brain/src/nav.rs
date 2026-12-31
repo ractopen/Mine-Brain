@@ -166,6 +166,7 @@ pub fn navigate_step_blocking(
                 m
             }
         });
+        let coarse_surface = sub != goal && bb.snap.state.is_overworld() && cur.y >= 55;
         let cfg = MoveConfig {
             max_fall: bb.params.max_fall,
             allow_mine: true,
@@ -173,10 +174,26 @@ pub fn navigate_step_blocking(
             allow_bridge: has_blk && (bb.snap.state.is_nether() || bb.snap.state.is_end()),
             max_nodes: 5_000,
             goal_radius: if sub == goal { radius.max(1) } else { 2 },
+            y_tol: if coarse_surface { 10 } else { 1 },
             max_pick_tier: max_pick,
         };
         let (mut stalled, mut step_opt) = (false, None);
-        if let Ok(path) = find_path(&bb.world, cur, sub, &cfg) {
+        let path_res = find_path(&bb.world, cur, sub, &cfg).or_else(|e| {
+            if !coarse_surface {
+                return Err(e);
+            }
+            let (dx, dz) = (sub.x - cur.x, sub.z - cur.z);
+            for alt in [
+                BlockPos::new(cur.x - dz, cur.y, cur.z + dx),
+                BlockPos::new(cur.x + dz, cur.y, cur.z - dx),
+            ] {
+                if let Ok(p) = find_path(&bb.world, cur, alt, &cfg) {
+                    return Ok(p);
+                }
+            }
+            Err(e)
+        });
+        if let Ok(path) = path_res {
             if follow_path(ctl, bb, &path, cur, deadline, sprint)? {
                 return Ok(false);
             }

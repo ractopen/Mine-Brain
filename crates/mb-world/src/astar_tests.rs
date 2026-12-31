@@ -121,3 +121,23 @@ fn partial_fallback_requires_meaningful_progress() {
     let res = find_path(&w, BlockPos::new(0, 64, 0), BlockPos::new(5, 64, 0), &cfg);
     assert!(matches!(res, Err(PathError::NoPath)));
 }
+
+#[test]
+fn coarse_surface_y_tol_reaches_lower_terrain_waypoint() {
+    let mut w = WorldCache::new();
+    for x in 0..=4 {
+        w.set_block(BlockPos::new(x, 70 - x * 2, 0), "minecraft:grass_block");
+    }
+    let cfg = MoveConfig {
+        allow_mine: false,
+        goal_radius: 1,
+        y_tol: 10,
+        ..Default::default()
+    };
+    let path = find_path(&w, BlockPos::new(0, 71, 0), BlockPos::new(4, 71, 0), &cfg)
+        .expect("descend slope to reach coarse surface waypoint");
+    assert_eq!(
+        path.steps.last().map(|s| s.pos),
+        Some(BlockPos::new(3, 65, 0))
+    );
+}

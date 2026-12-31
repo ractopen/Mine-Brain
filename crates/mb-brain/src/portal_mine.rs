@@ -261,6 +261,14 @@ pub fn gather_obsidian(
         if wait_night || bb.count("obsidian") >= target {
             return Ok(bb.count("obsidian") >= target);
         }
+        if let Some(&p) = ctl
+            .find_block("nether_portal", 128)
+            .unwrap_or_default()
+            .first()
+            && crate::portal_ignite::enter_lit_portal(ctl, bb, p, true)?
+        {
+            return Ok(true);
+        }
         if bb.count("water_bucket") == 0 && bb.count("bucket") >= 1 {
             reclaim_nearby_water(ctl, bb);
             if bb.count("water_bucket") == 0 {
