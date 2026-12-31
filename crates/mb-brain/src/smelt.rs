@@ -83,15 +83,16 @@ fn load_furnace(
 }
 
 fn find_deliverable_fuel(bb: &Blackboard) -> Option<(i32, String, i32)> {
-    bb.snap
-        .slots
-        .iter()
-        .find(|s| {
+    for &fuel in FUELS {
+        if let Some(s) = bb.snap.slots.iter().find(|s| {
             (0..=35).contains(&s.slot)
-                && FUELS.contains(&s.item.as_str())
+                && s.item == fuel
                 && (s.count as f64) * fuel_capacity(&s.item) + 1e-6 >= 1.0
-        })
-        .map(|s| (s.slot, s.item.clone(), s.count.max(1)))
+        }) {
+            return Some((s.slot, s.item.clone(), s.count.max(1)));
+        }
+    }
+    None
 }
 
 /// Start smelting `input_item` in 1 or 2 dry furnaces; returns `(furnace_positions, finish_instant)`.
@@ -334,5 +335,26 @@ mod tests {
         let err = start_smelt(&mock, &mut bb, "raw_iron").expect_err("1 stick = 0.5 < 1.0");
         assert!(err.0.contains("Insufficient fuel"));
         assert!(bb.furnace_active_at.is_none());
+    }
+
+    #[test]
+    fn find_deliverable_fuel_prefers_coal_over_earlier_plank_slot() {
+        let mut bb = Blackboard::new(true, 8.0);
+        bb.snap.slots = vec![
+            InventorySlot {
+                slot: 2,
+                item: "oak_planks".into(),
+                count: 1,
+                damage: 0,
+            },
+            InventorySlot {
+                slot: 14,
+                item: "coal".into(),
+                count: 12,
+                damage: 0,
+            },
+        ];
+        let (slot, item, count) = find_deliverable_fuel(&bb).expect("coal");
+        assert_eq!((slot, item.as_str(), count), (14, "coal", 12));
     }
 }
