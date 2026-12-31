@@ -278,31 +278,32 @@ pub(crate) fn handle_hostile_combat(
             .find_named(&["spawner"], st.block_pos, 10.0)
             .is_empty();
     let min_hunt = if armor >= 3 { 11.0 } else { 14.0 };
-    let low_eat = (st.health <= 12.0 && st.food < 19 && mdist >= if hunting { 9.5 } else { 5.5 })
-        || (hunting
-            && st.health >= min_hunt
-            && st.health < 16.0
-            && st.food < 18
-            && (ranged <= 1 || mdist > 6.5));
     let hunt_ok = hunting && st.health >= min_hunt;
-    if low_eat {
-        if let Some(food) = bb.best_food() {
-            bb.set_shield(ctl, false);
-            close_gui(ctl, bb);
-            return Ok(Some(ReflexOutcome::RequestEat(food)));
-        }
-    }
     let g = if armor >= 3 { 10.5 } else { 13.5 };
     let seal = magma_sp
         || (crowd >= 1 && st.health < g)
         || (crowd >= 2 && st.health < g + 3.0)
-        || ((wither || ranged >= 2) && st.health < g + 2.0);
+        || ((wither || ranged >= 2) && st.health < g + 2.0)
+        || (ranged >= 1 && !shielded && st.health < g);
     if (seal || (crowd >= 1 && st.health < if armor >= 3 { 16.5 } else { 18.0 }))
         && mdist >= 2.2
         && bb.throwaway_block().is_some()
     {
         if let Some(out) = try_pillbox(ctl, bb, mpos, seal) {
             return Ok(Some(out));
+        }
+    }
+    let low_eat = (st.health <= 12.0 && st.food < 19 && mdist >= if hunting { 9.5 } else { 5.5 })
+        || (hunting
+            && st.health >= min_hunt
+            && st.health < 16.0
+            && st.food < 18
+            && (ranged <= 1 || mdist > 6.5));
+    if low_eat && (shielded || ranged == 0 || mdist > 14.0) {
+        if let Some(food) = bb.best_food() {
+            bb.set_shield(ctl, false);
+            close_gui(ctl, bb);
+            return Ok(Some(ReflexOutcome::RequestEat(food)));
         }
     }
     if hunt_ok {
