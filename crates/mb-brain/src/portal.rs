@@ -223,6 +223,7 @@ pub fn safe_dig_down_to(
 ) -> CtlResult<bool> {
     let (start, deadline) = (Instant::now(), Duration::from_secs(timeout_s.max(30)));
     let (mut step_n, mut sidestep, mut last_y, mut same_y) = (0u32, 0usize, i32::MAX, 0u8);
+    let mut last_prune = Instant::now() - Duration::from_secs(60);
     let mut tried_cols = std::collections::HashSet::new();
     while start.elapsed() < deadline {
         bb.refresh(ctl)?;
@@ -241,7 +242,8 @@ pub fn safe_dig_down_to(
         } else {
             same_y += 1;
         }
-        if bb.free_slots() <= 2 {
+        if bb.free_slots() <= 2 && last_prune.elapsed() >= Duration::from_secs(20) {
+            last_prune = Instant::now();
             let _ = prune_clutter(ctl, bb, 8);
         }
         if bb.count("stone_pickaxe") == 0

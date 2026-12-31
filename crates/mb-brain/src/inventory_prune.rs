@@ -99,7 +99,9 @@ pub fn choose_trash_slots(bb: &Blackboard) -> Vec<(i32, String)> {
     out
 }
 
-/// Dig a safe 3-block-deep open-top pit next to player so tossed junk drops BELOW pickup reach.
+/// Dig a safe 2-block-away alcove pit (`cur + 2*dir`) sealed by a solid wall at `cur + dir`
+/// so tossed junk lands >= 2.0m horizontally away (strictly outside 1.3m pickup reach, even
+/// while digging straight down at `cur`).
 fn dig_sealed_pit(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
@@ -112,49 +114,37 @@ fn dig_sealed_pit(
             || (bb.world.is_safe_break(p)
                 && !matches!(n, "obsidian" | "chest" | "furnace" | "crafting_table"))
     };
-    for allow_carve in [false, true] {
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let (m0, m1) = (cur.offset(dx, 0, dz), cur.offset(dx, 1, dz));
-            if !allow_carve {
-                if !is_air_like(bb.world.name_at(m0)) || !is_air_like(bb.world.name_at(m1)) {
-                    continue;
-                }
-            } else if !safe_carve(bb, m0) || !safe_carve(bb, m1) {
-                continue;
-            }
-            let (p1, p2, p3, flr) = (
-                cur.offset(dx, -1, dz),
-                cur.offset(dx, -2, dz),
-                cur.offset(dx, -3, dz),
-                cur.offset(dx, -4, dz),
-            );
-            let ok = [p1, p2, p3].iter().all(|&p| {
-                let n = bb.world.name_at(p);
-                !is_air_like(n)
-                    && bb.world.is_safe_break(p)
-                    && !matches!(n, "obsidian" | "chest" | "furnace" | "crafting_table")
-            }) && !is_air_like(bb.world.name_at(flr));
-            if !ok {
-                continue;
-            }
-            let tb = bb.world.name_at(p1).to_string();
-            if let Some(tool) = best_tool_for_block(&tb, &bb.snap.slots) {
-                let _ = select_or_swap(ctl, bb, &tool);
-            }
-            let mut cleared = true;
-            for p in [m1, m0, p1, p2, p3] {
-                if !is_air_like(bb.world.name_at(p)) {
-                    if ctl.break_block(p, 4).is_ok() {
-                        bb.world.clear_block(p);
-                    } else {
-                        cleared = false;
-                        break;
-                    }
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let (w1, w0) = (cur.offset(dx, 1, dz), cur.offset(dx, 0, dz));
+        let (p1, p0, pm1, flr) = (
+            cur.offset(dx * 2, 1, dz * 2),
+            cur.offset(dx * 2, 0, dz * 2),
+            cur.offset(dx * 2, -1, dz * 2),
+            cur.offset(dx * 2, -2, dz * 2),
+        );
+        if ![w1, w0, p1, p0, pm1].iter().all(|&p| safe_carve(bb, p))
+            || is_air_like(bb.world.name_at(flr))
+            || bb.world.is_hazard_at(flr)
+        {
+            continue;
+        }
+        let tb = bb.world.name_at(w1).to_string();
+        if let Some(tool) = best_tool_for_block(&tb, &bb.snap.slots) {
+            let _ = select_or_swap(ctl, bb, &tool);
+        }
+        let mut cleared = true;
+        for p in [w1, w0, p1, p0, pm1] {
+            if !is_air_like(bb.world.name_at(p)) {
+                if ctl.break_block(p, 4).is_ok() {
+                    bb.world.clear_block(p);
+                } else {
+                    cleared = false;
+                    break;
                 }
             }
-            if cleared {
-                return Some((p1, p3, cap));
-            }
+        }
+        if cleared {
+            return Some((w0, p0, cap));
         }
     }
     None
@@ -202,13 +192,11 @@ pub fn prune_clutter(
     };
     let aim_target = if let Some(lp) = lava_opt {
         Some((lp.x as f64 + 0.5, lp.y as f64 + 0.7, lp.z as f64 + 0.5))
-    } else if let Some((top, _, _)) = &pit_opt {
-        let dx = (top.x - cur.x).signum() as f64;
-        let dz = (top.z - cur.z).signum() as f64;
+    } else if let Some((_, pit_pos, _)) = &pit_opt {
         Some((
-            top.x as f64 + 0.5 + 0.38 * dx,
-            top.y as f64 + 0.85,
-            top.z as f64 + 0.5 + 0.38 * dz,
+            pit_pos.x as f64 + 0.5,
+            pit_pos.y as f64 + 0.85,
+            pit_pos.z as f64 + 0.5,
         ))
     } else {
         [(1, 0), (-1, 0), (0, 1), (0, -1)]
@@ -260,11 +248,20 @@ pub fn prune_clutter(
             }
         }
     }
-    if let Some((top, _, cap)) = pit_opt {
-        bb.record_trash_drop(top);
+    if let Some((wall_bot, pit_pos, cap)) = pit_opt {
+        bb.record_trash_drop(pit_pos);
         let _ = ctl.run_raw(&["wait", "8"]);
         if select_or_swap(ctl, bb, &cap).unwrap_or(false) {
-            let _ = crate::verify::verify_place(ctl, bb, top, &cap, None, false, false);
+            let _ = crate::verify::verify_place(ctl, bb, wall_bot, &cap, None, false, false);
+            let _ = crate::verify::verify_place(
+                ctl,
+                bb,
+                wall_bot.offset(0, 1, 0),
+                &cap,
+                None,
+                false,
+                false,
+            );
         }
     } else if lava_opt.is_none() && dropped > 0 {
         bb.record_trash_drop(cur);
