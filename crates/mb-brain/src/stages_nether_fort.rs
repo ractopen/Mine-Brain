@@ -125,6 +125,16 @@ pub(crate) fn nether_highway_travel(
     let hdist2 = ((tx - cur2.x) as f64).hypot((tz - cur2.z) as f64);
     if hdist2 > radius.max(18) as f64 {
         let cruise_y = cur2.y.clamp(110, 118);
+        // Carve straight Manhattan legs (X then Z) so 6-column continuous W+LMB tunneling never zig-zags.
+        if (tx - cur2.x).abs() > 14 && (tz - cur2.z).abs() > 14 {
+            let x_leg = BlockPos::new(tx, cruise_y, cur2.z);
+            let _ = navigate_step_blocking(ctl, bb, x_leg, 8, (max_secs / 2).max(25))?;
+            bb.refresh(ctl)?;
+            if bb.snap.state.user_takeover_active {
+                return Ok(false);
+            }
+        }
+        let cruise_y = bb.snap.state.block_pos.y.clamp(110, 118);
         if !navigate_step_blocking(
             ctl,
             bb,
