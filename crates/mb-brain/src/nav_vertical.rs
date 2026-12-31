@@ -33,10 +33,10 @@ pub(crate) fn ensure_pillar_headroom(
         return Ok(false);
     }
     if let Ok(st) = ctl.state() {
-        if (st.pos.0 - (base.x as f64 + 0.5)).abs() > 0.16
-            || (st.pos.2 - (base.z as f64 + 0.5)).abs() > 0.16
+        if (st.pos.0 - (base.x as f64 + 0.5)).abs() > 0.12
+            || (st.pos.2 - (base.z as f64 + 0.5)).abs() > 0.12
         {
-            let _ = ctl.goto(base, 0.14, false, 4);
+            let _ = ctl.goto(base, 0.08, false, 3);
         }
     }
     if ctl.block(base).is_ok_and(|fb| is_replaceable_foot(&fb)) {
@@ -48,8 +48,8 @@ pub(crate) fn ensure_pillar_headroom(
         base.y as f64,
         base.z as f64 + 0.5,
     ));
-    let (min_x, max_x) = ((pos.0 - 0.31).floor() as i32, (pos.0 + 0.31).floor() as i32);
-    let (min_z, max_z) = ((pos.2 - 0.31).floor() as i32, (pos.2 + 0.31).floor() as i32);
+    let (min_x, max_x) = ((pos.0 - 0.30).floor() as i32, (pos.0 + 0.30).floor() as i32);
+    let (min_z, max_z) = ((pos.2 - 0.30).floor() as i32, (pos.2 + 0.30).floor() as i32);
     for dy in [2_i32, 3] {
         for bx in min_x..=max_x {
             for bz in min_z..=max_z {
@@ -76,17 +76,14 @@ pub(crate) fn ensure_pillar_headroom(
     Ok(true)
 }
 
-/// Execute one verified 1-block jump-pillar at `base` using `verify_place(..., allow_underfoot_jump = true)`.
-pub(crate) fn execute_pillar_step(
+/// Fast jump-and-place underfoot assuming caller already centered on `base`, pre-cleared
+/// overhead headroom (`base.y+2..=base.y+3`), and selected `blk`.
+fn jump_place_underfoot(
     ctl: &dyn HorizonClient,
     bb: &mut Blackboard,
     base: BlockPos,
     blk: &str,
 ) -> CtlResult<bool> {
-    if !ensure_pillar_headroom(ctl, bb, base)? || !select_or_swap(ctl, bb, blk)? {
-        let _ = bb.world.sync_box(ctl, base, 4, 4);
-        return Ok(false);
-    }
     let _ = ctl.look(bb.snap.state.yaw, 90.0);
     let _ = ctl.run_raw(&["key", "space", "down"]);
     let space_guard = KeyGuard(ctl, "space");
@@ -105,6 +102,20 @@ pub(crate) fn execute_pillar_step(
         .is_ok_and(|b| !is_air_like(&b) && !is_liquid(&b) && !is_passable(&b));
     let above = ctl.state().is_ok_and(|s| s.pos.1 > base.y as f64);
     Ok(solid && above)
+}
+
+/// Execute one verified 1-block jump-pillar at `base` using `verify_place(..., allow_underfoot_jump = true)`.
+pub(crate) fn execute_pillar_step(
+    ctl: &dyn HorizonClient,
+    bb: &mut Blackboard,
+    base: BlockPos,
+    blk: &str,
+) -> CtlResult<bool> {
+    if !ensure_pillar_headroom(ctl, bb, base)? || !select_or_swap(ctl, bb, blk)? {
+        let _ = bb.world.sync_box(ctl, base, 4, 4);
+        return Ok(false);
+    }
+    jump_place_underfoot(ctl, bb, base, blk)
 }
 
 fn handle_fluid_push(ctl: &dyn HorizonClient, bb: &mut Blackboard, cur: BlockPos) -> bool {
@@ -171,8 +182,8 @@ pub fn climb_to_y(
         if bb.snap.state.is_nether() && cur.y >= 120 {
             return Ok(false);
         }
-        let (mut break_batch, mut safe_span) = (Vec::with_capacity(3), 0usize);
-        for k in 2..=4 {
+        let (mut break_batch, mut safe_span) = (Vec::with_capacity(4), 0usize);
+        for k in 2..=5 {
             let p = cur.offset(0, k, 0);
             let b = bb.world.name_at(p);
             let up = bb.world.name_at(cur.offset(0, k + 1, 0));
@@ -189,23 +200,24 @@ pub fn climb_to_y(
                 break_batch.push(p);
             }
         }
-        if safe_span > 0 {
+        if safe_span >= 2 {
             if let Some(blk) = bb.throwaway_block() {
                 let (px, _, pz) = bb.snap.state.pos;
-                if (px - (cur.x as f64 + 0.5)).abs() > 0.22
-                    || (pz - (cur.z as f64 + 0.5)).abs() > 0.22
+                if (px - (cur.x as f64 + 0.5)).abs() > 0.12
+                    || (pz - (cur.z as f64 + 0.5)).abs() > 0.12
                 {
-                    let _ = ctl.goto(cur, 0.2, false, 2);
+                    let _ = ctl.goto(cur, 0.08, false, 3);
                 }
                 let broken = if break_batch.is_empty() {
                     0
                 } else {
                     break_batch_continuous(ctl, bb, &break_batch, false, 4500)
                 };
+                // `k in 2..=5` gives `safe_span - 1` jump-place steps where both `y+2` and `y+3` are pre-cleared.
                 let clear_steps = if break_batch.is_empty() || broken == break_batch.len() {
-                    safe_span
+                    safe_span.saturating_sub(1)
                 } else {
-                    broken
+                    broken.saturating_sub(1)
                 };
                 if clear_steps > 0 && select_or_swap(ctl, bb, &blk).unwrap_or(false) {
                     let mut climbed = 0usize;
@@ -214,16 +226,20 @@ pub fn climb_to_y(
                         if bb.snap.state.is_nether() && place_at.y >= 120 {
                             break;
                         }
-                        for _ in 0..6 {
-                            if ctl
-                                .state()
-                                .is_ok_and(|s| s.on_ground && s.block_pos.y == place_at.y)
-                            {
-                                break;
+                        if j > 0 {
+                            for _ in 0..5 {
+                                if ctl
+                                    .state()
+                                    .is_ok_and(|s| s.on_ground && s.block_pos.y == place_at.y)
+                                {
+                                    break;
+                                }
+                                let _ = ctl.run_raw(&["wait", "1"]);
                             }
-                            let _ = ctl.run_raw(&["wait", "2"]);
                         }
-                        if !execute_pillar_step(ctl, bb, place_at, &blk)? {
+                        let ok = jump_place_underfoot(ctl, bb, place_at, &blk)?
+                            || execute_pillar_step(ctl, bb, place_at, &blk)?;
+                        if !ok {
                             break;
                         }
                         climbed += 1;
