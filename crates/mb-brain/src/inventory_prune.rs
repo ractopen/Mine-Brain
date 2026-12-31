@@ -11,7 +11,7 @@ use std::collections::HashSet;
 const PURE_JUNK: &str = "tuff diorite granite andesite calcite deepslate leaf_litter wheat_seeds \
     rotten_flesh poisonous_potato spider_eye oak_sapling birch_sapling spruce_sapling \
     dark_oak_sapling acacia_sapling jungle_sapling cherry_sapling wildflowers bush \
-    raw_copper copper_ingot cinnabar";
+    raw_copper copper_ingot cinnabar soul_sand soul_soil basalt quartz";
 
 pub fn choose_trash_slots(bb: &Blackboard) -> Vec<(i32, String)> {
     let worn: HashSet<&str> = bb

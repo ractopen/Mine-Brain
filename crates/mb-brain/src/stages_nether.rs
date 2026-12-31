@@ -148,6 +148,22 @@ pub fn step_nether_stage(
         return Ok(None);
     }
     maintain_nether_kit(ctl, bb);
+    if bb.free_slots() <= 2
+        && bb
+            .nearest_entity(
+                &[
+                    "wither_skeleton",
+                    "blaze",
+                    "ghast",
+                    "skeleton",
+                    "piglin_brute",
+                ],
+                9.0,
+            )
+            .is_none()
+    {
+        let _ = prune_clutter(ctl, bb, 10);
+    }
     match stage {
         Stage::NetherFortress => {
             let hp = bb.snap.state.health;
