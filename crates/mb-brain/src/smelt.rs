@@ -182,12 +182,12 @@ pub fn start_smelt(
         }
     }
 
-    let per_in = if furnaces.len() >= 2 {
+    let per_in = if can_dual {
         in_count.div_ceil(2)
     } else {
         in_count
     };
-    let per_fuel = if furnaces.len() >= 2 {
+    let per_fuel = if can_dual {
         (fuel_count / 2).max(1)
     } else {
         fuel_count
